@@ -11,12 +11,16 @@ class ProviderError(Exception):
 
     Codes: ``auth``, ``permission``, ``not_found``, ``rate_limit``, ``bad_request``,
     ``refusal``, ``network``, ``server``, ``unsupported``, ``config``, ``empty``.
+
+    ``retry_after``, when a provider's HTTP response carried one, is how many
+    seconds it asked callers to wait before trying again.
     """
 
-    def __init__(self, code: str, message: str, status: int | None = None) -> None:
+    def __init__(self, code: str, message: str, status: int | None = None, retry_after: float | None = None) -> None:
         super().__init__(message)
         self.code = code
         self.status = status
+        self.retry_after = retry_after
 
 
 @dataclass
