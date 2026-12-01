@@ -47,7 +47,7 @@ def build_poster(content: dict, theme: str | None = None) -> dict:
         ncol = int(content.get("columns") or 0)
     except (TypeError, ValueError):
         ncol = 0
-    if ncol not in (1, 2, 3):
+    if ncol not in (1, 2, 3, 4):
         ncol = 2 if len(sections) <= 4 else 3
 
     title = c.scene["title"] or "Untitled poster"
