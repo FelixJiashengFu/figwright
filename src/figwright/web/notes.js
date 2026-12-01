@@ -39,6 +39,26 @@ const RULES = [
   [/^procedural placeholder/, () => '这是程序生成的占位图形，不是模型画的'],
   [/^(\d+) value\(s\) are zero or negative and cannot be drawn on a log ([xy]) axis/, (m) => `有 ${m[1]} 个值是 0 或负数，${m[2] === 'y' ? '纵' : '横'}轴取对数后画不出来，这些点没有出现在图里`],
   [/^There is no column called '(.+?)' in this table, so the chart was drawn with another one; the columns are: (.+)$/, (m) => `表里没有「${m[1]}」这一列，图是用别的列画的；可用的列：${m[2]}`],
+  // Image lab (raster.py) clean-up steps.
+  [/^noise reduction \(non-local means, strength ([\d.]+)\)$/, (m) => `去噪（非局部均值，强度 ${m[1]}）`],
+  [/^local contrast \(CLAHE, strength ([\d.]+)\)$/, (m) => `局部对比度增强（CLAHE，强度 ${m[1]}）`],
+  [/^brightness ([+-][\d.]+), saturation ([+-][\d.]+)$/, (m) => `亮度 ${m[1]}，饱和度 ${m[2]}`],
+  [/^background made transparent \((\d+)% of the image\)$/, (m) => `背景已透明化（占全图 ${m[1]}%）`],
+  [/^almost nothing was removed: the border of the image is not a uniform background, or the tolerance is too low$/, () => '几乎没有去除任何内容：图片边缘可能不是纯色背景，或容差设得太低'],
+  [/^nearly everything was removed: lower the tolerance$/, () => '几乎整张图都被去除了：请调低容差'],
+  [/^the output was capped at (\d+) px on its longer side$/, (m) => `输出已限制在长边 ${m[1]} px 以内`],
+  [/^reduced to (\d+) x (\d+) px$/, (m) => `缩小到 ${m[1]}×${m[2]} px`],
+  // Bitmap vectorizer (vectorize.py).
+  [/^the white background layer was left out so the figure sits directly on the canvas$/, () => '已省略白色背景图层，让图形直接落在画布上'],
+  [/^(\d+) separate shapes would be unwieldy, so the result is grouped into one layer per colour$/, (m) => `${m[1]} 个独立形状会太零碎，已按颜色合并成图层`],
+  // Group comparison notes (plot.py: compare_groups).
+  [/^At least two groups with two or more values each are needed for a test\.$/, () => '需要至少两组、且每组有两个以上数值才能做检验。'],
+  [/^Some groups have fewer than 3 values: treat the p-values as a rough guide only\.$/, () => '有些组的样本数少于 3 个：p 值仅供参考。'],
+  [/^More than 12 groups: pairwise comparisons were skipped\.$/, () => '组数超过 12 个：已跳过两两比较。'],
+  [/^Every value is identical in: (.+)\. A test on constant data has no answer, so the p-values are left blank\.$/, (m) => `以下分组的数值完全相同：${m[1]}。对不变的数据做检验没有意义，因此 p 值留空。`],
+  [/^Shapiro-Wilk suggests non-normal data in: (.+)\. Consider the non-parametric test\.$/, (m) => `Shapiro-Wilk 检验提示以下分组数据可能不是正态分布：${m[1]}，可考虑改用非参数检验。`],
+  [/^The overall test could not be run \((.+)\)\.$/, (m) => `整体检验未能执行（${m[1]}）。`],
+  [/^Tukey HSD could not be run \((.+)\)\.$/, (m) => `Tukey HSD 检验未能执行（${m[1]}）。`],
 ];
 
 /** Translate one engine message for display. Unknown text comes back unchanged. */
