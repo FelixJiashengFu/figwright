@@ -25,6 +25,24 @@ MAX_IMAGE_BYTES = 40 * 1024 * 1024
 _RETRY_STATUS = (408, 409, 425, 429, 500, 502, 503, 504, 520, 522, 524, 529)
 
 
+def _retry_after(headers: httpx.Headers | None) -> float | None:
+    """Seconds a provider asked us to wait, from a ``Retry-After`` header.
+
+    Only the plain-seconds form is honoured (every provider this client talks
+    to uses it); an HTTP-date value is left for the caller's own backoff.
+    """
+    if headers is None:
+        return None
+    raw = headers.get("retry-after")
+    if not raw:
+        return None
+    try:
+        value = float(raw)
+    except ValueError:
+        return None
+    return value if value > 0 else None
+
+
 def _error_message(text: str) -> str:
     try:
         data = json.loads(text)
@@ -55,7 +73,7 @@ class OpenAICompatProvider(Provider):
         self._client.close()
 
     # ------------------------------------------------------------------ errors
-    def _fail(self, status: int, text: str) -> ProviderError:
+    def _fail(self, status: int, text: str, headers: httpx.Headers | None = None) -> ProviderError:
         msg = scrub(_error_message(text), self._key) or f"HTTP {status}"
         if status == 401:
             return ProviderError("auth", f"The provider rejected the API key ({msg}).", status)
@@ -64,10 +82,10 @@ class OpenAICompatProvider(Provider):
         if status == 404:
             return ProviderError("not_found", f"Model or endpoint not found ({msg}). Check the model name and the API address.", status)
         if status == 429:
-            return ProviderError("rate_limit", f"Rate limit or quota reached ({msg}).", status)
+            return ProviderError("rate_limit", f"Rate limit or quota reached ({msg}).", status, _retry_after(headers))
         if status in (400, 422):
             return ProviderError("bad_request", f"The provider rejected the request ({msg}).", status)
-        return ProviderError("server", f"The provider had a problem (HTTP {status}: {msg}).", status)
+        return ProviderError("server", f"The provider had a problem (HTTP {status}: {msg}).", status, _retry_after(headers))
 
     def _send(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
         """A non-streaming request with retries for transient failures."""
@@ -80,11 +98,12 @@ class OpenAICompatProvider(Provider):
             else:
                 if r.status_code < 400:
                     return r
-                last = self._fail(r.status_code, r.text)
+                last = self._fail(r.status_code, r.text, r.headers)
                 if r.status_code not in _RETRY_STATUS:
                     raise last
             if attempt < self.max_retries:
-                time.sleep(self.retry_wait * (attempt + 1))
+                wait = getattr(last, "retry_after", None)
+                time.sleep(min(wait, 30.0) if wait else self.retry_wait * (attempt + 1))
         assert last is not None
         raise last
 
@@ -108,7 +127,8 @@ class OpenAICompatProvider(Provider):
                     continue
                 if (exc.code in ("network", "rate_limit") or (exc.status or 0) in _RETRY_STATUS) and transient < self.max_retries:
                     transient += 1
-                    time.sleep(self.retry_wait * transient)
+                    wait = getattr(exc, "retry_after", None)
+                    time.sleep(min(wait, 30.0) if wait else self.retry_wait * transient)
                     continue
                 raise
         raise ProviderError("bad_request", "The provider kept rejecting the request.")
@@ -137,7 +157,7 @@ class OpenAICompatProvider(Provider):
         try:
             with self._client.stream("POST", url, json=body) as r:
                 if r.status_code >= 400:
-                    raise self._fail(r.status_code, r.read().decode("utf-8", "replace"))
+                    raise self._fail(r.status_code, r.read().decode("utf-8", "replace"), r.headers)
                 if "text/event-stream" not in r.headers.get("content-type", ""):
                     return self._from_json(json.loads(r.read().decode("utf-8", "replace")))
                 return self._from_stream(r)
