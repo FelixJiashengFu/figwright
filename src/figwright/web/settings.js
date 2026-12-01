@@ -48,7 +48,7 @@ function drawRoles() {
         if (!sel.value) return;
         try {
           const out = await api.send('/api/config/test', { provider: sel.value, model: model.value.trim() });
-          toast(out.ok ? (zh() ? `通了：${out.model}${out.ms ? ` · ${out.ms} ms` : ''}` : `Working: ${out.model}${out.ms ? ` in ${out.ms} ms` : ''}`) : out.message, !out.ok);
+          toast(out.ok ? (zh() ? `通了：${out.model}${out.seconds ? ` · ${out.seconds} s` : ''}` : `Working: ${out.model}${out.seconds ? ` in ${out.seconds} s` : ''}`) : out.message, !out.ok);
         } catch (err) { fail(err); }
       },
     });
