@@ -112,7 +112,16 @@ def _line(ctx: _Ctx, shape, color: Any, width_px: float, dash: bool = False, opa
     ln.append(parse_xml(f'<a:round {nsdecls("a")}/>'))
 
 
-def _line_ends(shape, head: str | None, tail: str | None) -> None:
+def _arrow_preset(arrow_size: float) -> str:
+    """Nearest of OOXML's three line-ending sizes (``sm`` / ``med`` / ``lg``) to the scene's ``arrowSize``."""
+    if arrow_size <= 6.5:
+        return "sm"
+    if arrow_size <= 12.0:
+        return "med"
+    return "lg"
+
+
+def _line_ends(shape, head: str | None, tail: str | None, size: str = "lg") -> None:
     """Native line endings: ``head`` is at the start of the line, ``tail`` at its end."""
     from pptx.oxml import parse_xml
     from pptx.oxml.ns import nsdecls
@@ -120,14 +129,13 @@ def _line_ends(shape, head: str | None, tail: str | None) -> None:
     ln = shape.line._get_or_add_ln()
     for tag, kind in (("headEnd", head), ("tailEnd", tail)):
         if kind:
-            ln.append(parse_xml(f'<a:{tag} {nsdecls("a")} type="{kind}" w="lg" len="lg"/>'))
+            ln.append(parse_xml(f'<a:{tag} {nsdecls("a")} type="{kind}" w="{size}" len="{size}"/>'))
 
 
 def _finish(shape, name: str, rotation: float | None = None) -> None:
     shape.name = name[:60]
     if rotation:
         shape.rotation = float(rotation)
-
 
 def _write_text(ctx: _Ctx, shape, text: str, fs_px: float, color: str, bold: bool, italic: bool, align: str, valign: str, insets: tuple[float, float, float, float], wrap: bool = True) -> None:
     from pptx.enum.text import MSO_ANCHOR, MSO_AUTO_SIZE, PP_ALIGN
@@ -428,8 +436,11 @@ def _image(ctx: _Ctx, shapes, node: dict):
     from pptx.util import Emu
 
     x, y, w, h = node["x"], node["y"], node["w"], node["h"]
-    data = decode_data_url(node.get("href", ""))
+    href = node.get("href", "")
+    was_embedded = isinstance(href, str) and href.startswith("data:image/") and ";base64," in href
+    data = decode_data_url(href)
     shape = None
+    broken_embed = False
     if data:
         try:
             from PIL import Image
@@ -445,12 +456,17 @@ def _image(ctx: _Ctx, shapes, node: dict):
             shape = shapes.add_picture(io.BytesIO(data), Emu(ctx.emu(x + (w - dw) / 2)), Emu(ctx.emu(y + (h - dh) / 2)), Emu(max(1, ctx.emu(dw))), Emu(max(1, ctx.emu(dh))))
         except Exception:  # noqa: BLE001 - an unreadable embedded image becomes a placeholder
             shape = None
+            broken_embed = True
+    elif was_embedded:
+        broken_embed = True  # a data: URL that claims to be an embedded image but whose payload will not decode
     if shape is None:
         shape = shapes.add_shape(MSO_SHAPE.RECTANGLE, Emu(ctx.emu(x)), Emu(ctx.emu(y)), Emu(max(1, ctx.emu(w))), Emu(max(1, ctx.emu(h))))
         _strip_style(shape)
         _fill(shape, "#f1f3f6")
         _line(ctx, shape, "#9aa3b2", 1.5, dash=True)
-        if node.get("href"):
+        if broken_embed:
+            ctx.note("an embedded image could not be read (corrupt or unsupported data) and was exported as a placeholder")
+        elif href:
             ctx.note("a linked (not embedded) image was exported as a placeholder: embed the image in the figure first")
     ctx.anchors[node["id"]] = (shape.shape_id, "rect")
     return shape
@@ -464,6 +480,9 @@ def _path(ctx: _Ctx, shapes, node: dict):
     sx, sy, tx, ty = tr
     ns = node_style(node, ctx.style)
     shape = _freeform(ctx, shapes, _shift(segs, tx, ty, sx, sy), filled=ns["fill"] != "none")
+    if ns["fill"] != "none" and node.get("fillRule") == "evenodd" and sum(1 for seg in segs if seg[0] == "M") > 1:
+        # OOXML custom geometry has no even-odd fill rule: a hole cut by a nested subpath fills in solid instead.
+        ctx.note("a path with an even-odd fill rule (a shape with a cut-out hole) was filled solid: PowerPoint has no even-odd fill for custom geometry")
     _fill(shape, ns["fill"], node.get("opacity"))
     _line(ctx, shape, ns["stroke"], ns["sw"], bool(node.get("dash")))
     ctx.anchors[node["id"]] = (shape.shape_id, "rect")
@@ -666,7 +685,7 @@ def _edge(ctx: _Ctx, edge: dict, nodes: dict[str, dict]) -> None:
         line_shape.fill.background()
         ctx.note("a connector with an unusual route was drawn as a free line: it keeps its shape but does not follow when a box is moved")
     _line(ctx, line_shape, g["color"], g["width"], g["dash"])
-    _line_ends(line_shape, head_end, tail_end)
+    _line_ends(line_shape, head_end, tail_end, _arrow_preset(float(ctx.style.get("arrowSize", 9) or 9)))
     line_shape.name = f"connector {edge['id']}"[:60]
 
     if head == "inhibit":
