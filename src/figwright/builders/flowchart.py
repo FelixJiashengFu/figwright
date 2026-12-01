@@ -68,15 +68,18 @@ def build_flowchart(content: dict, theme: str | None = None) -> dict:
     specs: list[dict] = []
     used: set[str] = set()
     alias: dict[str, str] = {}
+    unknown_kinds: list[str] = []
     for i, raw in enumerate(as_list(content.get("nodes"))):
         if not isinstance(raw, dict):
             raw = {"text": raw}
         text = clean(raw.get("text") or raw.get("label") or raw.get("title"), 240)
         if not text:
             continue
-        kind = str(raw.get("kind") or raw.get("type") or "process").strip().lower()
-        kind = _KIND_ALIASES.get(kind, kind)
+        kind_raw = str(raw.get("kind") or raw.get("type") or "process").strip().lower()
+        kind = _KIND_ALIASES.get(kind_raw, kind_raw)
         if kind not in KINDS:
+            if kind_raw and kind_raw != "process":
+                unknown_kinds.append(kind_raw)
             kind = "process"
         orig = str(raw.get("id") if raw.get("id") is not None else f"n{i + 1}")
         nid = slug(orig, f"n{i + 1}")
@@ -169,4 +172,8 @@ def build_flowchart(content: dict, theme: str | None = None) -> dict:
     for e, props in zip(edges, routes):
         c.edge(e["from"], e["to"], **props)
 
-    return c.finish(width, top + lay["size"][1] + room["bottom"] + MARGIN)
+    scene = c.finish(width, top + lay["size"][1] + room["bottom"] + MARGIN)
+    if unknown_kinds:
+        seen_kinds = sorted(set(unknown_kinds))
+        scene["meta"]["warnings"] = [f"Unknown node kind {k!r} was drawn as a plain process box." for k in seen_kinds]
+    return scene
