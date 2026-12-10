@@ -4,22 +4,26 @@ import { el, fillIconSelect, state } from './app.js';
 import { getLang, name, t } from './i18n.js';
 import * as S from './scene.js';
 
-const ALIGNS = [['left', '⇤'], ['hcenter', '⇔'], ['right', '⇥']];
+const ALIGNS = [['left', '⇤'], ['center', '⇔'], ['right', '⇥']];
 const VALIGNS = [['top', '⇡'], ['middle', '⇕'], ['bottom', '⇣']];
 
 function field(label, control) {
+  control.setAttribute('aria-label', label);
   return el('div', { class: 'prop' }, [el('label', { text: label }), control]);
 }
 
 function numberInput(value, onChange, step = 1) {
-  const input = el('input', { type: 'number', value: Math.round(Number(value) || 0), step });
-  input.addEventListener('change', () => onChange(Number(input.value)));
+  const input = el('input', { type: 'number', value: Number(value) || 0, step });
+  input.addEventListener('change', () => {
+    if (Number.isFinite(input.valueAsNumber)) onChange(input.valueAsNumber);
+    else input.value = input.defaultValue;
+  });
   return input;
 }
 
 function colorField(label, value, onChange, allowNone) {
-  const picker = el('input', { type: 'color', value: /^#[0-9a-f]{6}$/i.test(value || '') ? value : '#ffffff' });
-  picker.addEventListener('input', () => onChange(picker.value));
+  const picker = el('input', { type: 'color', 'aria-label': label, value: /^#[0-9a-f]{6}$/i.test(value || '') ? value : '#ffffff' });
+  picker.addEventListener('change', () => onChange(picker.value));
   const row = el('div', { class: 'prop' }, [el('label', { text: label }), picker]);
   const style = state.editor.scene.style || {};
   const swatches = el('div', { class: 'swatches' });
@@ -32,9 +36,9 @@ function colorField(label, value, onChange, allowNone) {
 }
 
 function segmented(label, items, current, onPick) {
-  const seg = el('div', { class: 'seg' });
+  const seg = el('div', { class: 'seg', role: 'group' });
   for (const [value, text, title] of items) {
-    seg.append(el('button', { text, title: title || text, class: value === current ? 'on' : '', onclick: () => onPick(value) }));
+    seg.append(el('button', { text, title: title || text, 'aria-pressed': String(value === current), class: value === current ? 'on' : '', onclick: () => onPick(value) }));
   }
   return field(label, seg);
 }
@@ -108,7 +112,7 @@ function drawNodeProps(ed, box, node) {
     area.value = node.text || '';
     area.addEventListener('change', () => set({ text: area.value }));
     box.append(field(zh ? '文字' : 'Text', area));
-    box.append(segmented(zh ? '对齐' : 'Align', ALIGNS, node.align || 'center', (v) => set({ align: v === 'hcenter' ? 'center' : v })));
+    box.append(segmented(zh ? '对齐' : 'Align', ALIGNS, node.align || 'center', (v) => set({ align: v })));
     box.append(segmented(zh ? '纵向' : 'Vertical', VALIGNS, node.valign || 'middle', (v) => set({ valign: v })));
     const fs = numberInput(node.fontSize || (ed.scene.style.fontSize || 16), (v) => set({ fontSize: Math.max(6, v) }));
     const bold = el('button', { text: 'B', class: node.fontWeight === 'bold' ? 'on' : '', style: 'font-weight:700', onclick: () => set({ fontWeight: node.fontWeight === 'bold' ? 'normal' : 'bold' }) });

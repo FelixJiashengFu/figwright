@@ -766,11 +766,11 @@ export class Editor {
 
   /** Put a picture (data URL) on the canvas at its natural size. */
   placeImage(href, width, height, title) {
-    const scale = Math.min(1, (this.scene.width - 80) / Math.max(1, width));
-    const taken = new Set((this.scene.nodes || []).map((n) => n.id));
+    const scale = Math.min(1, Math.max(1, this.scene.width - 80) / Math.max(1, width));
+    const taken = new Set([...this.scene.nodes, ...this.scene.edges].map((n) => n.id));
     const node = {
       id: uid('img', taken), type: 'image', href,
-      w: Math.round(width * scale), h: Math.round(height * scale),
+      w: Math.max(1, Math.round(width * scale)), h: Math.max(1, Math.round(height * scale)),
       x: 40, y: 40, text: '',
     };
     const b = S.sceneBounds(this.scene);
@@ -781,6 +781,9 @@ export class Editor {
       this.selection.clear();
       this.selection.add(node.id);
     }, title || '');
+    this.fit();
+    this.render();
+    window.dispatchEvent(new Event('fw:scene-loaded'));
     return node;
   }
 }
