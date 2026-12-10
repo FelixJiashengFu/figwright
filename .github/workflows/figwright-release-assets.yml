@@ -1,0 +1,36 @@
+name: Upload Figwright v0.2.0 release assets
+
+on:
+  push:
+    branches: [codex/figwright-release-assets-v0.2.0]
+
+permissions:
+  contents: write
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: v0.2.0
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Build and verify release artifacts
+        run: |
+          python -m pip install build==1.6.1
+          python -m build
+          cd dist
+          cat > SHA256SUMS.txt <<'SUMS'
+          5e8a6b3495c0c99fc7bd56e012e9fcdb9e545da8499b1f58b599960472edea15  figwright-0.2.0-py3-none-any.whl
+          b9cc3408665ea40db6d560903aeea378c5ba22c276f0ac52cd267d083bd43326  figwright-0.2.0.tar.gz
+          SUMS
+          sha256sum -c SHA256SUMS.txt
+      - name: Upload to the existing draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh release view v0.2.0 --json isDraft --jq .isDraft)" = "true"
+          gh release upload v0.2.0 dist/figwright-0.2.0-py3-none-any.whl dist/figwright-0.2.0.tar.gz dist/SHA256SUMS.txt
