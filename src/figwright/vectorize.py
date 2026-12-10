@@ -294,28 +294,40 @@ def vectorize(data: bytes, colors: int = 6, detail: str = "medium", smooth: bool
     """Trace a raster image. Returns layers (largest first), a standalone SVG and notes."""
     import cv2
     import numpy as np
+    from PIL import Image
 
     img = open_image(data)
     src_w, src_h = img.size
-    arr = np.asarray(img)
     limit = max(64, min(int(max_side), 2400))
     longest = max(src_w, src_h)
     if longest > limit:
         scale = limit / longest
-        arr = cv2.resize(arr, (max(1, round(src_w * scale)), max(1, round(src_h * scale))), interpolation=cv2.INTER_AREA)
     elif longest < 0.72 * limit:
         # Small images are enlarged first: the anti-aliased edges then carry sub-pixel detail into the outlines.
         scale = min(3.0, limit / longest)
-        arr = cv2.resize(arr, (max(1, round(src_w * scale)), max(1, round(src_h * scale))), interpolation=cv2.INTER_CUBIC)
     else:
         scale = 1.0
+    if scale == 1.0:
+        arr = np.asarray(img)
+    else:
+        size = (max(1, round(src_w * scale)), max(1, round(src_h * scale)))
+        if img.mode == "RGBA":
+            resample = Image.Resampling.BOX if scale < 1 else Image.Resampling.BICUBIC
+            arr = np.asarray(img.resize(size, resample))
+        else:
+            interp = cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC
+            arr = cv2.resize(np.asarray(img), size, interpolation=interp)
     h, w = arr.shape[:2]
     if arr.shape[2] == 4:
         rgb, opaque = np.ascontiguousarray(arr[:, :, :3]), arr[:, :, 3] > 127
     else:
         rgb, opaque = np.ascontiguousarray(arr), np.ones((h, w), dtype=bool)
-    # Edge-preserving smoothing: removes JPEG mush before colours are counted.
-    rgb = cv2.bilateralFilter(rgb, 5, 28, 28)
+    has_transparency = not opaque.all()
+    if has_transparency:
+        # Hidden colours do not belong in the palette or the edge filter.
+        rgb[~opaque] = 0
+    else:
+        rgb = cv2.bilateralFilter(rgb, 5, 28, 28)
 
     k = max(2, min(MAX_COLORS, int(colors or 6)))
     labels, palette, error = quantize(rgb, opaque, k, fringe_radius=2 + int(round(max(1.0, scale))))
@@ -352,7 +364,7 @@ def vectorize(data: bytes, colors: int = 6, detail: str = "medium", smooth: bool
         notes.append("this image has gradients or photographic detail, so the tracing looks posterised; vectorising suits line art, logos and flat-colour diagrams")
     if scale < 1.0:
         notes.append(f"traced at {w} x {h} px (the original is {src_w} x {src_h}); raise max_side for finer detail")
-    if not opaque.all():
+    if has_transparency:
         notes.append("transparent areas were kept transparent")
     notes.append("text in the image becomes outlines, not editable text: retype labels as text boxes if they must stay editable")
     return {"width": w, "height": h, "source": [src_w, src_h], "layers": layers, "svg": svg, "colors": [layer["fill"] for layer in layers], "points": total_points, "error": round(error, 2), "notes": notes}
@@ -373,7 +385,7 @@ def vector_nodes(result: dict, x: float = 40.0, y: float = 40.0, max_width: floa
     scale = min(1.0, max_width / w) if max_width else 1.0
     notes: list[str] = []
     layers = list(result["layers"])
-    if drop_background and layers and layers[0].get("full") and _is_light(layers[0]["fill"]):
+    if drop_background and len(layers) > 1 and layers[0].get("full") and _is_light(layers[0]["fill"]):
         layers = layers[1:]
         notes.append("the white background layer was left out so the figure sits directly on the canvas")
     pieces = sum(len(layer["paths"]) for layer in layers)

@@ -12,8 +12,10 @@ whenever the groups are small enough to show them.
 
 from __future__ import annotations
 
+import csv
 import io
 import math
+import re
 import threading
 from typing import Any
 
@@ -25,10 +27,18 @@ PALETTES = ("theme", "okabe", "viridis", "mono")
 MAX_BYTES = 20 * 1024 * 1024
 MAX_ROWS = 200_000
 MAX_COLS = 200
+MAX_LINE_GROUPS = 12
+MAX_PNG_PIXELS = 80_000_000
 
 _LOCK = threading.Lock()
 _READY = False
-_FONTS = ["Arial", "Helvetica", "Liberation Sans", "DejaVu Sans", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", "WenQuanYi Zen Hei", "SimHei"]
+_FONTS = [
+    "Arial", "Helvetica", "Liberation Sans", "DejaVu Sans",
+    "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC",
+    "WenQuanYi Zen Hei", "SimHei",
+    # Some Matplotlib/FreeType versions discover only the first face in a TTC.
+    "Noto Sans CJK JP", "Noto Serif CJK SC", "Noto Serif CJK JP",
+]
 _OKABE = ["#0072b2", "#e69f00", "#009e73", "#cc79a7", "#56b4e9", "#d55e00", "#f0e442", "#000000"]
 _MONO = ["#1f2937", "#6b7280", "#9ca3af", "#374151", "#d1d5db", "#111827"]
 
@@ -73,7 +83,7 @@ def load_table(filename: str, data: bytes, sheet: str | int | None = None):
     name = (filename or "").lower()
     try:
         if name.endswith((".xlsx", ".xlsm")):
-            df = pd.read_excel(io.BytesIO(data), sheet_name=sheet if sheet not in (None, "") else 0, engine="openpyxl")
+            df = pd.read_excel(io.BytesIO(data), sheet_name=sheet if sheet not in (None, "") else 0, engine="openpyxl", nrows=MAX_ROWS + 1, keep_default_na=False, na_values=[""])
         elif name.endswith(".xls"):
             raise PlotError("Old .xls files are not supported; save the workbook as .xlsx or CSV.")
         elif name.endswith(".json"):
@@ -127,27 +137,45 @@ def parse_text_table(text: str):
     """Parse pasted text: CSV, TSV, semicolon-separated or a Markdown table."""
     import pandas as pd
 
-    text = (text or "").strip()
-    if not text:
+    text = (text or "").strip("\r\n")
+    if not text.strip():
         raise PlotError("The table is empty.")
+    if "\x00" in text:
+        raise PlotError("The table contains binary data. Save it as a CSV, TSV, or Excel workbook.")
     lines = text.splitlines()
     if lines and lines[0].lstrip().startswith("|"):
         rows = [[c.strip() for c in ln.strip().strip("|").split("|")] for ln in lines if ln.strip() and not set(ln.strip()) <= set("|-: ")]
         if len(rows) < 2:
             raise PlotError("The table has no data rows.")
         width = len(rows[0])
-        return pd.DataFrame([r[:width] + [""] * (width - len(r)) for r in rows[1:]], columns=rows[0])
-    head = lines[0]
+        if any(len(row) != width for row in rows[1:]):
+            raise PlotError("The Markdown table has a row with a different number of cells from its header.")
+        return pd.DataFrame(rows[1:], columns=rows[0])
+    # Ignore separators inside quoted fields when finding the header delimiter.
+    head = re.sub(r'"(?:[^"]|"")*"', '""', text).lstrip("\r\n").splitlines()[0]
     sep = max(("\t", ",", ";"), key=lambda s: head.count(s))
     if head.count(sep) == 0:
         sep = r"\s+" if len(head.split()) > 1 else ","
     try:
-        return pd.read_csv(io.StringIO(text), sep=sep, engine="python")
+        if sep in ("\t", ",", ";"):
+            records = (row for row in csv.reader(io.StringIO(text), delimiter=sep, strict=True) if row)
+            width = len(next(records, ()))
+            if width > MAX_COLS:
+                raise PlotError(f"The table exceeds the {MAX_COLS}-column limit.")
+            for i, row in enumerate(records, start=1):
+                if i > MAX_ROWS:
+                    raise PlotError(f"The table exceeds the {MAX_ROWS:,}-row limit.")
+                if len(row) > width:
+                    raise PlotError(f"Data row {i} has {len(row)} cells but the header has {width}. Check the separator or quote text containing it.")
+        return pd.read_csv(io.StringIO(text), sep=sep, engine="python", index_col=False, nrows=MAX_ROWS + 1, keep_default_na=False, na_values=[""])
+    except PlotError:
+        raise
     except Exception as exc:  # noqa: BLE001
         raise PlotError(f"The table could not be read ({str(exc)[:160]}).") from exc
 
 
 def _clean(df):
+    import numpy as np
     import pandas as pd
 
     if df is None or df.empty or df.shape[1] == 0:
@@ -173,15 +201,26 @@ def _clean(df):
         elif pd.api.types.is_datetime64_any_dtype(df[c]):
             df[c] = df[c].dt.strftime("%Y-%m-%d").astype(object)
         elif not pd.api.types.is_numeric_dtype(df[c]):
-            # Text column: numbers typed with thousands separators or a percent sign still count as numbers.
+            # Convert only homogeneous numeric text. Keep mixed data and literal labels.
             present = df[c].notna()
             as_text = df[c].astype(object).where(present, "").astype(str).str.strip()
             filled = present & (as_text != "")
-            num = pd.to_numeric(as_text.str.replace(",", "", regex=False).str.rstrip("%"), errors="coerce")
-            if filled.sum() and num[filled].notna().mean() >= 0.9:
-                df[c] = num.where(filled).astype(float)
+            observed = filled & ~as_text.str.lower().isin({"na", "n/a", "nan", "<na>", "#n/a", "null"})
+            if observed.any() and as_text[observed].str.endswith("%").all():
+                values = as_text.str.removesuffix("%")
+            else:
+                values = as_text
+            thousands = values.str.fullmatch(r"[+-]?\d{1,3}(?:,\d{3})+(?:\.\d+)?")
+            num = pd.to_numeric(values.mask(thousands, values.str.replace(",", "", regex=False)), errors="coerce")
+            if observed.any() and num[observed].notna().all():
+                df[c] = num.where(observed)
             else:
                 df[c] = as_text.where(filled, None).astype(object)
+        if is_number(df[c]):
+            df[c] = df[c].replace([np.inf, -np.inf], np.nan)
+    df = df.dropna(how="all")
+    if df.empty:
+        raise PlotError("The table has no data rows.")
     return df.reset_index(drop=True)
 
 
@@ -230,6 +269,8 @@ def normalize_spec(spec: Any, df) -> dict:
     ys_raw = spec.get("y")
     if isinstance(ys_raw, str):
         ys_raw = [ys_raw]
+    if ys_raw is not None and not isinstance(ys_raw, (list, tuple)):
+        raise PlotError("Y must be a column name or a list of column names.")
     ys = []
     for v in ys_raw or []:
         c = col(v)
@@ -249,16 +290,26 @@ def normalize_spec(spec: Any, df) -> dict:
 
     if kind in ("bar", "box", "violin", "pie"):
         x = x or (text[0] if text else None)
-        ys = [c for c in ys if c in numeric] or [c for c in varying if c != x][: (1 if kind != "bar" else 4)]
-        if kind != "bar":
+        if kind == "pie" and not x and len(numeric) >= 2:
+            x = next((c for c in numeric if c not in ys), numeric[0])
+        if group == x or kind == "pie":
+            group = None
+        ys = [c for c in ys if c in numeric and c not in (x, group)] or [c for c in varying if c not in (x, group)][:4]
+        if kind != "bar" or group:
             ys = ys[:1]
+        if kind == "pie" and x is None:
+            raise PlotError("A pie chart needs a category column. Choose one as X.")
         if not ys:
             raise PlotError("This chart needs at least one numeric column.")
     elif kind == "line":
         x = x or cols[0]
-        ys = [c for c in ys if c in numeric and c != x] or [c for c in varying if c != x][:6]
+        if group == x:
+            group = None
+        ys = [c for c in ys if c in numeric and c not in (x, group)] or [c for c in varying if c not in (x, group)][:6]
         if not ys:
             raise PlotError("A line chart needs at least one numeric column besides x.")
+        if group:
+            ys = ys[:1]
     elif kind == "scatter":
         # A scatter needs two axes, so a constant column is better than no chart.
         pair = varying if len(varying) > 1 else measured
@@ -305,7 +356,7 @@ def normalize_spec(spec: Any, df) -> dict:
         "kind": kind,
         "x": x,
         "y": ys,
-        "group": group,
+        "group": group if kind in ("bar", "box", "violin", "line", "scatter", "hist") else None,
         "label": label,
         "title": str(spec.get("title") or "")[:200],
         "xlabel": str(spec.get("xlabel") if spec.get("xlabel") is not None else "")[:120],
@@ -315,8 +366,8 @@ def normalize_spec(spec: Any, df) -> dict:
         "test": "nonparametric" if test.startswith("non") or test in ("mannwhitney", "kruskal", "rank") else "parametric",
         "fit": bool(spec.get("fit")),
         "points": spec.get("points") is not False,
-        "logx": bool(spec.get("logx")),
-        "logy": bool(spec.get("logy")),
+        "logx": bool(spec.get("logx")) and kind in ("scatter", "line", "hist") and x in numeric,
+        "logy": bool(spec.get("logy")) and kind in ("scatter", "line", "bar", "box", "violin", "hist"),
         "palette": palette if palette in PALETTES else "theme",
         "bins": int(num("bins", 0, 0, 200)),
         "zscore": bool(spec.get("zscore")),
@@ -352,12 +403,11 @@ def group_values(df, x: str, y: str) -> tuple[list[str], list]:
     import numpy as np
 
     sub = df[[x, y]].dropna()
-    names: list[str] = []
-    for v in sub[x].tolist():
-        s = str(v)
-        if s not in names:
-            names.append(s)
-    values = [np.asarray(sub.loc[sub[x].astype(str) == n, y], dtype=float) for n in names]
+    grouped = sub.groupby(sub[x].astype(str), sort=False)[y]
+    names, values = [], []
+    for name, group in grouped:
+        names.append(name)
+        values.append(group.to_numpy(dtype=float))
     return names, values
 
 
@@ -379,7 +429,11 @@ def compare_groups(names: list[str], values: list, test: str = "parametric") -> 
         out["notes"].append("More than 12 groups: pairwise comparisons were skipped.")
     flat = [n for n, v in usable if float(np.ptp(v)) == 0.0]
     if flat:
-        out["notes"].append(f"Every value is identical in: {', '.join(flat[:6])}. A test on constant data has no answer, so the p-values are left blank.")
+        out["notes"].append(f"Every value is identical within these groups: {', '.join(flat[:6])}.")
+        all_same = min(v.min() for _n, v in usable) == max(v.max() for _n, v in usable)
+        if all_same or (test == "parametric" and len(flat) == len(usable)):
+            out["notes"].append("The test was skipped because the data have no variation within any group.")
+            return out
     if test == "parametric":
         skewed = []
         for n, v in usable:
@@ -486,25 +540,40 @@ def _line_series(df, spec: dict) -> tuple[bool, list[str], list[dict]]:
     """
     import numpy as np
 
-    x, ys = spec["x"], spec["y"]
+    x, ys, group = spec["x"], spec["y"], spec["group"]
     numeric_x = is_number(df[x])
-    order = [] if numeric_x else [str(v) for v in dict.fromkeys(df[x].dropna().astype(str))]
-    index = {name: i for i, name in enumerate(order)}
+    order = [] if numeric_x else list(dict.fromkeys(df[x].dropna().astype(str)))
+    if group:
+        y = ys[0]
+        table = df[[x, y, group]].dropna()
+        grouped = table.groupby(table[group].astype(str), sort=False)
+        if len(grouped) > MAX_LINE_GROUPS:
+            raise PlotError(f"A line chart supports up to {MAX_LINE_GROUPS} groups. Choose fewer groups.")
+        series = ((key, part, y) for key, part in grouped)
+    else:
+        series = ((y, df[[x, y]].dropna(), y) for y in ys)
     out: list[dict] = []
-    for ycol in ys:
-        sub = df[[x, ycol]].dropna()
-        if numeric_x:
-            grouped = sub.groupby(x, sort=True)[ycol]
-            xs = np.asarray(list(grouped.groups.keys()), dtype=float)
-        else:
-            grouped = sub.assign(**{x: sub[x].astype(str)}).groupby(x, sort=False)[ycol]
-            xs = np.asarray([index[str(k)] for k in grouped.groups.keys()], dtype=float)
-        means = grouped.mean().to_numpy(dtype=float)
-        errs = np.asarray([spread(np.asarray(g, dtype=float), spec["error"]) for _k, g in grouped], dtype=float)
-        if xs.size:
-            keep = np.argsort(xs, kind="stable")
-            xs, means, errs = xs[keep], means[keep], errs[keep]
-        out.append({"name": ycol, "x": xs, "mean": means, "err": errs})
+    for name, sub, y in series:
+        keys = x if numeric_x else sub[x].astype(str)
+        values = sub.groupby(keys, sort=numeric_x)[y]
+        means = values.mean()
+        errs = means * 0.0
+        if spec["error"]:
+            errs = values.std().fillna(0.0)
+            if spec["error"] != "sd":
+                n = values.count()
+                errs /= np.sqrt(n)
+                if spec["error"] == "ci95":
+                    from scipy import stats as st
+
+                    errs = errs * np.where(n > 1, st.t.ppf(0.975, n - 1), 0.0)
+        if not numeric_x:
+            means = means.reindex(order)
+            errs = errs.reindex(order, fill_value=0.0)
+        xs = means.index.to_numpy(dtype=float) if numeric_x else np.arange(len(order), dtype=float)
+        out.append({"name": name, "x": xs, "mean": means.to_numpy(dtype=float), "err": errs.to_numpy(dtype=float)})
+    if not any(np.isfinite(line["mean"]).any() for line in out):
+        raise PlotError("No rows have both an X value and a numeric Y value for this line chart.")
     return numeric_x, order, out
 
 
@@ -517,8 +586,11 @@ def _pie_totals(df, spec: dict):
         raise PlotError("A pie chart needs positive values.")
     if len(totals) > 10:
         top = totals.sort_values(ascending=False)
-        totals = top.iloc[:9]
-        totals.loc["other"] = float(top.iloc[9:].sum())
+        totals = top.iloc[:9].copy()
+        other = "other"
+        while other in totals.index:
+            other += " (combined)"
+        totals.loc[other] = float(top.iloc[9:].sum())
     return totals
 
 
@@ -746,21 +818,24 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
 
     elif kind == "line":
         x, ys = spec["x"], spec["y"]
-        colors = _colors(spec, theme, len(ys))
         numeric_x, order, lines = _line_series(df, spec)
+        colors = _colors(spec, theme, len(lines))
         for i, ln in enumerate(lines):
             xs, means, errs = ln["x"], ln["mean"], ln["err"]
-            ax.plot(xs, means, marker="o", markersize=4.5, linewidth=1.8, color=colors[i], label=ln["name"], zorder=3)
+            ax.plot(xs, means, marker="o" if spec["points"] else None, markersize=4.5, linewidth=1.8, color=colors[i], label=ln["name"], zorder=3)
             if np.any(errs > 0):
                 ax.fill_between(xs, means - errs, means + errs, color=colors[i], alpha=0.18, linewidth=0, zorder=2)
                 info["error"] = spec["error"]
         if not numeric_x:
-            ax.set_xticks(range(len(order)))
-            ax.set_xticklabels(order, rotation=35 if len(order) > 8 else 0, ha="right" if len(order) > 8 else "center")
+            ticks = np.linspace(0, len(order) - 1, min(len(order), 16), dtype=int)
+            labels = [order[i] for i in ticks]
+            rotate = len(labels) > 8 or any(len(label) > 8 for label in labels)
+            ax.set_xticks(ticks)
+            ax.set_xticklabels(labels, rotation=35 if rotate else 0, ha="right" if rotate else "center")
         ax.set_xlabel(xlabel if xlabel else x)
         ax.set_ylabel(ylabel if ylabel else (ys[0] if len(ys) == 1 else ""))
-        if len(ys) > 1:
-            ax.legend(frameon=False, fontsize=9)
+        if len(lines) > 1 or spec["group"]:
+            ax.legend(frameon=False, fontsize=9, title=spec["group"])
 
     elif kind == "scatter":
         from scipy import stats as st
@@ -772,16 +847,23 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
         for i, g in enumerate(groups):
             part = sub if g is None else sub[sub[spec["group"]].astype(str) == g]
             ax.scatter(part[x], part[ycol], s=26, color=colors[i], alpha=0.8, edgecolors="white", linewidths=0.5, label=g, zorder=3)
-        if spec["fit"] and len(sub) >= 3 and sub[x].nunique() > 1:
-            fit_x = np.log10(sub[x]) if spec["logx"] and (sub[x] > 0).all() else sub[x]
-            fit_y = np.log10(sub[ycol]) if spec["logy"] and (sub[ycol] > 0).all() else sub[ycol]
+        visible = sub
+        if spec["logx"]:
+            visible = visible[visible[x] > 0]
+        if spec["logy"]:
+            visible = visible[visible[ycol] > 0]
+        if spec["fit"] and len(visible) >= 3 and visible[x].nunique() > 1:
+            fit_x = np.log10(visible[x]) if spec["logx"] else visible[x]
+            fit_y = np.log10(visible[ycol]) if spec["logy"] else visible[ycol]
             lr = st.linregress(fit_x.astype(float), fit_y.astype(float))
             xs = np.linspace(float(fit_x.min()), float(fit_x.max()), 60)
             line = lr.intercept + lr.slope * xs
-            ax.plot(10**xs if spec["logx"] and (sub[x] > 0).all() else xs, 10**line if spec["logy"] and (sub[ycol] > 0).all() else line, color=ink, linewidth=1.4, linestyle="--", zorder=4)
+            ax.plot(10**xs if spec["logx"] else xs, 10**line if spec["logy"] else line, color=ink, linewidth=1.4, linestyle="--", zorder=4)
             ptxt = "p < 0.0001" if lr.pvalue < 1e-4 else f"p = {lr.pvalue:.3g}"
-            ax.text(0.03, 0.97, f"r = {lr.rvalue:.3f}, R² = {lr.rvalue**2:.3f}\n{ptxt}, n = {len(sub)}", transform=ax.transAxes, ha="left", va="top", fontsize=9, color=ink)
-            info["fit"] = {"slope": float(lr.slope), "intercept": float(lr.intercept), "r": float(lr.rvalue), "r2": float(lr.rvalue**2), "p": float(lr.pvalue), "n": int(len(sub))}
+            ax.text(0.03, 0.97, f"r = {lr.rvalue:.3f}, R² = {lr.rvalue**2:.3f}\n{ptxt}, n = {len(visible)}", transform=ax.transAxes, ha="left", va="top", fontsize=9, color=ink)
+            info["fit"] = {"slope": float(lr.slope), "intercept": float(lr.intercept), "r": float(lr.rvalue), "r2": float(lr.rvalue**2), "p": float(lr.pvalue), "n": len(visible)}
+        elif spec["fit"]:
+            info.setdefault("notes", []).append("The fit needs at least three visible points and two distinct X values.")
         ax.set_xlabel(xlabel if xlabel else x)
         ax.set_ylabel(ylabel if ylabel else ycol)
         if spec["group"]:
@@ -793,15 +875,15 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
         groups = [str(v) for v in dict.fromkeys(sub[spec["group"]].astype(str))][:6] if spec["group"] else [None]
         colors = _colors(spec, theme, len(groups))
         allv = sub[x].to_numpy(dtype=float)
-        if spec["bins"]:
-            bins: Any = spec["bins"]
-        else:
-            edges = np.histogram_bin_edges(allv, bins="fd") if allv.size > 1 and np.ptp(allv) > 0 else np.histogram_bin_edges(allv, bins=10)
-            bins = edges if 5 <= len(edges) - 1 <= 60 else min(60, max(5, int(math.sqrt(max(1, allv.size)))))
-        if not isinstance(bins, int):
-            edges_all = bins
-        else:
-            edges_all = np.histogram_bin_edges(allv, bins=bins)
+        if not allv.size:
+            raise PlotError("No rows have a numeric value to include in the histogram.")
+        bins = spec["bins"]
+        if not bins:
+            q25, q75 = np.percentile(allv, [25, 75])
+            width = 2 * (float(q75) - float(q25)) / (allv.size ** (1 / 3))
+            estimate = (float(allv.max()) - float(allv.min())) / width if width > 0 else 0.0
+            bins = math.ceil(estimate) if 4 < estimate <= 60 else min(60, max(5, math.isqrt(allv.size)))
+        edges_all = np.histogram_bin_edges(allv, bins=bins)
         for i, g in enumerate(groups):
             part = sub if g is None else sub[sub[spec["group"]].astype(str) == g]
             ax.hist(part[x].to_numpy(dtype=float), bins=edges_all, color=colors[i], alpha=0.8 if g is None else 0.55, edgecolor="white", linewidth=0.6, label=g, zorder=2)
@@ -870,8 +952,8 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
         p, fc = p[ok], fc[ok]
         logp = -np.log10(p)
         sig = p < spec["p_threshold"]
-        up = sig & (fc >= spec["fc_threshold"])
-        down = sig & (fc <= -spec["fc_threshold"])
+        up = sig & (fc > 0) & (fc >= spec["fc_threshold"])
+        down = sig & (fc < 0) & (fc <= -spec["fc_threshold"])
         ns = ~(up | down)
         c_up, c_down = "#d1495b", "#2f6fb7"
         ax.scatter(fc[ns], logp[ns], s=9, color="#b8bec9", alpha=0.7, linewidths=0, zorder=2, label=f"n.s. ({int(ns.sum())})")
@@ -925,6 +1007,12 @@ def render_plot(df, spec: dict, theme: str | None = None, fmt: str = "svg", dpi:
     spec = normalize_spec(spec, df)
     if fmt not in ("svg", "png", "pdf"):
         raise PlotError("Charts can be saved as svg, png or pdf.")
+    if fmt == "png":
+        if not math.isfinite(dpi) or not 1 <= dpi <= 1200:
+            raise PlotError("Chart PNG resolution must be between 1 and 1200 DPI.")
+        width, height = (spec[key] * dpi for key in ("width", "height"))
+        if width * height > MAX_PNG_PIXELS or max(width, height) > 16000:
+            raise PlotError("The chart would exceed 80 megapixels or 16000 pixels on one side. Reduce the DPI or chart dimensions.")
     with _LOCK:
         _setup()
         from matplotlib.backends.backend_agg import FigureCanvasAgg
@@ -935,13 +1023,13 @@ def render_plot(df, spec: dict, theme: str | None = None, fmt: str = "svg", dpi:
         ax = fig.add_subplot(111)
         try:
             info = _draw(fig, ax, df, spec, theme)
+            fig.tight_layout()
+            buf = io.BytesIO()
+            fig.savefig(buf, format=fmt, dpi=dpi if fmt == "png" else 100, facecolor="white", metadata={"Date": None} if fmt == "svg" else None)
         except PlotError:
             raise
         except Exception as exc:  # noqa: BLE001 - turn numeric edge cases into a readable message
             raise PlotError(f"The chart could not be drawn ({type(exc).__name__}: {str(exc)[:160]}).") from exc
-        fig.tight_layout()
-        buf = io.BytesIO()
-        fig.savefig(buf, format=fmt, dpi=dpi if fmt == "png" else 100, facecolor="white", metadata={"Date": None} if fmt == "svg" else None)
     for name in spec.get("unknown") or []:
         info.setdefault("notes", []).append(
             f"There is no column called '{name}' in this table, so the chart was drawn with another one; the columns are: {', '.join(str(c) for c in df.columns)}"
@@ -955,6 +1043,7 @@ def caption(info: dict, lang: str = "en") -> str:
     spec = info.get("spec") or {}
     parts: list[str] = []
     err = {"sd": "SD", "sem": "SEM", "ci95": "95% CI"}.get(info.get("error") or "")
+    axes = ", ".join(axis for axis in ("x", "y") if spec.get(f"log{axis}"))
     if lang == "zh":
         if err:
             parts.append(f"数据以均值 ± {err} 表示。")
@@ -968,7 +1057,8 @@ def caption(info: dict, lang: str = "en") -> str:
             parts.append("ns 不显著，* p < 0.05，** p < 0.01，*** p < 0.001，**** p < 0.0001。")
         if info.get("fit"):
             f = info["fit"]
-            parts.append(f"线性回归：r = {f['r']:.3f}，R² = {f['r2']:.3f}，p = {f['p']:.3g}，n = {f['n']}。")
+            scale = f"（log₁₀ 转换：{axes}）" if axes else ""
+            parts.append(f"线性回归{scale}：r = {f['r']:.3f}，R² = {f['r2']:.3f}，p = {f['p']:.3g}，n = {f['n']}。")
         if info.get("counts") is not None and spec.get("kind") == "volcano":
             parts.append(f"阈值：|log2FC| ≥ {spec['fc_threshold']:g} 且 p < {spec['p_threshold']:g}。")
     else:
@@ -984,7 +1074,8 @@ def caption(info: dict, lang: str = "en") -> str:
             parts.append("ns, not significant; * p < 0.05; ** p < 0.01; *** p < 0.001; **** p < 0.0001.")
         if info.get("fit"):
             f = info["fit"]
-            parts.append(f"Linear regression: r = {f['r']:.3f}, R² = {f['r2']:.3f}, p = {f['p']:.3g}, n = {f['n']}.")
+            scale = f" (log₁₀-transformed {axes})" if axes else ""
+            parts.append(f"Linear regression{scale}: r = {f['r']:.3f}, R² = {f['r2']:.3f}, p = {f['p']:.3g}, n = {f['n']}.")
         if info.get("counts") is not None and spec.get("kind") == "volcano":
             parts.append(f"Thresholds: |log2FC| ≥ {spec['fc_threshold']:g} and p < {spec['p_threshold']:g}.")
     return " ".join(parts)

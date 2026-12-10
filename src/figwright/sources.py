@@ -19,7 +19,8 @@ class SourceError(ValueError):
 
 
 def _decode(data: bytes) -> str:
-    for enc in ("utf-8-sig", "utf-16", "gb18030"):
+    encodings = ("utf-16", "utf-8-sig", "gb18030") if data.startswith((b"\xff\xfe", b"\xfe\xff")) else ("utf-8-sig", "gb18030")
+    for enc in encodings:
         try:
             return data.decode(enc)
         except UnicodeDecodeError:

@@ -15,6 +15,7 @@ steps that were applied so that they can be reported.
 from __future__ import annotations
 
 import io
+import math
 from typing import Any
 
 MAX_BYTES = 60 * 1024 * 1024
@@ -43,27 +44,45 @@ def open_image(data: bytes):
         raise ImageError("The file is empty.")
     if len(data) > MAX_BYTES:
         raise ImageError("The image file is larger than 60 MB.")
-    Image.MAX_IMAGE_PIXELS = MAX_PIXELS
     try:
-        img = Image.open(io.BytesIO(data))
-        if img.width * img.height > MAX_PIXELS:
-            raise ImageError(f"The image has {img.width * img.height / 1e6:.0f} megapixels; the limit is {MAX_PIXELS // 1_000_000}.")
-        img.load()
-        img = ImageOps.exif_transpose(img)
+        with Image.open(io.BytesIO(data)) as source:
+            pixels = source.width * source.height
+            if pixels > MAX_PIXELS:
+                raise ImageError(f"The image has {pixels / 1e6:.0f} megapixels; the limit is {MAX_PIXELS // 1_000_000}.")
+            img = ImageOps.exif_transpose(source)
     except ImageError:
         raise
+    except Image.DecompressionBombError as exc:
+        raise ImageError(f"The image exceeds the safe decoding limit ({MAX_PIXELS // 1_000_000} megapixels for Figwright).") from exc
     except Exception as exc:  # noqa: BLE001 - Pillow raises many types for bad or oversized data
         raise ImageError("The file is not an image this tool can read (PNG, JPEG, TIFF, WebP, BMP or GIF).") from exc
-    if img.mode in ("RGBA", "LA", "PA") or (img.mode == "P" and "transparency" in img.info):
-        return img.convert("RGBA")
-    if img.mode in ("I;16", "I;16B", "I;16L", "I", "F"):
+    if img.mode.startswith("I;16") or img.mode in ("I", "F"):
         # 16-bit / float scientific images: scale the full range to 8 bit for display.
         import numpy as np
 
-        arr = np.asarray(img, dtype=np.float64)
+        arr = np.array(img, dtype=np.float64)
+        transparent = img.info.get("transparency")
+        if img.mode == "F":
+            finite = np.isfinite(arr)
+            if not finite.any():
+                raise ImageError("The image contains no finite pixel values.")
+            lo = arr.min(where=finite, initial=np.inf)
+            arr[~finite] = lo
+        alpha = None if transparent is None else Image.fromarray(np.where(arr == transparent, 0, 255).astype(np.uint8))
         lo, hi = float(arr.min()), float(arr.max())
-        arr = (arr - lo) / (hi - lo) * 255.0 if hi > lo else np.zeros_like(arr)
-        return Image.fromarray(arr.astype("uint8"), "L").convert("RGB")
+        if hi > lo:
+            arr -= lo
+            arr *= 255.0 / (hi - lo)
+        else:
+            arr.fill(0)
+        img = Image.fromarray(arr.round().astype(np.uint8)).convert("RGB")
+        if alpha is not None:
+            img.putalpha(alpha)
+        return img
+    if img.mode == "La":
+        img = img.convert("LA")
+    if img.mode in ("RGBA", "LA", "PA", "RGBa") or "transparency" in img.info:
+        return img.convert("RGBA")
     return img.convert("RGB")
 
 
@@ -81,8 +100,8 @@ def _join(rgb, alpha):
     from PIL import Image
 
     if alpha is None:
-        return Image.fromarray(rgb, "RGB")
-    return Image.fromarray(np.dstack([rgb, alpha]), "RGBA")
+        return Image.fromarray(rgb)
+    return Image.fromarray(np.dstack([rgb, alpha]))
 
 
 def _clamp(v: Any, lo: float, hi: float, default: float = 0.0) -> float:
@@ -90,7 +109,7 @@ def _clamp(v: Any, lo: float, hi: float, default: float = 0.0) -> float:
         f = float(v)
     except (TypeError, ValueError):
         return default
-    if f != f:
+    if not math.isfinite(f):
         return default
     return max(lo, min(hi, f))
 
@@ -167,9 +186,13 @@ def _illumination(lum):
         keep = new_keep
     if coef is None:
         return np.full_like(lum, max(1.0, float(np.percentile(lum, 95)))), keep.reshape(gy, gx) if keep.size == gy * gx else None
-    yy, xx = np.mgrid[0:h, 0:w]
-    surface = design(xx / w, yy / h) @ coef
-    return np.clip(surface, 16.0, 255.0).astype(np.float32), None
+    # Evaluate the quadratic without materialising a six-channel design
+    # matrix across every pixel. The fit itself uses only the coarse grid.
+    x = np.arange(w, dtype=np.float32)[None, :] / w
+    y = np.arange(h, dtype=np.float32)[:, None] / h
+    a, b, c, d, e, f = coef.astype(np.float32)
+    surface = (a + b * x + d * x * x) + (c + e * x + f * y) * y
+    return np.clip(surface, 16.0, 255.0, out=surface), None
 
 
 def whiten_background(rgb):
@@ -210,12 +233,20 @@ def adjust(rgb, brightness: float = 0.0, saturation: float = 0.0):
 
 
 def border_color(rgb, alpha=None):
-    """Median colour of the outermost pixels: the background of most figures."""
+    """Median colour of the border's opaque pixels, if there are any."""
     import numpy as np
 
     b = max(1, min(rgb.shape[0], rgb.shape[1]) // 100)
-    edge = np.concatenate([rgb[:b].reshape(-1, 3), rgb[-b:].reshape(-1, 3), rgb[:, :b].reshape(-1, 3), rgb[:, -b:].reshape(-1, 3)])
-    return np.median(edge, axis=0)
+
+    def border(arr):
+        tail = arr.shape[2:]
+        strips = (arr[:b], arr[-b:], arr[:, :b], arr[:, -b:])
+        return np.concatenate([strip.reshape(-1, *tail) for strip in strips])
+
+    edge = border(rgb)
+    if alpha is not None:
+        edge = edge[border(alpha) == 255]
+    return np.median(edge, axis=0) if len(edge) else None
 
 
 def _distance(rgb, color):
@@ -243,8 +274,13 @@ def remove_background(rgb, alpha=None, tolerance: float = 0.25, everywhere: bool
 
     h, w = rgb.shape[:2]
     tol = 4.0 + 46.0 * tolerance
-    dist = _distance(rgb, border_color(rgb))
+    color = border_color(rgb, alpha)
+    if color is None:
+        return alpha.copy()
+    dist = _distance(rgb, color)
     similar = (dist <= tol).astype(np.uint8)
+    if alpha is not None:
+        similar[alpha == 0] = 1
     if everywhere:
         bg = similar
     else:
@@ -289,13 +325,20 @@ def simulate_cvd(rgb, kind: str = "deuteranopia"):
 
 
 def encode(img, fmt: str = "png", dpi: int | None = None, quality: int = 95) -> bytes:
-    from PIL import Image
+    from PIL import ExifTags, Image, TiffImagePlugin
 
     fmt = {"jpg": "jpeg", "tif": "tiff"}.get((fmt or "png").lower(), (fmt or "png").lower())
     if fmt not in FORMATS:
         raise ImageError(f"Unknown image format {fmt!r}. Available: {', '.join(FORMATS)}.")
     kwargs: dict[str, Any] = {}
-    if dpi:
+    if dpi and fmt == "webp":
+        # WebP stores resolution in its EXIF chunk rather than a DPI field.
+        exif = Image.Exif()
+        exif[ExifTags.Base.XResolution] = TiffImagePlugin.IFDRational(dpi)
+        exif[ExifTags.Base.YResolution] = TiffImagePlugin.IFDRational(dpi)
+        exif[ExifTags.Base.ResolutionUnit] = 2  # inch
+        kwargs["exif"] = exif
+    elif dpi:
         kwargs["dpi"] = (dpi, dpi)
     if fmt == "jpeg":
         if img.mode == "RGBA":
@@ -381,10 +424,18 @@ def enhance(data: bytes, options: dict | None = None) -> tuple[bytes, dict]:
             k = MAX_OUT_SIDE / max(target_w, target_h)
             target_w, target_h = max(1, int(target_w * k)), max(1, int(target_h * k))
             notes.append(f"the output was capped at {MAX_OUT_SIDE} px on its longer side")
-        interp = cv2.INTER_LANCZOS4 if target_w > w else cv2.INTER_AREA
-        rgb = cv2.resize(rgb, (target_w, target_h), interpolation=interp)
-        if alpha is not None:
-            alpha = cv2.resize(alpha, (target_w, target_h), interpolation=cv2.INTER_LINEAR)
+        if target_w * target_h > MAX_PIXELS:
+            k = math.sqrt(MAX_PIXELS / (target_w * target_h))
+            target_w, target_h = max(1, int(target_w * k)), max(1, int(target_h * k))
+            notes.append(f"the output was capped at {MAX_PIXELS // 1_000_000} megapixels")
+        if alpha is None:
+            interp = cv2.INTER_LANCZOS4 if target_w > w else cv2.INTER_AREA
+            rgb = cv2.resize(rgb, (target_w, target_h), interpolation=interp)
+        else:
+            # Pillow filters RGBA in premultiplied form, so invisible RGB
+            # cannot colour the antialiased edge of a transparent figure.
+            interp = Image.Resampling.LANCZOS if target_w > w else Image.Resampling.BOX
+            rgb, alpha = _split(_join(rgb, alpha).resize((target_w, target_h), interp))
         ratio = target_w / w
         steps.append(f"resampled {ratio:.2f}x to {target_w} x {target_h} px (Lanczos)" if ratio > 1 else f"reduced to {target_w} x {target_h} px")
         if ratio > 1.01:
@@ -405,9 +456,10 @@ def enhance(data: bytes, options: dict | None = None) -> tuple[bytes, dict]:
     out = _join(np.ascontiguousarray(rgb), alpha)
     fmt = {"jpg": "jpeg", "tif": "tiff"}.get(str(o.get("format") or "png").lower(), str(o.get("format") or "png").lower())
     payload = encode(out, fmt, dpi)
-    if fmt == "jpeg" and alpha is not None:
+    transparent = alpha is not None and bool((alpha < 255).any())
+    if fmt == "jpeg" and transparent:
         notes.append("JPEG has no transparency: transparent areas were filled with white")
-    info: dict[str, Any] = {"width": out.width, "height": out.height, "source": [src_w, src_h], "format": fmt, "bytes": len(payload), "steps": steps, "notes": notes, "transparent": alpha is not None}
+    info: dict[str, Any] = {"width": out.width, "height": out.height, "source": [src_w, src_h], "format": fmt, "bytes": len(payload), "steps": steps, "notes": notes, "transparent": transparent and fmt != "jpeg"}
     if dpi:
         info["dpi"] = dpi
         info["mm"] = [round(out.width / dpi * 25.4, 1), round(out.height / dpi * 25.4, 1)]
@@ -420,8 +472,7 @@ def paste_region(base: bytes, patch: bytes, box: tuple[int, int, int, int], feat
     Used after a model redraws a region: every pixel outside the box is
     guaranteed to be unchanged.
     """
-    import numpy as np
-    from PIL import Image, ImageFilter
+    from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
     img = open_image(base).convert("RGBA")
     x0, y0, x1, y1 = (int(v) for v in box)
@@ -430,19 +481,14 @@ def paste_region(base: bytes, patch: bytes, box: tuple[int, int, int, int], feat
         raise ImageError("The selected region is empty.")
     part = open_image(patch).convert("RGBA").resize((x1 - x0, y1 - y0), Image.LANCZOS)
     f = max(0, min(feather, (x1 - x0) // 4, (y1 - y0) // 4))
-    mask = Image.new("L", part.size, 0)
-    inner = Image.new("L", (max(1, part.width - 2 * f), max(1, part.height - 2 * f)), 255)
-    mask.paste(inner, (f, f))
     if f:
+        mask = Image.new("L", part.size, 0)
+        ImageDraw.Draw(mask).rectangle((f, f, part.width - f - 1, part.height - f - 1), fill=255)
         mask = mask.filter(ImageFilter.GaussianBlur(f / 2.0))
-    # Re-zero the outermost ring so the blur cannot leak change outside the box.
-    m = np.asarray(mask).copy()
-    m[0, :] = m[-1, :] = 0
-    m[:, 0] = m[:, -1] = 0
-    img.paste(part, (x0, y0), Image.fromarray(m, "L"))
-    buf = io.BytesIO()
-    img.save(buf, format="PNG")
-    return buf.getvalue()
+        ImageDraw.Draw(mask).rectangle((0, 0, part.width - 1, part.height - 1), outline=0)
+        part.putalpha(ImageChops.multiply(part.getchannel("A"), mask))
+    img.alpha_composite(part, dest=(x0, y0))
+    return encode(img)
 
 
 def crop(data: bytes, box: tuple[int, int, int, int]) -> bytes:

@@ -91,11 +91,13 @@ def test_the_disclosure_travels_in_the_speaker_notes(flow):
     """It belongs with the file, not on top of the figure."""
     flow["nodes"].append({"id": "memo", "type": "note", "x": 0, "y": 0, "w": 120, "h": 50,
                           "text": "check the units", "author": "Fe"})
-    data, _ = export_pptx.scene_to_pptx(flow, disclosure="Made with a model.")
+    data, _ = export_pptx.scene_to_pptx(flow, include_notes=True, disclosure="Made with a model.")
     notes = deck(data).slides[0].notes_slide.notes_text_frame.text
     assert "Made with a model." in notes
     assert "check the units" in notes and "Fe" in notes  # comments ride along too
     assert "Made with a model." not in " ".join(s.text_frame.text for s in shapes_of(data) if s.has_text_frame)
+    public_deck = deck(export_pptx.scene_to_pptx(flow, disclosure="Made with a model.")[0])
+    assert "check the units" not in public_deck.slides[0].notes_slide.notes_text_frame.text
 
 
 def test_a_chart_becomes_a_real_powerpoint_chart(table_csv):
@@ -189,6 +191,15 @@ def test_the_share_page_carries_the_scene_so_it_can_be_opened_again(flow):
     assert back and len(back["nodes"]) == len(flow["nodes"])
 
 
+def test_a_share_page_excludes_opted_out_notes_from_embedded_data(flow):
+    flow["nodes"].append({"id": "memo", "type": "note", "x": 0, "y": 0, "w": 120, "h": 50, "text": "check the units"})
+    for include_notes in (True, False):
+        html = export_share.share_html(flow, include_notes=include_notes)
+        assert ("check the units" in html) is include_notes
+        scene = render.extract_scene_from_svg(html)
+        assert any(n["id"] == "memo" for n in scene["nodes"]) is include_notes
+
+
 def test_the_record_lists_which_model_did_what(flow):
     stamp(flow, "generate", "anthropic", "claude-test-1")
     stamp(flow, "refine", "openai", "gpt-test-2")
@@ -196,12 +207,12 @@ def test_the_record_lists_which_model_did_what(flow):
     assert [r["action"] for r in rows] == ["generate", "refine"]
     assert set(export_share.ai_models(flow)) == {"anthropic / claude-test-1", "openai / gpt-test-2"}
     text = export_share.disclosure(flow, "en")
-    assert "claude-test-1" in text and "gpt-test-2" in text
+    assert "claude-test-1" in text and "gpt-test-2" in text and "reviewed" not in text
 
 
 def test_a_figure_made_without_a_model_says_so(flow):
     assert export_share.ai_models(flow) == []
-    assert export_share.disclosure(flow, "en") == "" or "no" in export_share.disclosure(flow, "en").lower()
+    assert "record contains no entries" in export_share.disclosure(flow, "en")
 
 
 def test_the_record_page_is_a_plain_page(flow):

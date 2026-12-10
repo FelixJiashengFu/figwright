@@ -37,8 +37,8 @@ SIZE_PRESETS = {
 }
 
 _ACTIONS = {
-    "en": {"generate": "Generated from a text description", "refine": "Edited by instruction", "polish": "Layout polished", "sketch": "Redrawn from a sketch", "illustrate": "Illustration generated", "redraw": "Region redrawn", "vectorize": "Bitmap traced to vectors", "plot": "Chart drawn from a table", "import": "Imported"},
-    "zh": {"generate": "由文字描述生成", "refine": "按指令修改", "polish": "版面润色", "sketch": "由草图重绘", "illustrate": "生成插画", "redraw": "局部重绘", "vectorize": "位图描摹为矢量", "plot": "由数据表绘制图表", "import": "导入"},
+    "en": {"generate": "Generated from a text description", "refine": "Edited by instruction", "polish": "Layout polished", "repair": "Layout repaired", "critique": "Visually refined", "sketch": "Redrawn from a sketch", "illustrate": "Illustration generated", "redraw": "Region redrawn", "vectorize": "Bitmap traced to vectors", "plot": "Chart drawn from a table", "import": "Imported"},
+    "zh": {"generate": "由文字描述生成", "refine": "按指令修改", "polish": "版面润色", "repair": "版面修复", "critique": "视觉润色", "sketch": "由草图重绘", "illustrate": "生成插画", "redraw": "局部重绘", "vectorize": "位图描摹为矢量", "plot": "由数据表绘制图表", "import": "导入"},
 }
 _LOCAL = ("offline", "mock", "local", "")
 
@@ -72,11 +72,11 @@ def disclosure(scene: dict, lang: str = "en") -> str:
     tool = f"Figwright {__version__}"
     if lang == "zh":
         if models:
-            return f"本图使用开源工具 {tool} 制作，其中部分内容由生成式 AI 模型（{'；'.join(models)}）辅助生成，并经作者人工核对与修改。"
-        return f"本图使用开源工具 {tool} 制作，制作过程未调用生成式 AI 模型。"
+            return f"{tool} 的制作记录显示，以下生成式 AI 模型参与了此图的制作：{'、'.join(models)}。"
+        return f"{tool} 的制作记录中没有生成式 AI 模型参与此图制作的条目。"
     if models:
-        return f"This figure was prepared with the open-source tool {tool}; parts of it were generated with the assistance of generative AI ({'; '.join(models)}) and were reviewed and edited by the authors."
-    return f"This figure was prepared with the open-source tool {tool}. No generative AI model was used."
+        return f"The {tool} record shows that generative AI assisted with this figure ({', '.join(models)})."
+    return f"The {tool} record contains no entries for generative AI assistance with this figure."
 
 
 def provenance_report(scene: dict) -> dict:
@@ -92,7 +92,7 @@ def provenance_report(scene: dict) -> dict:
         "ai_models": ai_models(scene),
         "steps": provenance(scene),
         "disclosure": {"en": disclosure(scene, "en"), "zh": disclosure(scene, "zh")},
-        "notice": "This record lists what the tool logged. It is not a licence, a certificate of originality or legal advice. Check your journal's policy on AI-generated figures.",
+        "notice": "Review the figure and verify the disclosure against your complete workflow and your journal's policy before submission.",
     }
 
 
@@ -135,7 +135,7 @@ _T = {
         "none": "No generative step was logged for this figure.",
         "disclosure": "Suggested disclosure sentence",
         "fingerprint": "Figure fingerprint (SHA-256)",
-        "notice": "This record lists what the tool logged. It is not a licence, a certificate of originality or legal advice. Policies on AI-generated figures differ between journals: check the one you submit to.",
+        "notice": "Review the figure and verify the disclosure against your complete workflow and your journal's policy before submission.",
         "reopen": "To keep editing, download the SVG and open it in Figwright: the editable scene travels inside the file.",
         "record_title": "Provenance record",
         "local": "local, no model",
@@ -154,7 +154,7 @@ _T = {
         "none": "这张图没有记录到任何生成式步骤。",
         "disclosure": "建议的 AI 使用声明",
         "fingerprint": "图的指纹（SHA-256）",
-        "notice": "这份记录只是如实列出工具留下的日志，它不是授权书，不是原创性证明，也不是法律意见。各期刊对 AI 生成图片的规定不同，投稿前请以目标期刊的政策为准。",
+        "notice": "投稿前，请核查图件，并根据完整的制作流程和目标期刊的政策核对这份声明。",
         "reopen": "想继续编辑：下载 SVG 后在 Figwright 里打开，可编辑的场景数据就在文件里。",
         "record_title": "制作记录",
         "local": "本地，未调用模型",
@@ -214,7 +214,7 @@ def share_html(scene: dict, lang: str = "en", include_notes: bool = True, record
     lang = "zh" if lang == "zh" else "en"
     t = _T[lang]
     title = str(scene.get("title") or t["shared"])
-    svg = render_svg(scene, include_notes=False, embed_scene=True)
+    svg = render_svg(scene, include_notes=False, embed_scene=True, embed_notes=include_notes)
     comments = [n for n in scene.get("nodes", []) if n.get("type") == "note" and n.get("text")] if include_notes else []
     parts = [
         "<!doctype html>",
@@ -299,9 +299,7 @@ def export_raster(scene: dict, fmt: str = "png", dpi: float = 300.0, width_mm: f
     img.load()
     out_dpi = dpi if (width_mm or not scale) else 96.0 * k
     info = {"format": fmt, "width": img.width, "height": img.height, "dpi": round(out_dpi, 1), "mm": [round(img.width / out_dpi * 25.4, 1), round(img.height / out_dpi * 25.4, 1)]}
-    if fmt == "png" and not transparent:
-        img = img.convert("RGB")
-    if fmt in ("jpeg", "pdf") or (fmt != "png" and not transparent):
+    if fmt in ("jpeg", "pdf") or not transparent:
         flat = Image.new("RGB", img.size, "white")
         flat.paste(img, mask=img.getchannel("A") if img.mode == "RGBA" else None)
         img = flat

@@ -67,6 +67,8 @@ def every_shape_scene() -> dict:
                 {"id": "e4", "from": "b", "to": "d", "routing": "elbow", "fromSide": "right", "toSide": "right"},
                 {"id": "e5", "from": "p", "to": "par", "head": "circle", "dash": True},
                 {"id": "e6", "from": "h", "to": [400, 250], "routing": "straight", "head": "none"},
+                {"id": "e7", "from": "t", "to": "a", "routing": "curve", "fromSide": "right", "toSide": "bottom"},
+                {"id": "e8", "from": "t", "to": [150, 270], "routing": "straight"},
             ],
         }
     )

@@ -1,16 +1,17 @@
 /* The image lab: clean up a photo or scan, trace it to vector, or redraw a region. */
 
-import { api, busy, el, fail, options, runJob, saveBlob, state, toast } from './app.js';
+import { api, busy, el, fail, options, runJob, saveBlob, showTab, state, toast } from './app.js';
 import { sayAll } from './notes.js';
 import { getLang } from './i18n.js';
 
 const lab = {
-  file: null,      // the original File
-  current: null,   // data URL being shown
-  original: null,
-  info: null,
+  file: null,      // the current source for repeatable enhancement
+  original: null,  // uploaded file and browser preview
+  full: null,      // bytes to download or trace
+  current: null,   // browser-readable preview
   box: null,       // selected region in image pixels
   natural: [0, 0],
+  revision: 0,
 };
 
 const zh = () => getLang() === 'zh';
@@ -48,14 +49,20 @@ function readOptions() {
 }
 
 function show(dataUrl) {
+  lab.box = null;
+  lab.natural = [0, 0];
   lab.current = dataUrl;
   const view = document.getElementById('lab-view');
   view.replaceChildren();
   if (!dataUrl) return;
   const img = el('img', { src: dataUrl, alt: '' });
-  img.addEventListener('load', () => { lab.natural = [img.naturalWidth, img.naturalHeight]; });
+  img.addEventListener('load', () => {
+    if (lab.current === dataUrl) lab.natural = [img.naturalWidth, img.naturalHeight];
+  });
+  img.addEventListener('error', () => {
+    if (lab.current === dataUrl) toast(zh() ? '无法预览此图片' : 'This image could not be previewed', true);
+  });
   view.append(img);
-  if (lab.box) drawBox();
 }
 
 function drawBox() {
@@ -63,46 +70,56 @@ function drawBox() {
   const img = view.querySelector('img');
   const old = view.querySelector('.marquee');
   if (old) old.remove();
-  if (!lab.box || !img) return;
-  const k = img.clientWidth / (lab.natural[0] || 1);
+  if (!lab.box || !img || !lab.natural[0]) return;
+  const rect = img.getBoundingClientRect();
+  const parent = view.getBoundingClientRect();
+  const kx = rect.width / lab.natural[0];
+  const ky = rect.height / lab.natural[1];
   const [x0, y0, x1, y1] = lab.box;
   view.append(el('div', {
     class: 'marquee',
-    style: `left:${x0 * k}px; top:${y0 * k}px; width:${(x1 - x0) * k}px; height:${(y1 - y0) * k}px`,
+    style: `left:${rect.left - parent.left + x0 * kx}px; top:${rect.top - parent.top + y0 * ky}px; width:${(x1 - x0) * kx}px; height:${(y1 - y0) * ky}px`,
   }));
 }
 
 async function apply() {
   if (!lab.file) { toast(zh() ? '先打开一张图片' : 'Open a picture first', true); return; }
+  const revision = ++lab.revision;
   const data = new FormData();
   data.append('file', lab.file);
   data.append('options', JSON.stringify(readOptions()));
   try {
     busy(zh() ? '处理中' : 'Working');
     const out = await api.form('/api/image/enhance', data);
-    lab.info = out.info;
+    if (revision !== lab.revision) return;
     show(out.preview || out.image);
     lab.full = out.image;
     document.getElementById('lab-info').textContent =
       `${out.info.width} × ${out.info.height} px` + (out.info.mm ? `  ·  ${out.info.mm[0]} × ${out.info.mm[1]} mm @ ${out.info.dpi} dpi` : '');
     document.getElementById('lab-status').textContent = sayAll(out.info.steps).join('  ·  ');
     for (const n of out.info.notes || []) toast(n);
-  } catch (err) { fail(err); } finally { busy(null); }
+  } catch (err) { if (revision === lab.revision) fail(err); } finally { busy(null); }
 }
 
 async function trace() {
-  if (!lab.file) { toast(zh() ? '先打开一张图片' : 'Open a picture first', true); return; }
-  const data = new FormData();
-  data.append('file', lab.file);
-  data.append('colors', document.getElementById('vec-colors').value);
-  data.append('detail', document.getElementById('vec-detail').value);
-  data.append('split', document.getElementById('vec-split').checked ? 'true' : 'false');
-  data.append('theme', document.getElementById('theme').value);
+  if (!lab.full) { toast(zh() ? '先打开一张图片' : 'Open a picture first', true); return; }
+  const editorRevision = state.editor.revision;
+  const revision = lab.revision;
   try {
     busy(zh() ? '描图中' : 'Tracing');
+    const data = new FormData();
+    data.append('file', dataUrlToFile(lab.full, lab.file.name));
+    data.append('colors', document.getElementById('vec-colors').value);
+    data.append('detail', document.getElementById('vec-detail').value);
+    data.append('split', document.getElementById('vec-split').checked ? 'true' : 'false');
+    data.append('theme', document.getElementById('theme').value);
     const out = await api.form('/api/image/vectorize', data);
-    state.editor.load(out.scene, { notes: out.info.notes, label: 'vectorize' });
-    document.querySelector('#tabs button[data-go="draw"]').click();
+    if (revision !== lab.revision || !state.editor.isCurrent(editorRevision)) {
+      toast(zh() ? '运行期间工作区已改变，结果未应用' : 'The workspace changed while tracing. The result was skipped.', true);
+      return;
+    }
+    state.editor.load(out.scene, { notes: out.info.notes });
+    showTab('draw');
     toast(zh()
       ? `描成了 ${out.info.layers} 层、${out.info.points} 个点，现在每块颜色都能单独改`
       : `${out.info.layers} layers and ${out.info.points} points: every patch is now its own editable shape`);
@@ -114,21 +131,46 @@ async function redraw() {
   if (!lab.box) { toast(zh() ? '先在图上拖一个框' : 'Drag a box on the picture first', true); return; }
   const prompt = document.getElementById('redraw-prompt').value.trim();
   if (!prompt) return;
+  const revision = lab.revision;
   try {
     const out = await runJob(() => api.send('/api/redraw', {
       image: lab.full || lab.current, box: lab.box, prompt, style: 'flat',
     }), zh() ? '重绘中…' : 'Redrawing...');
-    if (!out) return;
+    if (!out || revision !== lab.revision) return;
+    const file = dataUrlToFile(out.image, 'redrawn.png');
+    lab.revision++;
+    lab.file = file;
     lab.full = out.image;
     show(out.image);
-    lab.file = await dataUrlToFile(out.image, 'redrawn.png');
+    document.getElementById('lab-info').textContent = file.name;
+    document.getElementById('lab-status').textContent = '';
     for (const n of out.info.notes || []) toast(n);
   } catch (err) { fail(err); }
 }
 
-async function dataUrlToFile(dataUrl, name) {
-  const blob = await (await fetch(dataUrl)).blob();
-  return new File([blob], name, { type: blob.type });
+function dataUrlToFile(dataUrl, name) {
+  const prefix = /^data:([^;,]*);base64,/i.exec(dataUrl);
+  if (!prefix) throw new Error(zh() ? '图片数据无效' : 'Invalid image data');
+  const payload = dataUrl.slice(prefix[0].length);
+  const bytes = Uint8Array.fromBase64 ? Uint8Array.fromBase64(payload) : Uint8Array.from(atob(payload), (char) => char.charCodeAt(0));
+  return new File([bytes], name, { type: prefix[1] });
+}
+
+function setOriginal({ file, full, preview }) {
+  lab.file = file;
+  lab.full = full;
+  show(preview);
+  document.getElementById('lab-info').textContent = file.name;
+  document.getElementById('lab-status').textContent = '';
+}
+
+function readFile(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.addEventListener('load', () => resolve(reader.result), { once: true });
+    reader.addEventListener('error', () => reject(reader.error), { once: true });
+    reader.readAsDataURL(file);
+  });
 }
 
 export function setupImageLab() {
@@ -157,64 +199,95 @@ export function setupImageLab() {
     const file = e.target.files[0];
     e.target.value = '';
     if (!file) return;
-    lab.file = file;
-    lab.box = null;
-    const reader = new FileReader();
-    reader.onload = () => { lab.original = reader.result; lab.full = reader.result; show(reader.result); };
-    reader.readAsDataURL(file);
-    document.getElementById('lab-info').textContent = file.name;
+    const revision = ++lab.revision;
+    try {
+      const full = await readFile(file);
+      let preview = full;
+      if (file.type === 'image/tiff' || /\.tiff?$/i.test(file.name)) {
+        const data = new FormData();
+        data.append('file', file);
+        preview = (await api.form('/api/image/enhance', data)).image;
+      }
+      if (revision !== lab.revision) return;
+      lab.original = { file, full, preview };
+      setOriginal(lab.original);
+      window.dispatchEvent(new Event('fw:image-loaded'));
+    } catch (err) { if (revision === lab.revision) fail(err); }
   });
 
   document.getElementById('lab-apply').addEventListener('click', apply);
   document.getElementById('lab-reset').addEventListener('click', () => {
-    if (lab.original) { lab.full = lab.original; show(lab.original); }
+    lab.revision++;
+    if (lab.original) setOriginal(lab.original);
     for (const c of CONTROLS) {
       const input = document.getElementById(`lab-${c.id}`);
       if (!input) continue;
       if (c.kind === 'check') input.checked = false;
       else input.value = c.value ?? (c.kind === 'range' ? 0 : '');
     }
+    fmt.value = 'png';
+    cvd.value = '';
   });
   document.getElementById('vec-go').addEventListener('click', trace);
   document.getElementById('redraw-go').addEventListener('click', redraw);
 
-  document.getElementById('lab-download').addEventListener('click', async () => {
+  document.getElementById('lab-download').addEventListener('click', () => {
     if (!lab.full) return;
-    const blob = await (await fetch(lab.full)).blob();
-    const ext = (lab.info && lab.info.format ? lab.info.format : 'png').replace('jpeg', 'jpg').replace('tiff', 'tif');
-    saveBlob(blob, `${(lab.file && lab.file.name ? lab.file.name.replace(/\.[^.]+$/, '') : 'image')}.${ext}`);
+    const filename = lab.file.name;
+    try {
+      const blob = dataUrlToFile(lab.full, filename);
+      const ext = { 'image/jpeg': 'jpg', 'image/tiff': 'tif', 'image/webp': 'webp', 'image/png': 'png' }[blob.type];
+      saveBlob(blob, ext ? `${filename.replace(/\.[^.]+$/, '')}.${ext}` : filename);
+    } catch (err) { fail(err); }
   });
 
   document.getElementById('lab-to-canvas').addEventListener('click', () => {
-    if (!lab.full) return;
-    const img = document.querySelector('#lab-view img');
-    state.editor.placeImage(lab.full, lab.natural[0] || img.naturalWidth, lab.natural[1] || img.naturalHeight, '');
-    document.querySelector('#tabs button[data-go="draw"]').click();
+    if (!lab.natural[0]) return;
+    state.editor.placeImage(lab.current, ...lab.natural, '');
+    showTab('draw');
   });
 
   // Drag a region for the local redraw.
   const view = document.getElementById('lab-view');
   let start = null;
-  view.addEventListener('mousedown', (e) => {
+  function position(e) {
     const img = view.querySelector('img');
-    if (!img) return;
-    const r = img.getBoundingClientRect();
-    const k = (lab.natural[0] || img.naturalWidth) / r.width;
-    start = [(e.clientX - r.left) * k, (e.clientY - r.top) * k];
+    if (!img || !lab.natural[0]) return null;
+    const rect = img.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    const unit = (value) => Math.max(0, Math.min(1, value));
+    return [unit((e.clientX - rect.left) / rect.width) * lab.natural[0], unit((e.clientY - rect.top) / rect.height) * lab.natural[1]];
+  }
+  view.addEventListener('pointerdown', (e) => {
+    if (!e.isPrimary || e.button !== 0 || e.target.tagName !== 'IMG') return;
+    const point = position(e);
+    if (!point) return;
+    start = { point, id: e.pointerId, revision: lab.revision };
+    lab.box = null;
+    drawBox();
+    view.setPointerCapture(e.pointerId);
     e.preventDefault();
   });
-  window.addEventListener('mousemove', (e) => {
-    if (!start) return;
-    const img = view.querySelector('img');
-    const r = img.getBoundingClientRect();
-    const k = (lab.natural[0] || img.naturalWidth) / r.width;
-    const now = [(e.clientX - r.left) * k, (e.clientY - r.top) * k];
-    lab.box = [Math.min(start[0], now[0]), Math.min(start[1], now[1]), Math.max(start[0], now[0]), Math.max(start[1], now[1])].map(Math.round);
+  function selectRegion(e) {
+    if (!start || e.pointerId !== start.id || start.revision !== lab.revision) return;
+    const now = position(e);
+    if (!now) return;
+    const [x, y] = start.point;
+    lab.box = [Math.min(x, now[0]), Math.min(y, now[1]), Math.max(x, now[0]), Math.max(y, now[1])].map(Math.round);
     drawBox();
-  });
-  window.addEventListener('mouseup', () => {
-    if (!start) return;
+  }
+  view.addEventListener('pointermove', selectRegion);
+  view.addEventListener('pointerup', (e) => {
+    if (!start || e.pointerId !== start.id) return;
+    selectRegion(e);
     start = null;
     if (lab.box && (lab.box[2] - lab.box[0] < 8 || lab.box[3] - lab.box[1] < 8)) { lab.box = null; drawBox(); }
   });
+  view.addEventListener('lostpointercapture', () => {
+    if (!start) return;
+    start = null;
+    lab.box = null;
+    drawBox();
+  });
+  new ResizeObserver(drawBox).observe(view);
 }

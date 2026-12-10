@@ -177,6 +177,10 @@ export function sideInset(n) {
 
 export function sideAnchor(n, side, gap = GAP) {
   const [cx, cy] = center(n);
+  if (n.rotation) {
+    const [ux, uy] = NORMALS[side];
+    return boundaryPoint(n, [cx + ux, cy + uy], gap);
+  }
   if (side === 'top') return [cx, n.y - gap];
   if (side === 'bottom') return [cx, n.y + n.h + gap];
   const inset = sideInset(n);
@@ -186,10 +190,19 @@ export function sideAnchor(n, side, gap = GAP) {
 
 export function boundaryPoint(n, toward, gap = GAP) {
   const [cx, cy] = center(n);
-  const dx = toward[0] - cx;
-  const dy = toward[1] - cy;
-  const d = Math.hypot(dx, dy);
+  const vx = toward[0] - cx;
+  const vy = toward[1] - cy;
+  const d = Math.hypot(vx, vy);
   if (d < 1e-6) return [cx, cy];
+  let dx = vx;
+  let dy = vy;
+  if (n.rotation) {
+    const a = (-n.rotation * Math.PI) / 180;
+    const ca = Math.cos(a);
+    const sa = Math.sin(a);
+    dx = vx * ca - vy * sa;
+    dy = vx * sa + vy * ca;
+  }
   const hw = Math.max(n.w / 2, 0.5);
   const hh = Math.max(n.h / 2, 0.5);
   const poly = ['hexagon', 'parallelogram', 'triangle'].includes(n.type) ? shapePoints(n) : null;
@@ -215,7 +228,7 @@ export function boundaryPoint(n, toward, gap = GAP) {
   } else {
     t = Math.min(Math.abs(dx) > 1e-9 ? hw / Math.abs(dx) : Infinity, Math.abs(dy) > 1e-9 ? hh / Math.abs(dy) : Infinity);
   }
-  return [cx + dx * t + (dx / d) * gap, cy + dy * t + (dy / d) * gap];
+  return [cx + vx * t + (vx / d) * gap, cy + vy * t + (vy / d) * gap];
 }
 
 export function autoSides(a, b) {
@@ -663,7 +676,6 @@ export function safeHref(href) {
   const h = String(href || '').trim();
   const low = h.toLowerCase();
   if (low.startsWith('data:image/') && !low.startsWith('data:image/svg')) return h;
-  if (low.startsWith('https://') || low.startsWith('http://')) return h;
   return '';
 }
 
@@ -800,8 +812,10 @@ export function renderEdge(scene, edge, nodes) {
 /** The scene's body: everything inside <svg>, without the document wrapper. */
 export function renderBody(scene, includeNotes = false) {
   const style = scene.style || {};
-  const nodes = {};
-  for (const n of scene.nodes || []) nodes[n.id] = n;
+  const nodes = Object.create(null);
+  for (const n of scene.nodes || []) {
+    if (includeNotes || n.type !== 'note') nodes[n.id] = n;
+  }
   const out = [];
   const bg = scene.background;
   if (bg && bg !== 'none') out.push(`<rect data-type="background" x="0" y="0" width="${fmt(scene.width)}" height="${fmt(scene.height)}" fill="${bg}"/>`);

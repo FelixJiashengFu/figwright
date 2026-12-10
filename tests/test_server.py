@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import threading
 import time
 from urllib.parse import unquote
 
@@ -18,7 +19,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from figwright import scene as S
-from figwright.server import TOKEN_HEADER, create_app
+from figwright.server import TOKEN_HEADER, ApiError, Jobs, create_app
 
 
 HOME_URL = "http://127.0.0.1:8765"  # the server only answers to a local address
@@ -138,6 +139,15 @@ def test_the_token_in_the_address_becomes_a_cookie_so_it_leaves_the_url(guarded)
     assert "fw_token" in r.cookies or any("fw_token" in v for v in r.headers.get_list("set-cookie"))
 
 
+def test_a_new_token_replaces_a_stale_cookie_on_https():
+    with TestClient(create_app(token="fresh", allow_remote=True), base_url="https://figures.example") as client:
+        client.cookies.set("fw_token", "stale", domain="figures.example")
+        response = client.get("/?token=fresh")
+        assert response.status_code == 200
+        assert {"fw_token=fresh", "Secure", "HttpOnly"} <= set(response.headers["set-cookie"].split("; "))
+        assert client.get("/api/health").status_code == 200
+
+
 def test_remote_access_without_a_token_is_not_allowed():
     with pytest.raises(ValueError):
         create_app(allow_remote=True)
@@ -164,6 +174,17 @@ def test_a_job_that_fails_reports_the_reason_not_a_traceback(client):
 def test_a_bad_json_body_is_a_clean_error(client):
     r = client.post("/api/lint", content=b"{not json", headers={"content-type": "application/json"})
     assert r.status_code == 400 and r.json()["error"]["code"]
+
+
+def test_json_rejects_non_finite_numbers(client):
+    response = client.post("/api/lint", content='{"scene": {"width": 1e999}}')
+    assert response.status_code == 400 and response.json()["error"]["code"] == "bad_json"
+
+
+def test_streamed_json_is_size_limited(client, monkeypatch):
+    monkeypatch.setattr("figwright.server.MAX_JSON", 16)
+    response = client.post("/api/lint", content=iter([b'{"scene":', b'{"title":"large"}}']))
+    assert response.status_code == 413 and response.json()["error"]["code"] == "too_large"
 
 
 # ------------------------------------------------------------------ figures
@@ -399,6 +420,19 @@ def test_the_settings_never_hand_back_a_key(client):
     assert row["key_set"] is True
 
 
+def test_config_edits_do_not_save_environment_overrides(client, monkeypatch):
+    monkeypatch.setenv("FIGWRIGHT_TEXT_MODEL", "temporary-model")
+    effective = ok(client.put("/api/config", json={"lang": "en"}))
+    assert effective["roles"]["text"]["model"] == "temporary-model"
+    monkeypatch.delenv("FIGWRIGHT_TEXT_MODEL")
+    assert ok(client.get("/api/config"))["roles"]["text"]["model"] == ""
+
+
+def test_a_non_object_config_section_is_a_clean_error(client):
+    response = client.put("/api/config", json={"providers": ["mock"]})
+    assert response.status_code == 400 and response.json()["error"]["code"] == "config"
+
+
 def test_a_bad_base_url_is_refused(client):
     r = client.put("/api/config", json={"providers": {"custom": {"base_url": "file:///etc/passwd"}}})
     assert r.status_code == 400
@@ -443,3 +477,25 @@ def test_a_job_can_be_cancelled(client):
 
 def test_an_unknown_job_is_a_404(client):
     assert client.get("/api/jobs/nope").status_code == 404
+
+
+def test_queued_job_can_be_cancelled_without_invoking_its_worker(monkeypatch):
+    monkeypatch.setattr(Jobs, "MAX_PENDING", 5)
+    jobs = Jobs()
+    blocked = threading.Event()
+    called = threading.Event()
+    try:
+        for _ in range(4):
+            jobs.start(lambda _progress: blocked.wait(5))
+        cancelled = jobs.start(lambda _progress: called.set())
+        assert jobs.view(cancelled)["status"] == "queued"
+        with pytest.raises(ApiError) as err:
+            jobs.start(lambda _progress: None)
+        assert err.value.status == 429
+        jobs.cancel(cancelled)
+        assert jobs.view(cancelled)["status"] == "cancelled"
+        jobs.start(lambda _progress: None)
+    finally:
+        blocked.set()
+        jobs.close()
+    assert not called.is_set()

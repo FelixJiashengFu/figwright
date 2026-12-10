@@ -16,11 +16,13 @@ from __future__ import annotations
 
 import base64
 import json
+import math
 import re
 import secrets
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import quote, urlparse
@@ -32,7 +34,7 @@ from starlette.concurrency import run_in_threadpool
 
 from . import __version__, export_share, generate, offline, plot, raster, render, store, vectorize
 from .builders import BUILDERS
-from .config import PRESETS, ROLES, ConfigError, load_config, provider_settings, public_config, update_config
+from .config import PRESETS, ROLES, ConfigError, load_config, patch_config, provider_settings, public_config
 from .examples import EXAMPLES, TEMPLATE_FORMS
 from .icons import icon_catalog
 from .lint import autofix, lint
@@ -81,6 +83,8 @@ class Jobs:
     """Long calls (a model can take a minute) run here; the browser polls for the result."""
 
     KEEP_SECONDS = 1800
+    MAX_PENDING = 12
+    MAX_FINISHED = 16
 
     def __init__(self) -> None:
         self._jobs: dict[str, dict] = {}
@@ -89,53 +93,84 @@ class Jobs:
 
     def start(self, fn: Callable[[Callable[[str], None]], Any]) -> str:
         jid = secrets.token_urlsafe(12)
-        job = {"status": "running", "stage": "queued", "created": time.time(), "result": None, "error": None, "cancelled": False}
-        with self._lock:
-            self._sweep()
-            self._jobs[jid] = job
+        job: dict[str, Any] = {"status": "queued", "stage": "queued", "created": time.monotonic(), "work": fn}
+
+        def progress(stage: str) -> None:
+            with self._lock:
+                job["stage"] = str(stage)
 
         def run() -> None:
+            with self._lock:
+                if job["status"] == "cancelled":
+                    job["finished"] = time.monotonic()
+                    return
+                job["status"] = "running"
+                work = job.pop("work")
+            outcome: dict[str, Any] = {"status": "error", "error": {"code": "internal", "message": "The job stopped unexpectedly."}}
             try:
-                result = fn(lambda stage: job.__setitem__("stage", str(stage)))
-                job.update(status="done", result=result)
+                outcome = {"status": "done", "result": work(progress)}
             except Exception as exc:  # noqa: BLE001 - reported to the client
                 status, payload = error_payload(exc)
                 if status >= 500:
                     import traceback
 
                     traceback.print_exc()
-                job.update(status="error", error=payload)
+                outcome = {"status": "error", "error": payload}
             finally:
-                job["finished"] = time.time()
+                with self._lock:
+                    if job["status"] != "cancelled":
+                        job.update(outcome)
+                    job["finished"] = time.monotonic()
+                    self._sweep()
 
-        self._pool.submit(run)
+        with self._lock:
+            self._sweep()
+            if sum("finished" not in j for j in self._jobs.values()) >= self.MAX_PENDING:
+                raise ApiError(429, "jobs_busy", "The job queue is full. Wait for a job to finish and try again.")
+            self._jobs[jid] = job
+            job["future"] = self._pool.submit(run)
         return jid
 
     def _sweep(self) -> None:
-        now = time.time()
-        for jid in [k for k, j in self._jobs.items() if j.get("finished") and now - j["finished"] > self.KEEP_SECONDS]:
-            self._jobs.pop(jid, None)
+        finished = sorted((j["finished"], jid) for jid, j in self._jobs.items() if "finished" in j)
+        cutoff = time.monotonic() - self.KEEP_SECONDS
+        excess = len(finished) - self.MAX_FINISHED
+        for i, (at, jid) in enumerate(finished):
+            if i < excess or at < cutoff:
+                del self._jobs[jid]
 
-    def get(self, jid: str) -> dict:
-        with self._lock:
-            job = self._jobs.get(jid)
+    def _get(self, jid: str) -> dict:
+        self._sweep()
+        job = self._jobs.get(jid)
         if job is None:
             raise ApiError(404, "not_found", "This job no longer exists.")
         return job
 
     def view(self, jid: str) -> dict:
-        job = self.get(jid)
-        if job["cancelled"]:
-            return {"status": "cancelled"}
-        out = {"status": job["status"], "stage": job["stage"], "seconds": round(time.time() - job["created"], 1)}
-        if job["status"] == "done":
-            out["result"] = job["result"]
-        elif job["status"] == "error":
-            out["error"] = job["error"]
-        return out
+        with self._lock:
+            job = self._get(jid)
+            if job["status"] == "cancelled":
+                return {"status": "cancelled"}
+            end = job.get("finished", time.monotonic())
+            out = {"status": job["status"], "stage": job["stage"], "seconds": round(end - job["created"], 1)}
+            if "result" in job:
+                out["result"] = job["result"]
+            if "error" in job:
+                out["error"] = job["error"]
+            return out
 
     def cancel(self, jid: str) -> None:
-        self.get(jid)["cancelled"] = True  # the worker finishes, its result is discarded
+        with self._lock:
+            job = self._get(jid)
+            job["status"] = "cancelled"
+            job.pop("work", None)
+            job.pop("result", None)
+            job.pop("error", None)
+            if job["future"].cancel():
+                job["finished"] = time.monotonic()
+
+    def close(self) -> None:
+        self._pool.shutdown(wait=False, cancel_futures=True)
 
 
 # ---------------------------------------------------------------------------------- helpers
@@ -162,12 +197,21 @@ def _file(data: bytes | str, media: str, name: str, ext: str, notes: list[str] |
 
 
 async def _json(request: Request) -> dict:
-    raw = await request.body()
-    if len(raw) > MAX_JSON:
-        raise ApiError(413, "too_large", "The request is too large.")
+    raw = bytearray()
+    async for chunk in request.stream():
+        if len(raw) + len(chunk) > MAX_JSON:
+            raise ApiError(413, "too_large", "The request is too large.")
+        raw.extend(chunk)
+
+    def finite_number(value: str) -> float:
+        number = float(value)
+        if not math.isfinite(number):
+            raise ValueError("Non-finite JSON number")
+        return number
+
     try:
-        data = json.loads(raw.decode("utf-8")) if raw else {}
-    except (ValueError, UnicodeDecodeError):
+        data = json.loads(raw.decode("utf-8"), parse_constant=finite_number, parse_float=finite_number) if raw else {}
+    except (ValueError, RecursionError):
         raise ApiError(400, "bad_json", "The request body is not valid JSON.") from None
     if not isinstance(data, dict):
         raise ApiError(400, "bad_json", "The request body must be a JSON object.")
@@ -263,15 +307,25 @@ def create_app(token: str | None = None, allow_remote: bool = False) -> FastAPI:
     """Build the application. ``token`` protects every request; it is required with ``allow_remote``."""
     if allow_remote and not token:
         raise ValueError("Remote access needs an access token.")
-    app = FastAPI(title="Figwright", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
     jobs = Jobs()
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        try:
+            yield
+        finally:
+            jobs.close()
+
+    app = FastAPI(title="Figwright", version=__version__, docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.jobs = jobs
+
+    def token_matches(offered: str | None) -> bool:
+        return bool(offered and token and secrets.compare_digest(offered.encode("utf-8"), token.encode("utf-8")))
 
     def token_ok(request: Request) -> bool:
         if not token:
             return True
-        offered = request.headers.get(TOKEN_HEADER) or request.cookies.get(TOKEN_COOKIE) or request.query_params.get("token") or ""
-        return secrets.compare_digest(offered.encode("utf-8"), token.encode("utf-8"))
+        return any(token_matches(offered) for offered in (request.headers.get(TOKEN_HEADER), request.cookies.get(TOKEN_COOKIE), request.query_params.get("token")))
 
     @app.middleware("http")
     async def guard(request: Request, call_next):
@@ -310,8 +364,8 @@ def create_app(token: str | None = None, allow_remote: bool = False) -> FastAPI:
             response.headers.setdefault("Cache-Control", "no-cache")
         else:
             response.headers.setdefault("Cache-Control", "no-store")
-        if token and request.query_params.get("token") and token_ok(request) and not request.cookies.get(TOKEN_COOKIE):
-            response.set_cookie(TOKEN_COOKIE, token, httponly=True, samesite="strict", max_age=30 * 24 * 3600)
+        if token and token_matches(request.query_params.get("token")) and not token_matches(request.cookies.get(TOKEN_COOKIE)):
+            response.set_cookie(TOKEN_COOKIE, token, httponly=True, secure=request.url.scheme == "https", samesite="strict", max_age=30 * 24 * 3600)
         return response
 
     @app.exception_handler(ApiError)
@@ -380,7 +434,7 @@ def create_app(token: str | None = None, allow_remote: bool = False) -> FastAPI:
     @app.put("/api/config")
     async def put_config(request: Request) -> dict:
         patch = await _json(request)
-        return public_config(await call(lambda: update_config(load_config(), patch)))
+        return public_config(await call(patch_config, patch))
 
     @app.post("/api/config/models")
     async def config_models(request: Request) -> dict:
@@ -446,7 +500,10 @@ def create_app(token: str | None = None, allow_remote: bool = False) -> FastAPI:
         b = await _json(request)
         scene = _scene(b)
         instruction = str(b.get("instruction") or "")
-        selection = [str(s) for s in b.get("selection") or [] if isinstance(s, (str, int))][:200]
+        raw_selection = b.get("selection")
+        if raw_selection is not None and not isinstance(raw_selection, list):
+            raise ApiError(400, "bad_selection", "Selection must be a list of element IDs.")
+        selection = [str(s) for s in (raw_selection or []) if isinstance(s, (str, int))][:200]
         return {"job": jobs.start(lambda progress: generate.refine_figure(scene, instruction, selection=selection or None, progress=progress).to_dict())}
 
     @app.post("/api/polish")
@@ -473,7 +530,7 @@ def create_app(token: str | None = None, allow_remote: bool = False) -> FastAPI:
         b = await _json(request)
         image = _from_data_url(b.get("image"))
         box = b.get("box")
-        if not (isinstance(box, list) and len(box) == 4 and all(isinstance(v, (int, float)) for v in box)):
+        if not (isinstance(box, list) and len(box) == 4 and all(type(v) in (int, float) for v in box)):
             raise ApiError(400, "bad_region", "Select the region to redraw.")
         prompt, style = str(b.get("prompt") or ""), str(b.get("style") or "flat")
 
@@ -770,7 +827,9 @@ def create_app(token: str | None = None, allow_remote: bool = False) -> FastAPI:
         b = await _json(request)
         scene = _scene(b) if b.get("scene") is not None else None
         base = b.get("base_rev")
-        return await call(store.save_project, pid, scene, b.get("name"), int(base) if isinstance(base, int) else None, bool(b.get("snapshot")), str(b.get("label") or ""))
+        if base is not None and (type(base) is not int or base < 0):
+            raise ApiError(400, "bad_revision", "The base revision must be a non-negative integer.")
+        return await call(store.save_project, pid, scene, b.get("name"), base, bool(b.get("snapshot")), str(b.get("label") or ""))
 
     @app.delete("/api/projects/{pid}")
     def project_delete(pid: str) -> dict:
@@ -796,7 +855,7 @@ def create_app(token: str | None = None, allow_remote: bool = False) -> FastAPI:
         return {"versions": await call(store.snapshot_project, pid, str(b.get("label") or ""))}
 
     @app.get("/api/projects/{pid}/versions/{index}")
-    def project_version(pid: str, index: int) -> dict:
-        return store.load_version(pid, index)
+    def project_version(pid: str, index: int, version_id: str | None = None) -> dict:
+        return store.load_version(pid, index, version_id=version_id)
 
     return app

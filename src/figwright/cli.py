@@ -21,6 +21,7 @@ import threading
 import webbrowser
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlencode
 
 from . import __version__
 
@@ -48,7 +49,7 @@ def _write(path: Path, data: bytes | str) -> None:
 
 def _fmt_of(path: Path, explicit: str | None, allowed: tuple[str, ...]) -> str:
     fmt = (explicit or path.suffix.lstrip(".") or allowed[0]).lower()
-    if path.name.lower().endswith(".figwright.json"):
+    if explicit is None and path.name.lower().endswith(".figwright.json") and "json" in allowed:
         fmt = "json"
     if fmt not in allowed:
         raise CliError(f"Cannot write '.{fmt}' here. Use one of: {', '.join(allowed)}.")
@@ -80,15 +81,17 @@ def load_scene(path: Path) -> dict:
     return normalize_scene(raw)
 
 
-def save_scene(scene: dict, path: Path, fmt: str | None = None, dpi: float = 300.0, width_mm: float | None = None, transparent: bool = False, lang: str = "en", include_notes: bool = False) -> list[str]:
+def save_scene(scene: dict, path: Path, fmt: str | None = None, dpi: float = 300.0, width_mm: float | None = None, transparent: bool = False, lang: str = "en", include_notes: bool = False, *, embed: bool = True) -> list[str]:
     """Write a figure in the format the file name asks for. Returns notes worth showing."""
     from . import export_share
     from .render import render_svg
 
     fmt = _fmt_of(path, fmt, FIGURE_FORMATS)
+    if not embed and fmt != "svg":
+        raise CliError("--no-embed applies to SVG export. Choose --format svg or an .svg output path.")
     notes: list[str] = []
     if fmt == "svg":
-        _write(path, render_svg(scene, include_notes=include_notes))
+        _write(path, render_svg(scene, include_notes=include_notes, embed_scene=embed))
     elif fmt == "json":
         _write(path, json.dumps({"app": "figwright", "version": __version__, "scene": scene}, ensure_ascii=False, indent=1))
     elif fmt == "pptx":
@@ -97,7 +100,7 @@ def save_scene(scene: dict, path: Path, fmt: str | None = None, dpi: float = 300
         data, notes = scene_to_pptx(scene, include_notes=include_notes, disclosure=export_share.disclosure(scene, lang))
         _write(path, data)
     elif fmt == "html":
-        _write(path, export_share.share_html(scene, lang))
+        _write(path, export_share.share_html(scene, lang, include_notes=include_notes))
     else:
         data, info = export_share.export_raster(scene, fmt, dpi=dpi, width_mm=width_mm, transparent=transparent)
         _write(path, data)
@@ -116,7 +119,10 @@ def _report(notes: list[str], issues: list[dict] | None = None) -> None:
 
 # ---------------------------------------------------------------------------------- serve
 def _free_port(host: str, port: int) -> int:
-    for candidate in range(port, port + 30):
+    if not 1 <= port <= 65535:
+        raise CliError("Choose a port from 1 to 65535.")
+    end = min(port + 29, 65535)
+    for candidate in range(port, end + 1):
         with socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET, socket.SOCK_STREAM) as s:
             s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             try:
@@ -124,7 +130,7 @@ def _free_port(host: str, port: int) -> int:
                 return candidate
             except OSError:
                 continue
-    raise CliError(f"No free port between {port} and {port + 29}. Close another copy of Figwright or pass --port.")
+    raise CliError(f"No free port between {port} and {end}. Close another copy of Figwright or pass --port.")
 
 
 def cmd_serve(args: argparse.Namespace) -> int:
@@ -142,11 +148,12 @@ def cmd_serve(args: argparse.Namespace) -> int:
         raise CliError("Listening on another address needs --allow-remote (which also turns on the access token).")
     port = _free_port(host, args.port)
     app = create_app(token=token, allow_remote=args.allow_remote)
-    shown = "127.0.0.1" if host in ("0.0.0.0", "::") else host
-    url = f"http://{shown}:{port}/" + (f"?token={token}" if token else "")
+    shown = {"0.0.0.0": "127.0.0.1", "::": "::1"}.get(host, host)
+    shown = f"[{shown}]" if ":" in shown else shown
+    url = f"http://{shown}:{port}/" + ("?" + urlencode({"token": token}) if token else "")
     _say(f"Figwright {__version__} is running. Open: {url}")
     if args.allow_remote:
-        _say("Other devices on your network: replace 127.0.0.1 with this computer's address and keep the token.")
+        _say("Other devices on your network can use this computer's network address with the same port and token.")
         _say("The connection is plain http: use it on networks you trust, or put it behind an https proxy.")
     _say("Press Ctrl+C to stop.")
     if not args.no_browser:
@@ -191,7 +198,7 @@ def cmd_export(args: argparse.Namespace) -> int:
         from .themes import retheme
 
         scene = normalize_scene(retheme(scene, args.theme))
-    _report(save_scene(scene, Path(args.output), fmt=args.format, dpi=args.dpi, width_mm=args.width_mm, transparent=args.transparent, lang=args.lang, include_notes=args.notes))
+    _report(save_scene(scene, Path(args.output), fmt=args.format, dpi=args.dpi, width_mm=args.width_mm, transparent=args.transparent, lang=args.lang, include_notes=args.notes, embed=not args.no_embed))
     return 0
 
 
@@ -329,7 +336,7 @@ def cmd_enhance(args: argparse.Namespace) -> int:
 
 # --------------------------------------------------------------------------------- config
 def cmd_config(args: argparse.Namespace) -> int:
-    from .config import PRESETS, ROLES, config_path, load_config, public_config, update_config
+    from .config import PRESETS, ROLES, config_path, load_config, patch_config, public_config
 
     cfg = load_config()
     if args.action == "show":
@@ -355,19 +362,19 @@ def cmd_config(args: argparse.Namespace) -> int:
         key = getpass.getpass(f"API key for {args.provider} (input is hidden): ") if sys.stdin.isatty() else sys.stdin.readline().strip()
         if not key:
             raise CliError("No key entered.")
-        update_config(cfg, {"providers": {args.provider: {"api_key": key}}})
+        patch_config({"providers": {args.provider: {"api_key": key}}})
         _say(f"key saved for {args.provider}")
         return 0
     if args.action == "clear-key":
         if not args.provider or args.provider not in PRESETS:
             raise CliError("Usage: figwright config clear-key PROVIDER")
-        update_config(cfg, {"providers": {args.provider: {"clear_key": True}}})
+        patch_config({"providers": {args.provider: {"clear_key": True}}})
         _say(f"key removed for {args.provider}")
         return 0
     if args.action == "role":
         if args.provider not in ROLES or not args.model or args.model not in PRESETS:
             raise CliError("Usage: figwright config role {text|vision|image} PROVIDER [MODEL]")
-        update_config(cfg, {"roles": {args.provider: {"provider": args.model, "model": args.extra or ""}}})
+        patch_config({"roles": {args.provider: {"provider": args.model, "model": args.extra or ""}}})
         _say(f"{args.provider} now uses {args.model} {args.extra or ''}".rstrip())
         return 0
     raise CliError("Unknown config action.")
@@ -475,6 +482,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--theme", default=None, choices=sorted(THEMES), help="recolour with another theme first")
     p.add_argument("--transparent", action="store_true")
     p.add_argument("--notes", action="store_true", help="include comment notes")
+    p.add_argument("--no-embed", action="store_true", help="omit the editable Figwright scene from SVG")
     size_args(p)
     p.set_defaults(func=cmd_export)
 

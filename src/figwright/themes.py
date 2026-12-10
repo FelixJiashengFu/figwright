@@ -131,8 +131,9 @@ def retheme(scene: dict, new_theme: str) -> dict:
             if k in node:
                 node[k] = swap(node[k])
     for edge in out.get("edges", []):
-        if "color" in edge:
-            edge["color"] = swap(edge["color"])
+        for k in ("color", "labelColor"):
+            if k in edge:
+                edge[k] = swap(edge[k])
     if "background" in out:
         out["background"] = swap(out["background"])
     keep = {k: style[k] for k in ("fontFamily", "fontSize", "strokeWidth", "edgeWidth", "cornerRadius", "arrowSize", "locked") if k in style}

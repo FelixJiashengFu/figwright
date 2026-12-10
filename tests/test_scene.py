@@ -68,6 +68,7 @@ def test_a_node_with_no_size_is_sized_to_fit_its_text():
 @pytest.mark.parametrize(
     "value,expected",
     [("#abc", "#aabbcc"), ("#AABBCC", "#aabbcc"), ("rgb(1,2,3)", "#010203"), ("none", "none"),
+     ("rgb(100% 50% 0%)", "#ff8000"), ("rgba(1,2,3,0)", "none"), ("rgb(1,2,3.4.5)", None),
      ("transparent", "none"), ("url(#evil)", None), ("javascript:alert(1)", None), (42, None), ("", None)],
 )
 def test_colors_become_hex_or_nothing(value, expected):
@@ -77,6 +78,37 @@ def test_colors_become_hex_or_nothing(value, expected):
 def test_named_colors_are_resolved():
     assert S.norm_color("red", None).startswith("#")
     assert S.norm_color("not-a-colour", "#123456") == "#123456"
+
+
+def test_pasted_scene_rewrites_node_ids_and_keeps_connectors():
+    long_id = "a" * 55
+    raw = {
+        "nodes": [{"id": long_id}, {"id": long_id}, {"id": "input data"}],
+        "edges": [{"id": "edge", "from": {"id": long_id}, "to": "input data", "labelColor": "#a38"}],
+    }
+    sc = S.normalize_scene(raw)
+    assert sc["edges"] == [
+        {"id": "edge", "from": sc["nodes"][0]["id"], "to": "input_data", "head": "arrow", "labelColor": "#aa3388"},
+    ]
+    assert sc == S.normalize_scene(sc)
+
+
+def test_malformed_model_fields_yield_a_valid_scene():
+    from figwright import render
+    from xml.etree.ElementTree import fromstring
+
+    sc = S.normalize_scene({
+        "title": "Wrong\x00 character",
+        "style": {"theme": ["forest"], "fontSize": "1e308", "stroke": "rgb(..., 0, 0)"},
+        "nodes": True,
+        "elements": [{"id": "a", "text": "Still visible\ud800", "x": "1e309"}, {"id": "b", "x": "2e2"}],
+        "connections": 3,
+    })
+    assert sc["style"]["theme"] == "ink"
+    assert sc["nodes"][0]["x"] == 40
+    assert sc["nodes"][1]["x"] == 200
+    assert sc["edges"] == []
+    fromstring(render.render_svg(sc))
 
 
 def test_a_script_in_a_label_is_escaped_when_drawn():
@@ -125,12 +157,17 @@ def test_strip_and_restore_heavy_images():
     assert back["nodes"][0]["href"] == data
 
 
-def test_hash_ignores_key_order_but_not_content(tiny_scene):
+def test_hash_ignores_key_order_and_history_but_includes_content_and_style(tiny_scene):
     same = json.loads(json.dumps(tiny_scene, sort_keys=True))
     assert S.scene_hash(same) == S.scene_hash(tiny_scene)
     moved = json.loads(json.dumps(tiny_scene))
     moved["nodes"][0]["x"] += 1
     assert S.scene_hash(moved) != S.scene_hash(tiny_scene)
+    restyled = json.loads(json.dumps(tiny_scene))
+    restyled["style"]["edgeWidth"] += 1
+    assert S.scene_hash(restyled) != S.scene_hash(tiny_scene)
+    with_history = dict(tiny_scene, meta={"provenance": [{"action": "generate"}]})
+    assert S.scene_hash(with_history) == S.scene_hash(tiny_scene)
 
 
 def test_compact_json_is_valid_and_small(tiny_scene):

@@ -11,12 +11,14 @@ import ipaddress
 import json
 import os
 import tempfile
+import threading
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
 ROLES = ("text", "vision", "image")
+_CONFIG_LOCK = threading.Lock()
 
 # The provider catalogue. "type" selects the client implementation; everything
 # marked "openai" speaks the OpenAI-compatible chat/completions dialect.
@@ -100,7 +102,7 @@ def check_base_url(url: str) -> str:
     return u
 
 
-def load_config() -> dict:
+def load_config(*, include_environment: bool = True) -> dict:
     cfg = deepcopy(DEFAULT_CONFIG)
     path = config_path()
     if path.exists():
@@ -120,6 +122,8 @@ def load_config() -> dict:
                 cfg["lang"] = data["lang"]
             if isinstance(data.get("house_style"), dict):
                 cfg["house_style"] = data["house_style"]
+    if not include_environment:
+        return cfg
     # Environment overrides (handy for servers, CI and the MCP server).
     for role in ROLES:
         p = os.environ.get(f"FIGWRIGHT_{role.upper()}_PROVIDER")
@@ -133,11 +137,7 @@ def load_config() -> dict:
 
 def save_config(cfg: dict) -> None:
     path = config_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        os.chmod(path.parent, 0o700)
-    except OSError:
-        pass
+    path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
     data = {"providers": cfg.get("providers", {}), "roles": cfg.get("roles", {}), "lang": cfg.get("lang", "zh"), "house_style": cfg.get("house_style")}
     fd, tmp = tempfile.mkstemp(prefix="config-", suffix=".tmp", dir=str(path.parent))
     try:
@@ -217,6 +217,9 @@ def public_config(cfg: dict) -> dict:
 def update_config(cfg: dict, patch: dict) -> dict:
     """Apply a settings change coming from the UI. Returns the new configuration (already saved)."""
     out = deepcopy(cfg)
+    for key in ("providers", "roles"):
+        if key in patch and patch[key] is not None and not isinstance(patch[key], dict):
+            raise ConfigError(f"'{key}' must be a JSON object.")
     for pid, p in (patch.get("providers") or {}).items():
         if pid not in PRESETS or not isinstance(p, dict):
             continue
@@ -251,3 +254,10 @@ def update_config(cfg: dict, patch: dict) -> dict:
         out["house_style"] = hs if isinstance(hs, dict) else None
     save_config(out)
     return out
+
+
+def patch_config(patch: dict) -> dict:
+    """Serialize edits in this process and keep environment overrides off disk."""
+    with _CONFIG_LOCK:
+        update_config(load_config(include_environment=False), patch)
+        return load_config()

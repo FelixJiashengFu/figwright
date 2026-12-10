@@ -709,7 +709,7 @@ def _edge(ctx: _Ctx, edge: dict, nodes: dict[str, dict]) -> None:
         box = shapes.add_textbox(Emu(ctx.emu(lx - tw / 2 - 8)), Emu(ctx.emu(ly - total / 2 - 1)), Emu(max(1, ctx.emu(tw + 16))), Emu(max(1, ctx.emu(total + 2))))
         bg = ctx.scene.get("background") or "#ffffff"
         _fill(box, "#ffffff" if bg == "none" else bg, 0.92)
-        _write_text(ctx, box, str(label), fs, ctx.style.get("textColor", "#1f2a44"), False, False, "center", "middle", (0, 0, 0, 0), wrap=len(lines) > 1)
+        _write_text(ctx, box, str(label), fs, edge.get("labelColor") or ctx.style.get("textColor", "#1f2a44"), False, False, "center", "middle", (0, 0, 0, 0), wrap=len(lines) > 1)
         box.name = "connector label"
 
 
@@ -724,6 +724,10 @@ def scene_to_pptx(scene: dict, include_notes: bool = False, disclosure: str = ""
     from pptx import Presentation
     from pptx.util import Emu
 
+    from .scene import without_notes
+
+    if not include_notes:
+        scene = without_notes(scene)
     w, h = float(scene.get("width", 1200)), float(scene.get("height", 800))
     k = EMU_PX * min(1.0, MAX_SLIDE_PX / max(w, h))
     prs = Presentation()
@@ -866,13 +870,19 @@ def plot_to_pptx(df, spec: dict, theme: str | None = None, caption: str = "", di
                 for xv, yv in zip(row["x"], row["values"]):
                     if yv is not None:
                         s.add_data_point(xv, yv)
-            ctype = XL_CHART_TYPE.XY_SCATTER if kind == "scatter" else XL_CHART_TYPE.XY_SCATTER_LINES
+            ctype = XL_CHART_TYPE.XY_SCATTER if kind == "scatter" else (
+                XL_CHART_TYPE.XY_SCATTER_LINES if sp["points"] else XL_CHART_TYPE.XY_SCATTER_LINES_NO_MARKERS
+            )
         else:
             cd = CategoryChartData()
             cd.categories = data["categories"]
             for row in series:
                 cd.add_series(row["name"], row["values"])
-            ctype = {"bar": XL_CHART_TYPE.COLUMN_CLUSTERED, "line": XL_CHART_TYPE.LINE_MARKERS, "pie": XL_CHART_TYPE.DOUGHNUT}[kind]
+            ctype = {
+                "bar": XL_CHART_TYPE.COLUMN_CLUSTERED,
+                "line": XL_CHART_TYPE.LINE_MARKERS if sp["points"] else XL_CHART_TYPE.LINE,
+                "pie": XL_CHART_TYPE.DOUGHNUT,
+            }[kind]
         chart = slide.shapes.add_chart(ctype, left, top, cw, int(ch), cd).chart
         chart.font.size = Pt(12)
         chart.font.name = "Arial"
@@ -882,7 +892,7 @@ def plot_to_pptx(df, spec: dict, theme: str | None = None, caption: str = "", di
             chart.chart_title.text_frame.text = title
             run = chart.chart_title.text_frame.paragraphs[0].runs[0]
             run.font.size, run.font.bold, run.font.color.rgb = Pt(16), True, ink
-        chart.has_legend = kind == "pie" or len(series) > 1
+        chart.has_legend = kind == "pie" or len(series) > 1 or (kind == "line" and bool(sp["group"]))
         if chart.has_legend:
             chart.legend.position = XL_LEGEND_POSITION.RIGHT
             chart.legend.include_in_layout = False
@@ -931,11 +941,14 @@ def plot_to_pptx(df, spec: dict, theme: str | None = None, caption: str = "", di
                         ser.format.line.color.rgb = color
                         ser.format.line.width = Pt(1.75)
                         ser.smooth = False
-                    ser.marker.style = XL_MARKER_STYLE.CIRCLE
-                    ser.marker.size = 6
-                    ser.marker.format.fill.solid()
-                    ser.marker.format.fill.fore_color.rgb = color
-                    ser.marker.format.line.color.rgb = RGBColor(255, 255, 255) if kind == "scatter" else color
+                    if kind == "scatter" or sp["points"]:
+                        ser.marker.style = XL_MARKER_STYLE.CIRCLE
+                        ser.marker.size = 6
+                        ser.marker.format.fill.solid()
+                        ser.marker.format.fill.fore_color.rgb = color
+                        ser.marker.format.line.color.rgb = RGBColor(255, 255, 255) if kind == "scatter" else color
+                    else:
+                        ser.marker.style = XL_MARKER_STYLE.NONE
                 errs = row.get("errors")
                 if errs and any(e > 0 for e in errs):
                     kept = [e for e, v in zip(errs, row["values"]) if v is not None] if xy else list(errs)

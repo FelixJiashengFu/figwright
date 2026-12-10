@@ -77,14 +77,14 @@ def _add_usage(total: dict, usage: dict) -> None:
 
 def stamp(scene: dict, action: str, provider: str, model: str, **extra: Any) -> None:
     """Append a provenance record: what made or changed this figure, and when."""
-    meta = scene.setdefault("meta", {})
+    meta = dict(scene.get("meta") or {})
     log = meta.get("provenance")
     if not isinstance(log, list):
         log = []
     entry = {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "action": action, "tool": f"Figwright {__version__}", "provider": provider, "model": model}
     entry.update({k: v for k, v in extra.items() if v not in (None, "", [])})
-    log.append(entry)
-    meta["provenance"] = log[-80:]
+    meta["provenance"] = [*log[-79:], entry]
+    scene["meta"] = meta
 
 
 def _digest(text: str) -> str:
@@ -130,8 +130,9 @@ def _finish(scene: dict, snap: bool) -> tuple[dict, list[str], list[dict]]:
     return scene, fixes, lint(scene)
 
 
-def _repair(provider: Provider, scene: dict, issues: list[dict], usage: dict, notes: list[str], images: list[bytes] | None = None, system: str | None = None, label: str = "layout repair") -> tuple[dict, list[dict]]:
+def _repair(provider: Provider, scene: dict, issues: list[dict], usage: dict, notes: list[str], images: list[bytes] | None = None, system: str | None = None) -> tuple[dict, list[dict]]:
     """One round of model-driven fixes. The result is kept only if the layout check does not get worse."""
+    label = "visual critique" if images else "layout repair"
     theme = (scene.get("style") or {}).get("theme")
     user = f"SCENE:\n{model_view(scene)}"
     if issues:
@@ -145,9 +146,14 @@ def _repair(provider: Provider, scene: dict, issues: list[dict], usage: dict, no
     if not applied:
         return scene, issues
     candidate = restore_heavy(candidate, scene)
+    if candidate == scene:
+        return scene, issues
     candidate, _fixes, new_issues = _finish(candidate, snap=False)
+    if candidate == scene:
+        return scene, issues
     if _score(new_issues) <= _score(issues):
         notes.append(f"{label}: {len(applied)} change(s)")
+        stamp(candidate, "critique" if images else "repair", provider.id, provider.model, changes=len(applied))
         return candidate, new_issues
     notes.append(f"{label} was discarded because it made the layout worse")
     return scene, issues
@@ -167,16 +173,16 @@ def _polish(scene: dict, issues: list[dict], cfg: dict, usage: dict, notes: list
     except ProviderError as exc:
         notes.append(f"visual critique skipped: {exc}")
         return scene, issues
-    if vision.offline:
-        return scene, issues
-    progress("critique")
     try:
-        png = render_for_model(scene)
-    except Exception as exc:  # noqa: BLE001 - rendering problems must not sink the figure
-        notes.append(f"visual critique skipped: could not render ({type(exc).__name__})")
-        return scene, issues
-    try:
-        return _repair(vision, scene, issues, usage, notes, images=[png], system=prompts.critic_system(), label="visual critique")
+        if vision.offline:
+            return scene, issues
+        progress("critique")
+        try:
+            png = render_for_model(scene)
+        except Exception as exc:  # noqa: BLE001 - rendering problems must not sink the figure
+            notes.append(f"visual critique skipped: could not render ({type(exc).__name__})")
+            return scene, issues
+        return _repair(vision, scene, issues, usage, notes, images=[png], system=prompts.critic_system())
     finally:
         vision.close()
 
@@ -232,6 +238,7 @@ def generate_figure(prompt: str, kind: str = "auto", theme: str | None = None, q
                     raise GenerationError(f"The model's answer could not be laid out ({exc}).", "bad_content") from exc
         warnings = (scene.get("meta") or {}).get("warnings") or []
         scene = normalize_scene(scene)
+        scene["meta"].pop("provenance", None)
         scene["kind"] = kind
         apply_house_style(scene, house)
         progress("check")
@@ -240,13 +247,13 @@ def generate_figure(prompt: str, kind: str = "auto", theme: str | None = None, q
         notes += [f"check: {w}" for w in warnings]
         if warnings:
             scene["meta"]["warnings"] = warnings
+        stamp(scene, "generate", provider.id, provider.model, kind=kind, quality=quality, prompt_sha256=_digest(prompt), source_chars=len(source or "") or None)
         if not provider.offline and kind == "illustration":
             if quality != "fast" and any(i["severity"] == "error" for i in issues):
                 progress("repair")
                 scene, issues = _repair(provider, scene, issues, usage, notes)
             if quality == "best":
                 scene, issues = _polish(scene, issues, cfg, usage, notes, progress)
-        stamp(scene, "generate", provider.id, provider.model, kind=kind, quality=quality, prompt_sha256=_digest(prompt), source_chars=len(source or "") or None)
         return Outcome(scene=scene, kind=kind, provider=provider.id, model=provider.model, notes=notes, issues=issues, usage=usage)
     finally:
         provider.close()
@@ -284,7 +291,7 @@ def refine_figure(scene: dict, instruction: str, selection: list[str] | None = N
             summary = str(data.get("summary") or "")[:300]
         new, applied, skipped = apply_ops(scene, data)
         new = restore_heavy(new, scene)
-        if not applied:
+        if not applied or new == scene:
             notes.append(summary or "nothing was changed")
             notes += [f"skipped: {s}" for s in skipped[:5]]
             return Outcome(scene=scene, kind=scene.get("kind", "illustration"), provider=provider.id, model=provider.model, notes=notes, issues=lint(scene), usage=usage, summary=summary)
@@ -307,6 +314,8 @@ def polish_figure(scene: dict, cfg: dict | None = None, progress: Progress | Non
     progress("check")
     new, fixes, issues = _finish(scene, snap=True)
     notes += fixes
+    if new != scene:
+        stamp(new, "polish", "local", "", changes=len(fixes))
     provider = provider_for_role("text", cfg)
     try:
         if not provider.offline:
@@ -316,7 +325,6 @@ def polish_figure(scene: dict, cfg: dict | None = None, progress: Progress | Non
             new, issues = _polish(new, issues, cfg, usage, notes, progress)
         if not notes:
             notes.append("nothing needed fixing")
-        stamp(new, "polish", provider.id, provider.model)
         return Outcome(scene=new, kind=new.get("kind", "illustration"), provider=provider.id, model=provider.model, notes=notes, issues=issues, usage=usage)
     finally:
         provider.close()
@@ -359,13 +367,14 @@ def sketch_to_figure(image: bytes, prompt: str = "", theme: str | None = None, c
             if not scene["nodes"]:
                 raise GenerationError("The model returned an empty figure. Try a clearer photo.", "empty_scene")
         scene = normalize_scene(scene)
+        scene["meta"].pop("provenance", None)
         progress("check")
         scene, fixes, issues = _finish(scene, snap=True)
         notes += fixes
+        stamp(scene, "sketch", provider.id, provider.model, image_sha256=hashlib.sha256(image).hexdigest()[:16])
         if not provider.offline and any(i["severity"] == "error" for i in issues):
             progress("repair")
             scene, issues = _repair(provider, scene, issues, usage, notes)
-        stamp(scene, "sketch", provider.id, provider.model, image_sha256=hashlib.sha256(image).hexdigest()[:16])
         return Outcome(scene=scene, kind="illustration", provider=provider.id, model=provider.model, notes=notes, issues=issues, usage=usage)
     finally:
         provider.close()

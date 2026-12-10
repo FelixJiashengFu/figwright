@@ -3,11 +3,12 @@
  * redraws, refreshes the panels and pushes an undo step.
  */
 
-import { api, el, fail, state, status } from './app.js';
-import { getLang, name, t } from './i18n.js';
+import { api, fail, state, status } from './app.js';
+import { getLang, t } from './i18n.js';
 import * as S from './scene.js';
 import { say } from './notes.js';
 import { drawProps, drawLayers } from './panels.js';
+import { importFigure } from './projects.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const HANDLES = [['nw', 0, 0], ['n', 0.5, 0], ['ne', 1, 0], ['e', 1, 0.5], ['se', 1, 1], ['s', 0.5, 1], ['sw', 0, 1], ['w', 0, 0.5]];
@@ -32,7 +33,11 @@ export class Editor {
     this.cvd = '';
     this.undoStack = [];
     this.redoStack = [];
-    this.dirty = false;
+    this.revision = 0;
+    this.nextRevision = 1;
+    this.savedRevision = 0;
+    this.checkSequence = 0;
+    this.needsFit = false;
     this.drag = null;
     this.svg = document.createElementNS(SVG_NS, 'svg');
     this.svg.setAttribute('xmlns', SVG_NS);
@@ -45,24 +50,38 @@ export class Editor {
     const theme = state.meta.themes.find((x) => x.id === state.meta.default_theme) || state.meta.themes[0];
     this.load({
       version: 1, kind: 'illustration', title: '', width: 960, height: 600, background: theme.bg,
-      style: {}, nodes: [], edges: [], meta: {},
-    }, { silent: true, normalize: true });
+      style: { theme: theme.id, textColor: theme.ink, mutedColor: theme.muted, stroke: theme.line,
+        fill: theme.soft[0], panel: theme.panel, edgeColor: theme.line, palette: theme.strong, soft: theme.soft },
+      nodes: [], edges: [], meta: {},
+    }, { silent: true });
   }
 
-  async load(scene, opts = {}) {
+  load(scene, opts = {}) {
     if (!opts.keepSelection) this.selection.clear();
-    if (this.scene && !opts.silent) this.pushUndo();
-    this.scene = scene;
-    if (opts.normalize) {
-      try { this.scene = (await api.send('/api/normalize', { scene })).scene; } catch { /* keep as given */ }
+    if (opts.silent || opts.fresh) {
+      this.undoStack.length = 0;
+      this.redoStack.length = 0;
+    } else if (this.scene) {
+      this.pushUndo(this.snapshot());
     }
-    this.dirty = !opts.silent;
+    this.scene = scene;
+    this.revision = this.nextRevision++;
+    if (opts.silent) this.markSaved();
     for (const id of [...this.selection]) if (!this.byId(id)) this.selection.delete(id);
     this.fit(opts.keepSelection ? null : undefined);
     this.render();
     if (opts.notes && opts.notes.length) status(opts.notes.map(say).join('  ·  '));
-    if (opts.issues) this.setIssues(opts.issues);
-    else this.checkLater();
+    this.setIssues(opts.issues || []);
+    this.checkLater(!opts.issues);
+    window.dispatchEvent(new Event('fw:scene-loaded'));
+  }
+
+  get dirty() { return this.revision !== this.savedRevision; }
+
+  markSaved(revision = this.revision) { this.savedRevision = revision; }
+
+  isCurrent(revision) {
+    return this.revision === revision && !this.drag && !document.activeElement?.closest('#editing');
   }
 
   byId(id) {
@@ -71,46 +90,54 @@ export class Editor {
 
   isEdge(id) { return (this.scene.edges || []).some((e) => e.id === id); }
 
-  pushUndo() {
-    this.undoStack.push(JSON.stringify(this.scene));
+  snapshot() { return { scene: JSON.stringify(this.scene), revision: this.revision }; }
+
+  pushUndo(before) {
+    this.undoStack.push(before);
     if (this.undoStack.length > 80) this.undoStack.shift();
     this.redoStack.length = 0;
   }
 
   commit(label) {
-    this.dirty = true;
+    this.revision = this.nextRevision++;
     this.render();
     this.checkLater();
     if (label) status(label);
   }
 
   change(fn, label) {
-    this.pushUndo();
+    const before = this.snapshot();
     fn();
+    this.finishChange(before, label);
+  }
+
+  finishChange(before, label) {
+    if (before.scene === JSON.stringify(this.scene)) return;
+    this.pushUndo(before);
     this.commit(label);
   }
 
-  undo() {
-    if (!this.undoStack.length) return;
-    this.redoStack.push(JSON.stringify(this.scene));
-    this.scene = JSON.parse(this.undoStack.pop());
+  applyHistory(from, to) {
+    if (!from.length) return;
+    to.push(this.snapshot());
+    const previous = from.pop();
+    this.scene = JSON.parse(previous.scene);
+    this.revision = previous.revision;
     this.selection.clear();
     this.render();
     this.checkLater();
   }
 
-  redo() {
-    if (!this.redoStack.length) return;
-    this.undoStack.push(JSON.stringify(this.scene));
-    this.scene = JSON.parse(this.redoStack.pop());
-    this.selection.clear();
-    this.render();
-    this.checkLater();
-  }
+  undo() { this.applyHistory(this.undoStack, this.redoStack); }
+
+  redo() { this.applyHistory(this.redoStack, this.undoStack); }
 
   /* ------------------------------------------------------------ rendering */
   render() {
     const sc = this.scene;
+    this.wrap.dataset.empty = !sc.nodes.length && !sc.edges.length;
+    const title = document.getElementById('canvas-title');
+    if (title) title.textContent = sc.title || t('untitled');
     this.svg.setAttribute('width', sc.width * this.zoom);
     this.svg.setAttribute('height', sc.height * this.zoom);
     this.svg.setAttribute('viewBox', `0 0 ${sc.width} ${sc.height}`);
@@ -156,7 +183,7 @@ export class Editor {
     }
     if (this.selection.size === 1) {
       const node = (this.scene.nodes || []).find((n) => n.id === [...this.selection][0]);
-      if (node) {
+      if (node && !node.locked && !node.hidden) {
         const r = 4 * k;
         const rot = node.rotation ? ` transform="rotate(${node.rotation} ${node.x + node.w / 2} ${node.y + node.h / 2})"` : '';
         parts.push(`<g${rot}>`);
@@ -191,6 +218,8 @@ export class Editor {
   fit(force) {
     if (force === null) return;
     const box = this.wrap.getBoundingClientRect();
+    this.needsFit = !box.width || !box.height;
+    if (this.needsFit) return;
     const pad = 36;
     this.zoom = Math.max(0.1, Math.min(2.4, Math.min((box.width - pad * 2) / this.scene.width, (box.height - pad * 2) / this.scene.height)));
     this.pan = {
@@ -244,8 +273,8 @@ export class Editor {
 
   selectedNodes() { return (this.scene.nodes || []).filter((n) => this.selection.has(n.id)); }
 
-  addNode(type, at) {
-    const taken = new Set((this.scene.nodes || []).map((n) => n.id));
+  addNode(type, at, icon = 'target') {
+    const taken = new Set([...this.scene.nodes, ...this.scene.edges].map((n) => n.id));
     const defaults = {
       rect: [150, 60], ellipse: [140, 90], diamond: [160, 90], hexagon: [160, 70], parallelogram: [170, 64],
       cylinder: [130, 90], pill: [140, 48], triangle: [120, 100], text: [180, 36], frame: [280, 200],
@@ -258,7 +287,7 @@ export class Editor {
       w: defaults[0], h: defaults[1],
       text: type === 'bilayer' || type === 'image' ? '' : (getLang() === 'zh' ? '文字' : 'Text'),
     };
-    if (type === 'icon') { node.icon = 'target'; node.text = ''; }
+    if (type === 'icon') { node.icon = icon; node.text = ''; }
     this.change(() => {
       this.scene.nodes.push(node);
       this.selection.clear();
@@ -270,7 +299,7 @@ export class Editor {
 
   addEdge(from, to, fromSide, toSide) {
     if (from === to) return null;
-    const taken = new Set((this.scene.edges || []).map((e) => e.id));
+    const taken = new Set([...this.scene.nodes, ...this.scene.edges].map((e) => e.id));
     const edge = { id: uid('e', taken), from, to, head: 'arrow', routing: 'straight' };
     if (fromSide) edge.fromSide = fromSide;
     if (toSide) edge.toSide = toSide;
@@ -295,17 +324,33 @@ export class Editor {
   duplicate() {
     const nodes = this.selectedNodes();
     if (!nodes.length) return;
-    const taken = new Set((this.scene.nodes || []).map((n) => n.id));
-    const made = [];
+    const taken = new Set([...this.scene.nodes, ...this.scene.edges].map((n) => n.id));
+    const takenGroups = new Set(this.scene.nodes.map((n) => n.group));
+    const ids = new Map();
+    const groups = new Map();
     this.change(() => {
       for (const n of nodes) {
-        const copy = { ...JSON.parse(JSON.stringify(n)), id: uid('n', taken), x: n.x + 24, y: n.y + 24 };
+        const copy = { ...structuredClone(n), id: uid('n', taken), x: n.x + 24, y: n.y + 24 };
+        if (n.group) {
+          if (!groups.has(n.group)) {
+            const group = uid('g', takenGroups);
+            takenGroups.add(group);
+            groups.set(n.group, group);
+          }
+          copy.group = groups.get(n.group);
+        }
         taken.add(copy.id);
         this.scene.nodes.push(copy);
-        made.push(copy.id);
+        ids.set(n.id, copy.id);
       }
-      this.selection.clear();
-      for (const id of made) this.selection.add(id);
+      const links = this.scene.edges.filter((edge) => ids.has(edge.from) && ids.has(edge.to));
+      for (const edge of links) {
+        const id = uid('e', taken);
+        taken.add(id);
+        this.scene.edges.push({ ...structuredClone(edge), id, from: ids.get(edge.from), to: ids.get(edge.to) });
+      }
+      this.selection = new Set(ids.values());
+      this.growCanvas();
     });
   }
 
@@ -314,11 +359,15 @@ export class Editor {
     const picked = nodes.filter((n) => this.selection.has(n.id));
     if (!picked.length) return;
     this.change(() => {
-      for (const n of (delta > 0 ? [...picked].reverse() : picked)) {
+      if (!Number.isFinite(delta)) {
+        const others = nodes.filter((n) => !this.selection.has(n.id));
+        this.scene.nodes = delta > 0 ? [...others, ...picked] : [...picked, ...others];
+        return;
+      }
+      for (const n of (delta > 0 ? picked.reverse() : picked)) {
         const i = nodes.indexOf(n);
-        const j = delta === Infinity ? nodes.length - 1 : (delta === -Infinity ? 0 : Math.max(0, Math.min(nodes.length - 1, i + delta)));
-        nodes.splice(i, 1);
-        nodes.splice(j, 0, n);
+        const j = i + delta;
+        if (nodes[j] && !this.selection.has(nodes[j].id)) [nodes[i], nodes[j]] = [nodes[j], nodes[i]];
       }
     });
   }
@@ -326,7 +375,7 @@ export class Editor {
   group() {
     const nodes = this.selectedNodes();
     if (nodes.length < 2) return;
-    const tag = `g${Date.now().toString(36).slice(-4)}`;
+    const tag = uid('g', new Set(this.scene.nodes.map((n) => n.group)));
     this.change(() => { for (const n of nodes) n.group = tag; }, getLang() === 'zh' ? '已编组' : 'Grouped');
   }
 
@@ -336,15 +385,9 @@ export class Editor {
   }
 
   /** Everything that must move with a node: its own group mates. */
-  movingSet(ids) {
-    const groups = new Set();
-    for (const id of ids) {
-      const n = (this.scene.nodes || []).find((x) => x.id === id);
-      if (n && n.group) groups.add(n.group);
-    }
-    const out = new Set(ids);
-    for (const n of this.scene.nodes || []) if (n.group && groups.has(n.group)) out.add(n.id);
-    return out;
+  movingNodes() {
+    const groups = new Set(this.selectedNodes().filter((n) => !n.locked && n.group).map((n) => n.group));
+    return this.scene.nodes.filter((n) => !n.locked && (this.selection.has(n.id) || groups.has(n.group)));
   }
 
   align(how) {
@@ -390,7 +433,7 @@ export class Editor {
 
   editText(id) {
     const node = (this.scene.nodes || []).find((n) => n.id === id);
-    if (!node || ['image', 'bilayer', 'path'].includes(node.type)) return;
+    if (!node || node.locked || ['image', 'bilayer', 'path'].includes(node.type)) return;
     const wrap = document.getElementById('editing');
     const area = wrap.querySelector('textarea');
     const box = S.textArea(node, this.scene.style || {});
@@ -405,28 +448,33 @@ export class Editor {
     area.value = node.text || '';
     area.focus();
     area.select();
-    const finish = (keep) => {
-      wrap.classList.add('hidden');
+    const finish = (keep, restoreFocus) => {
       area.removeEventListener('blur', onBlur);
       area.removeEventListener('keydown', onKey);
+      wrap.classList.add('hidden');
       if (keep && area.value !== (node.text || '')) this.change(() => { node.text = area.value; });
-      this.wrap.focus();
+      if (restoreFocus) this.wrap.focus();
     };
     const onBlur = () => finish(true);
     const onKey = (e) => {
       e.stopPropagation();
-      if (e.key === 'Escape') { e.preventDefault(); finish(false); }
-      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); finish(true); }
+      if (e.key === 'Escape') { e.preventDefault(); finish(false, true); }
+      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); finish(true, true); }
     };
     area.addEventListener('blur', onBlur);
     area.addEventListener('keydown', onKey);
   }
 
   /* --------------------------------------------------------------- checks */
-  checkLater() {
+  checkLater(enabled = true) {
     clearTimeout(this.checkTimer);
+    const check = ++this.checkSequence;
+    if (!enabled) return;
     this.checkTimer = setTimeout(async () => {
-      try { this.setIssues((await api.send('/api/lint', { scene: this.scene })).issues); } catch { /* offline */ }
+      try {
+        const { issues } = await api.send('/api/lint', { scene: this.scene });
+        if (check === this.checkSequence) this.setIssues(issues);
+      } catch { /* offline */ }
     }, 700);
   }
 
@@ -444,9 +492,15 @@ export class Editor {
   bind() {
     const wrap = this.wrap;
 
-    wrap.addEventListener('mousedown', (e) => {
+    wrap.addEventListener('pointerdown', (e) => {
+      if (!e.isPrimary || e.target.closest('#editing')) return;
+      const capture = () => {
+        this.drag.pointerId = e.pointerId;
+        wrap.setPointerCapture(e.pointerId);
+      };
       if (e.button === 1 || (e.button === 0 && e.altKey)) {
         this.drag = { kind: 'pan', x: e.clientX, y: e.clientY, pan: { ...this.pan } };
+        capture();
         wrap.classList.add('dragging');
         e.preventDefault();
         return;
@@ -461,47 +515,51 @@ export class Editor {
         const from = e.target.dataset.node;
         const [px, py] = S.sideAnchor(this.byId(from), port, 0);
         this.drag = { kind: 'connect', node: from, side: port, from: [px, py], to: [x, y] };
+        capture();
         return;
       }
       if (handle && this.selection.size === 1) {
         const node = (this.scene.nodes || []).find((n) => n.id === [...this.selection][0]);
-        this.pushUndo();
-        this.drag = { kind: handle === 'rotate' ? 'rotate' : 'resize', handle, node, start: { ...node }, origin: [x, y] };
+        this.drag = { kind: handle === 'rotate' ? 'rotate' : 'resize', handle, node, start: { ...node }, origin: [x, y], before: this.snapshot() };
+        capture();
         return;
       }
       const hit = this.pick(x, y);
       if (this.tool === 'text' || this.tool === 'note') {
-        const node = this.addNode(this.tool === 'text' ? 'text' : 'note', [x, y]);
+        const type = this.tool;
         this.setTool('select');
-        if (node) this.editText(node.id);
+        this.addNode(type, [x, y]);
         return;
       }
       if (this.tool === 'connect') {
         if (hit && !this.isEdge(hit)) {
           const node = this.byId(hit);
           this.drag = { kind: 'connect', node: hit, side: null, from: S.center(node), to: [x, y] };
+          capture();
         }
         return;
       }
       if (!hit) {
         if (!e.shiftKey) this.selection.clear();
-        this.drag = { kind: 'marquee', x0: x, y0: y, x1: x, y1: y, add: e.shiftKey, before: new Set(this.selection) };
+        this.drag = e.pointerType === 'touch'
+          ? { kind: 'pan', x: e.clientX, y: e.clientY, pan: { ...this.pan } }
+          : { kind: 'marquee', x0: x, y0: y, x1: x, y1: y, add: e.shiftKey };
+        capture();
         this.render();
         return;
       }
       if (e.shiftKey) this.select(hit, true);
       else if (!this.selection.has(hit)) this.select(hit);
-      if (!this.isEdge(hit)) {
-        this.pushUndo();
-        const ids = this.movingSet(this.selection);
+      if (this.selection.has(hit) && !this.isEdge(hit)) {
         this.drag = {
-          kind: 'move', origin: [x, y], moved: false,
-          nodes: (this.scene.nodes || []).filter((n) => ids.has(n.id)).map((n) => ({ node: n, x: n.x, y: n.y })),
+          kind: 'move', origin: [x, y], before: this.snapshot(),
+          nodes: this.movingNodes().map((n) => ({ node: n, x: n.x, y: n.y })),
         };
+        capture();
       }
     });
 
-    window.addEventListener('mousemove', (e) => {
+    window.addEventListener('pointermove', (e) => {
       const d = this.drag;
       if (!d) {
         if (this.tool === 'connect') {
@@ -512,6 +570,7 @@ export class Editor {
         }
         return;
       }
+      if (d.pointerId !== e.pointerId) return;
       const [x, y] = this.toScene(e.clientX, e.clientY);
       if (d.kind === 'pan') {
         this.pan = { x: d.pan.x + (e.clientX - d.x), y: d.pan.y + (e.clientY - d.y) };
@@ -523,11 +582,12 @@ export class Editor {
         let dy = y - d.origin[1];
         if (e.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
         const snap = e.ctrlKey || e.metaKey ? 1 : 2;
+        dx = Math.round(dx / snap) * snap;
+        dy = Math.round(dy / snap) * snap;
         for (const item of d.nodes) {
-          item.node.x = Math.round((item.x + dx) / snap) * snap;
-          item.node.y = Math.round((item.y + dy) / snap) * snap;
+          item.node.x = item.x + dx;
+          item.node.y = item.y + dy;
         }
-        d.moved = Math.abs(dx) + Math.abs(dy) > 1;
         this.render();
         return;
       }
@@ -568,11 +628,11 @@ export class Editor {
       if (d.kind === 'connect') { d.to = [x, y]; this.hover = this.pick(x, y); this.render(); }
     });
 
-    window.addEventListener('mouseup', (e) => {
+    wrap.addEventListener('pointerup', (e) => {
       const d = this.drag;
+      if (!d || d.pointerId !== e.pointerId) return;
       this.drag = null;
       wrap.classList.remove('dragging');
-      if (!d) return;
       if (d.kind === 'marquee') {
         const [x0, x1] = [Math.min(d.x0, d.x1), Math.max(d.x0, d.x1)];
         const [y0, y1] = [Math.min(d.y0, d.y1), Math.max(d.y0, d.y1)];
@@ -580,7 +640,7 @@ export class Editor {
         if (x1 - x0 > 3 || y1 - y0 > 3) {
           for (const n of this.scene.nodes || []) {
             const b = S.visualBox(n);
-            if (b[0] >= x0 && b[1] >= y0 && b[2] <= x1 && b[3] <= y1 && !n.hidden) this.selection.add(n.id);
+            if (b[0] >= x0 && b[1] >= y0 && b[2] <= x1 && b[3] <= y1 && !n.hidden && !n.locked && (n.type !== 'note' || this.showNotes)) this.selection.add(n.id);
           }
         }
         this.render();
@@ -588,32 +648,39 @@ export class Editor {
       }
       if (d.kind === 'connect') {
         const [x, y] = this.toScene(e.clientX, e.clientY);
-        const target = this.pick(x, y);
-        const side = e.target.dataset ? e.target.dataset.port : null;
+        const port = document.elementFromPoint(e.clientX, e.clientY)?.dataset;
+        const target = port?.port ? port.node : this.pick(x, y);
+        const side = port?.port;
         this.hover = null;
         if (target && !this.isEdge(target) && target !== d.node) this.addEdge(d.node, target, d.side, side);
         else this.render();
         return;
       }
-      if (d.kind === 'move' && !d.moved) { this.undoStack.pop(); this.render(); return; }
-      if (['move', 'resize', 'rotate'].includes(d.kind)) {
-        if (this.growCanvas()) status(getLang() === 'zh' ? '画布已自动变大' : 'The canvas grew to fit');
-        this.commit();
+      if (d.before && d.before.scene !== JSON.stringify(this.scene)) {
+        const label = this.growCanvas() && (getLang() === 'zh' ? '画布已自动变大' : 'The canvas grew to fit');
+        this.finishChange(d.before, label);
       }
+    });
+
+    wrap.addEventListener('lostpointercapture', (e) => {
+      const d = this.drag;
+      if (!d || d.pointerId !== e.pointerId) return;
+      this.drag = null;
+      this.hover = null;
+      wrap.classList.remove('dragging');
+      if (d.before) this.scene = JSON.parse(d.before.scene);
+      this.render();
     });
 
     wrap.addEventListener('dblclick', (e) => {
+      if (e.target.closest('#editing')) return;
       const [x, y] = this.toScene(e.clientX, e.clientY);
       const hit = this.pick(x, y);
       if (hit && !this.isEdge(hit)) this.editText(hit);
-      else if (hit) {
-        const edge = this.byId(hit);
-        const text = window.prompt === undefined ? null : null;
-        if (text === null) { /* edge labels are edited in the properties panel */ }
-      }
     });
 
     wrap.addEventListener('wheel', (e) => {
+      if (e.target.closest('#editing')) return;
       if (e.ctrlKey || e.metaKey) {
         e.preventDefault();
         const box = this.wrap.getBoundingClientRect();
@@ -627,19 +694,20 @@ export class Editor {
     }, { passive: false });
 
     wrap.addEventListener('keydown', (e) => {
+      if (e.isComposing || this.drag) return;
       const mod = e.metaKey || e.ctrlKey;
       if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? this.redo() : this.undo(); return; }
       if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); this.redo(); return; }
       if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); this.duplicate(); return; }
       if (mod && e.key.toLowerCase() === 'a') {
         e.preventDefault();
-        for (const n of this.scene.nodes || []) this.selection.add(n.id);
+        for (const n of this.scene.nodes) if (!n.locked && !n.hidden && (n.type !== 'note' || this.showNotes)) this.selection.add(n.id);
         this.render();
         return;
       }
       if (mod && e.key.toLowerCase() === 'g') { e.preventDefault(); e.shiftKey ? this.ungroup() : this.group(); return; }
       if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); this.remove([...this.selection]); return; }
-      if (e.key === 'Escape') { this.selection.clear(); this.setTool('select'); this.render(); return; }
+      if (e.key === 'Escape') { this.selection.clear(); this.setTool('select'); return; }
       if (e.key === 'Enter' && this.selection.size === 1) { e.preventDefault(); this.editText([...this.selection][0]); return; }
       if (['v', 'c', 't', 'n'].includes(e.key.toLowerCase()) && !mod) {
         this.setTool({ v: 'select', c: 'connect', t: 'text', n: 'note' }[e.key.toLowerCase()]);
@@ -649,7 +717,7 @@ export class Editor {
         const step = e.shiftKey ? 10 : 1;
         const dx = (e.key === 'ArrowRight' ? step : 0) - (e.key === 'ArrowLeft' ? step : 0);
         const dy = (e.key === 'ArrowDown' ? step : 0) - (e.key === 'ArrowUp' ? step : 0);
-        const nodes = this.selectedNodes();
+        const nodes = this.movingNodes();
         if (!nodes.length) return;
         e.preventDefault();
         this.change(() => { for (const n of nodes) { n.x += dx; n.y += dy; } });
@@ -669,34 +737,29 @@ export class Editor {
       e.target.value = '';
     });
     document.getElementById('add-icon').addEventListener('change', (e) => {
-      if (e.target.value) {
-        const node = this.addNode('icon');
-        this.change(() => { node.icon = e.target.value; });
-      }
+      if (e.target.value) this.addNode('icon', undefined, e.target.value);
       e.target.value = '';
     });
     document.getElementById('issues').addEventListener('click', () => {
       if (this.issues && this.issues.length) status(this.issues.map((i) => say(i.message)).join('  ·  '));
     });
     window.addEventListener('resize', () => { this.fit(); this.render(); });
+    window.addEventListener('fw:tab', (e) => { if (e.detail === 'draw' && this.needsFit) { this.fit(); this.render(); } });
     this.wrap.addEventListener('dragover', (e) => e.preventDefault());
     this.wrap.addEventListener('drop', async (e) => {
       e.preventDefault();
       const file = e.dataTransfer.files[0];
-      if (!file) return;
-      const data = new FormData();
-      data.append('file', file);
-      try {
-        const out = await api.form('/api/import', data);
-        this.load(out.scene, { notes: out.notes, label: 'import' });
-      } catch (err) { fail(err); }
+      if (file) await importFigure(file);
     });
   }
 
   setTool(tool) {
     this.tool = tool;
     this.hover = null;
-    for (const b of document.querySelectorAll('#toolbar button[data-tool]')) b.classList.toggle('on', b.dataset.tool === tool);
+    for (const b of document.querySelectorAll('#toolbar button[data-tool]')) {
+      b.classList.toggle('on', b.dataset.tool === tool);
+      b.setAttribute('aria-pressed', String(b.dataset.tool === tool));
+    }
     this.wrap.style.cursor = tool === 'select' ? '' : 'crosshair';
     this.render();
   }

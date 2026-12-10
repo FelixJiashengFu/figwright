@@ -99,6 +99,33 @@ def test_a_corrupt_project_file_does_not_break_the_list(tiny_scene):
     assert [p["name"] for p in store.list_projects()] == ["good"]
 
 
+def test_structurally_invalid_project_is_skipped(tiny_scene):
+    good = store.create_project("good", tiny_scene)
+    bad = store.create_project("bad", tiny_scene)
+    path = projects_dir() / f"{bad['id']}.json"
+    path.write_text(json.dumps({**bad, "scene": tiny_scene, "rev": "corrupt"}), encoding="utf-8")
+    assert store.list_projects() == [good]
+    with pytest.raises(store.StoreError) as err:
+        store.load_project(bad["id"])
+    assert err.value.code == "damaged"
+
+
+def test_legacy_version_id_survives_pruning(monkeypatch, tiny_scene):
+    monkeypatch.setattr(store, "MAX_VERSIONS", 2)
+    pid = store.create_project("test", tiny_scene)["id"]
+    path = projects_dir() / f"{pid}.versions.json"
+    path.write_text(json.dumps([
+        {"rev": 1, "label": "pruned", "scene": tiny_scene},
+        {"rev": 1, "label": "kept", "scene": tiny_scene},
+    ]), encoding="utf-8")
+    kept, pruned = store.list_versions(pid)
+    store.snapshot_project(pid, "new")
+    assert store.load_version(pid, kept["index"], kept["version_id"])["label"] == "kept"
+    with pytest.raises(store.StoreError) as err:
+        store.load_version(pid, pruned["index"], pruned["version_id"])
+    assert err.value.code == "not_found"
+
+
 def test_the_project_file_is_json_we_can_read_by_hand(tiny_scene):
     p = store.create_project("x", tiny_scene)
     raw = json.loads((projects_dir() / f"{p['id']}.json").read_text("utf-8"))
@@ -110,5 +137,6 @@ def test_an_oversized_figure_is_refused_with_a_useful_message(tiny_scene):
     huge = dict(tiny_scene, nodes=[dict(tiny_scene["nodes"][0], type="image",
                                         href="data:image/png;base64," + "A" * (61 * 1024 * 1024))])
     with pytest.raises(store.StoreError) as err:
-        store.save_project(p["id"], huge)
+        store.save_project(p["id"], huge, snapshot=True)
     assert err.value.code == "too_large"
+    assert not store.list_versions(p["id"])

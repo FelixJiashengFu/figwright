@@ -12,6 +12,7 @@ overwriting each other.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -28,7 +29,7 @@ from .scene import normalize_scene
 MAX_PROJECT_BYTES = 60 * 1024 * 1024
 MAX_VERSIONS = 30
 MAX_VERSION_BYTES = 80 * 1024 * 1024
-_ID = re.compile(r"^[a-f0-9]{16}$")
+_ID = re.compile(r"[a-f0-9]{16}")
 _LOCK = threading.RLock()
 
 
@@ -45,7 +46,7 @@ def _now() -> str:
 
 
 def _check(pid: Any) -> str:
-    if not isinstance(pid, str) or not _ID.match(pid):
+    if not isinstance(pid, str) or not _ID.fullmatch(pid):
         raise StoreError("That is not a project id.", "bad_id")
     return pid
 
@@ -76,17 +77,21 @@ def _read(path: Path) -> Any:
 
 
 def _summary(doc: dict) -> dict:
-    scene = doc.get("scene") or {}
+    scene = doc["scene"]
+    rev = doc.get("rev", 0)
+    nodes = scene.get("nodes", [])
+    if type(rev) is not int or rev < 0 or not isinstance(nodes, list):
+        raise StoreError("The project metadata is damaged.", "damaged")
     return {
         "id": doc.get("id"),
         "name": doc.get("name") or "",
         "kind": scene.get("kind") or "",
         "created": doc.get("created") or "",
-        "updated": doc.get("updated") or "",
-        "rev": int(doc.get("rev") or 0),
+        "updated": str(doc.get("updated") or ""),
+        "rev": rev,
         "width": scene.get("width"),
         "height": scene.get("height"),
-        "nodes": len(scene.get("nodes") or []),
+        "nodes": len(nodes),
     }
 
 
@@ -102,22 +107,26 @@ def list_projects() -> list[dict]:
     if not folder.is_dir():
         return out
     for path in folder.glob("*.json"):
-        if path.name.endswith(".versions.json") or not _ID.match(path.stem):
+        if not _ID.fullmatch(path.stem):
             continue
         try:
-            doc = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+            out.append(_summary(_read_project(path.stem)))
+        except StoreError:
             continue
-        if isinstance(doc, dict) and doc.get("id") == path.stem:
-            out.append(_summary(doc))
     out.sort(key=lambda d: d["updated"], reverse=True)
     return out
 
 
-def load_project(pid: str) -> dict:
+def _read_project(pid: str) -> dict:
     doc = _read(_path(pid))
-    if not isinstance(doc, dict) or not isinstance(doc.get("scene"), dict):
+    if not isinstance(doc, dict) or doc.get("id") != pid or not isinstance(doc.get("scene"), dict):
         raise StoreError("The project file could not be read (it may be damaged).", "damaged")
+    _summary(doc)  # validate stored metadata before modifying it
+    return doc
+
+
+def load_project(pid: str) -> dict:
+    doc = _read_project(pid)
     return {**_summary(doc), "scene": doc["scene"]}
 
 
@@ -145,16 +154,15 @@ def save_project(pid: str, scene: dict | None = None, name: Any = None, base_rev
     ``base_rev`` is the revision the caller started from; a mismatch raises a ``conflict``.
     """
     with _LOCK:
-        doc = _read(_path(pid))
-        if not isinstance(doc, dict) or not isinstance(doc.get("scene"), dict):
-            raise StoreError("The project file could not be read (it may be damaged).", "damaged")
+        doc = _read_project(pid)
         if base_rev is not None and int(base_rev) != int(doc.get("rev") or 0):
             raise StoreError("This figure was saved somewhere else in the meantime. Reload it, or save your copy under a new name.", "conflict")
-        if snapshot:
-            _push_version(pid, doc, label)
         if scene is not None:
             scene = normalize_scene(scene)
             _size_check(scene)
+        if snapshot:
+            _push_version(pid, doc, label)
+        if scene is not None:
             doc["scene"] = scene
         if name is not None:
             doc["name"] = _clean_name(name, doc["scene"])
@@ -190,12 +198,19 @@ def _versions(pid: str) -> list[dict]:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return []
-    return [v for v in data if isinstance(v, dict) and isinstance(v.get("scene"), dict)] if isinstance(data, list) else []
+    versions = [v for v in data if isinstance(v, dict) and isinstance(v.get("scene"), dict)] if isinstance(data, list) else []
+    for version in versions:
+        if not isinstance(version.get("version_id"), str):
+            # Legacy histories have no snapshot ID. Derive one from the unchanged
+            # entry so it remains stable when preceding snapshots are pruned.
+            data_bytes = json.dumps(version, ensure_ascii=True, sort_keys=True).encode("ascii")
+            version["version_id"] = hashlib.sha256(data_bytes).hexdigest()
+    return versions
 
 
 def _push_version(pid: str, doc: dict, label: str = "") -> None:
     versions = _versions(pid)
-    versions.append({"at": _now(), "rev": int(doc.get("rev") or 0), "label": " ".join(str(label or "").split())[:80], "name": doc.get("name") or "", "scene": doc["scene"]})
+    versions.append({"version_id": secrets.token_hex(16), "at": _now(), "rev": int(doc.get("rev") or 0), "label": " ".join(str(label or "").split())[:80], "name": doc.get("name") or "", "scene": doc["scene"]})
     versions = versions[-MAX_VERSIONS:]
     # Old versions give way first when embedded pictures make the history heavy.
     while len(versions) > 1 and len(json.dumps(versions, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) > MAX_VERSION_BYTES:
@@ -207,23 +222,35 @@ def list_versions(pid: str) -> list[dict]:
     """Newest first; ``index`` is what :func:`load_version` takes."""
     if not _path(pid).exists():
         raise StoreError("This project no longer exists.", "not_found")
-    out = [{"index": i, "at": v.get("at") or "", "rev": v.get("rev"), "label": v.get("label") or "", "nodes": len(v["scene"].get("nodes") or [])} for i, v in enumerate(_versions(pid))]
+    out = [_version_summary(i, v) for i, v in enumerate(_versions(pid))]
     return out[::-1]
 
 
-def load_version(pid: str, index: int) -> dict:
+def _version_summary(index: int, version: dict) -> dict:
+    nodes = version["scene"].get("nodes")
+    return {
+        "index": index,
+        "version_id": version["version_id"],
+        "at": version.get("at") or "",
+        "rev": version.get("rev"),
+        "label": version.get("label") or "",
+        "nodes": len(nodes) if isinstance(nodes, list) else 0,
+    }
+
+
+def load_version(pid: str, index: int, version_id: str | None = None) -> dict:
     versions = _versions(pid)
+    if version_id is not None:
+        index = next((i for i, v in enumerate(versions) if v["version_id"] == version_id), -1)
     if not isinstance(index, int) or not 0 <= index < len(versions):
         raise StoreError("That version no longer exists.", "not_found")
     v = versions[index]
-    return {"index": index, "at": v.get("at") or "", "label": v.get("label") or "", "scene": v["scene"]}
+    return {**_version_summary(index, v), "scene": v["scene"]}
 
 
 def snapshot_project(pid: str, label: str = "") -> list[dict]:
     """File the current state under Versions without changing it."""
     with _LOCK:
-        doc = _read(_path(pid))
-        if not isinstance(doc, dict) or not isinstance(doc.get("scene"), dict):
-            raise StoreError("The project file could not be read (it may be damaged).", "damaged")
+        doc = _read_project(pid)
         _push_version(pid, doc, label)
     return list_versions(pid)

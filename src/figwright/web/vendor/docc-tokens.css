@@ -1,0 +1,29 @@
+/*
+ * Adapted from Swift-DocC-Render src/styles/core/_colors.scss and
+ * src/styles/core/typography/_font-style-utils.scss. Variables have been
+ * namespaced and the light/dark palette is exposed through a media query.
+ *
+ * Copyright (c) 2021 Apple Inc. and the Swift project authors.
+ * Licensed under Apache License 2.0 with Runtime Library Exception.
+ * See docc-license.txt and docc-notice.txt.
+ */
+:root {
+  --docc-fill: #fff;
+  --docc-fill-secondary: #f7f7f7;
+  --docc-fill-tertiary: #f0f0f0;
+  --docc-figure-gray: #000;
+  --docc-figure-gray-secondary: #666;
+  --docc-body-font: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --docc-font-semibold: 600;
+  --docc-font-bold: 700;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --docc-fill: #000;
+    --docc-fill-secondary: #161616;
+    --docc-fill-tertiary: #2a2a2a;
+    --docc-figure-gray: #fff;
+    --docc-figure-gray-secondary: #ccc;
+  }
+}
