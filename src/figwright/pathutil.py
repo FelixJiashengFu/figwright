@@ -20,7 +20,7 @@ Segment = tuple  # ("M", x, y) | ("L", x, y) | ("C", x1, y1, x2, y2, x, y) | ("Q
 
 def _arc_to_cubics(x0: float, y0: float, rx: float, ry: float, phi_deg: float, large: bool, sweep: bool, x: float, y: float) -> list[Segment]:
     """Convert an elliptical arc (endpoint form) to cubic Bezier segments."""
-    if rx == 0 or ry == 0 or (x0 == x and y0 == y):
+    if abs(rx) < 1e-9 or abs(ry) < 1e-9 or (x0 == x and y0 == y):
         return [("L", x, y)]
     rx, ry = abs(rx), abs(ry)
     phi = math.radians(phi_deg % 360.0)
@@ -84,6 +84,8 @@ def parse_path(d: str) -> list[Segment]:
     if not d:
         return []
     tokens = [(m.group(1), m.group(2)) for m in _TOKEN.finditer(d)]
+    if not tokens or tokens[0][0] not in ("M", "m"):
+        return []
     segs: list[Segment] = []
     i = 0
     cmd = ""
@@ -99,7 +101,10 @@ def parse_path(d: str) -> list[Segment]:
         while len(vals) < k:
             if i >= n or tokens[i][1] is None:
                 return None
-            vals.append(float(tokens[i][1]))
+            value = float(tokens[i][1])
+            if not math.isfinite(value) or abs(value) > 1e12:
+                return None
+            vals.append(value)
             i += 1
         return vals
 

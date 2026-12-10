@@ -8,7 +8,7 @@ import io
 
 import numpy as np
 import pytest
-from PIL import Image
+from PIL import ExifTags, Image
 
 from figwright import raster, scene as S, sketch, vectorize
 
@@ -54,10 +54,48 @@ def test_removing_the_background_makes_it_transparent(shapes_png):
     assert any("background" in s or "transparent" in s for s in info["steps"])
 
 
+def test_removing_the_background_ignores_invisible_border_colours():
+    img = Image.new("RGBA", (48, 48), (40, 90, 130, 0))
+    img.paste((40, 90, 130, 255), (12, 12, 36, 36))
+    out, info = raster.enhance(raster.encode(img), {"remove_bg": True, "trim": True, "margin": 0})
+    result = open_png(out)
+    assert result.size == (24, 24)
+    assert result.getchannel("A").getextrema() == (255, 255)
+    assert info["transparent"] is False
+
+
+def test_rgb_png_transparency_key_is_preserved():
+    img = Image.new("RGB", (2, 1), "white")
+    img.putpixel((1, 0), (0, 0, 0))
+    buf = io.BytesIO()
+    img.save(buf, format="PNG", transparency=(255, 255, 255))
+    result = raster.open_image(buf.getvalue())
+    assert np.asarray(result)[0, :, 3].tolist() == [0, 255]
+
+
 def test_upscaling_hits_the_requested_size_and_is_honest_about_it(shapes_png):
     out, info = raster.enhance(shapes_png, {"upscale": 2})
     assert open_png(out).size == (640, 480)
     assert any("interpolat" in n for n in info["notes"])
+
+
+def test_upscaling_a_transparent_picture_does_not_mix_hidden_rgb_into_its_edge():
+    img = Image.new("RGBA", (16, 16), (0, 255, 0, 0))
+    img.paste((255, 0, 0, 255), (4, 4, 12, 12))
+    out, _ = raster.enhance(raster.encode(img), {"upscale": 3})
+    rgba = np.asarray(open_png(out))
+    antialias = rgba[..., 3] > 0
+    assert np.all(rgba[antialias, 1:3] == 0)
+
+
+def test_upscaling_caps_total_pixels_as_well_as_longest_side(monkeypatch):
+    monkeypatch.setattr(raster, "MAX_PIXELS", 5_000)
+    img = Image.new("RGB", (40, 40), "white")
+    out, info = raster.enhance(raster.encode(img), {"upscale": 4})
+    result = open_png(out)
+    assert result.width == result.height
+    assert 1_600 < result.width * result.height <= 5_000
+    assert any("capped" in note for note in info["notes"])
 
 
 def test_a_print_width_and_dpi_give_the_right_pixel_count(shapes_png):
@@ -72,6 +110,14 @@ def test_the_dpi_is_written_into_the_file(shapes_png):
     assert open_png(out).info.get("dpi", (0, 0))[0] == pytest.approx(600, abs=1)
 
 
+def test_webp_stores_print_resolution_in_exif(shapes_png):
+    out, _ = raster.enhance(shapes_png, {"format": "webp", "dpi": 600})
+    exif = open_png(out).getexif()
+    assert float(exif[ExifTags.Base.XResolution]) == 600
+    assert float(exif[ExifTags.Base.YResolution]) == 600
+    assert exif[ExifTags.Base.ResolutionUnit] == 2
+
+
 @pytest.mark.parametrize("fmt", ["png", "jpeg", "tiff", "webp"])
 def test_each_save_format_opens_again(shapes_png, fmt):
     out, info = raster.enhance(shapes_png, {"format": fmt})
@@ -83,6 +129,7 @@ def test_jpeg_says_what_it_did_with_transparency(shapes_png):
     out, info = raster.enhance(shapes_png, {"remove_bg": True, "format": "jpeg"})
     assert open_png(out).mode in ("RGB", "L")
     assert any("transparen" in n for n in info["notes"])
+    assert info["transparent"] is False
 
 
 def test_denoise_and_sharpen_change_the_picture_without_breaking_it(photo_png):
@@ -112,6 +159,14 @@ def test_crop_and_paste_a_region(shapes_png):
     assert open_png(patch).size == (120, 80)
     back = raster.paste_region(shapes_png, patch, (40, 40, 160, 120))
     assert open_png(back).size == (320, 240)
+
+
+def test_an_unfeathered_patch_is_composited_over_every_pixel_of_a_tiny_region():
+    base = Image.new("RGBA", (4, 4), (0, 0, 255, 255))
+    patch = Image.new("RGBA", (2, 2), (255, 0, 0, 128))
+    out = open_png(raster.paste_region(raster.encode(base), raster.encode(patch), (1, 1, 3, 3), feather=0))
+    assert np.all(np.asarray(out)[1:3, 1:3] == (128, 0, 127, 255))
+    assert out.getpixel((0, 1)) == base.getpixel((0, 1))
 
 
 def test_a_region_outside_the_picture_is_clamped(shapes_png):
@@ -186,6 +241,21 @@ def test_transparency_is_kept_when_tracing():
     assert any("transparent" in n for n in result["notes"])
 
 
+def test_invisible_rgb_does_not_change_the_trace():
+    results = []
+    for rgb in [(0, 255, 0), (0, 0, 255)]:
+        img = Image.new("RGBA", (80, 80), (*rgb, 0))
+        img.paste((255, 0, 0, 255), (20, 20, 60, 60))
+        results.append(vectorize.vectorize(raster.encode(img), colors=4))
+    assert results[0]["svg"] == results[1]["svg"]
+    assert len(results[0]["colors"]) == 1
+
+
+def test_a_single_white_traced_layer_remains_editable():
+    result = vectorize.vectorize(raster.encode(Image.new("RGB", (24, 24), "white")))
+    assert len(vectorize.vector_scene(result)["nodes"]) == 1
+
+
 # ------------------------------------------------------------------ sketch
 
 
@@ -197,14 +267,34 @@ def test_a_sketch_of_two_boxes_and_an_arrow_is_read():
         img[158:160, x0:x1] = 0
         img[80:160, x0:x0 + 2] = 0
         img[80:160, x1 - 2:x1] = 0
-    img[118:122, 150:250] = 0  # the arrow between them
+    img[118:122, 150:250] = 0  # a plain connector between them
     buf = io.BytesIO()
     Image.fromarray(img).save(buf, format="PNG")
     hints = sketch.detect(buf.getvalue())
     assert len(hints["shapes"]) == 2 and all(s["type"] == "rect" for s in hints["shapes"])
-    assert len(hints["links"]) == 1  # the arrow between them
+    assert len(hints["links"]) == 1 and hints["links"][0]["arrow"] is False
+    assert sketch.hints_to_scene(hints)["edges"][0]["head"] == "none"
     text = sketch.hints_text(hints)
-    assert "rect" in text and "->" in text  # the model is told what was found
+    assert "rect" in text and "--" in text
+
+
+def test_a_sketch_can_use_transparent_or_dark_paper():
+    from PIL import ImageDraw
+
+    transparent = Image.new("RGBA", (200, 200), (0, 0, 0, 0))
+    dark = Image.new("RGB", (200, 200), "black")
+    box = (50, 50, 150, 120)
+    ImageDraw.Draw(transparent).rectangle(box, outline="black", width=4)
+    ImageDraw.Draw(dark).rectangle(box, outline="white", width=4)
+    for img in (transparent, dark):
+        hints = sketch.detect(raster.encode(img))
+        assert len(hints["shapes"]) == 1
+        assert hints["shapes"][0]["type"] == "rect"
+
+
+def test_an_empty_sketch_raises_a_user_facing_error():
+    with pytest.raises(sketch.SketchError, match="file is empty"):
+        sketch.detect(b"")
 
 
 def test_a_sketch_becomes_a_starting_scene():

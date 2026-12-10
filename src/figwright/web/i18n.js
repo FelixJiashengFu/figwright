@@ -3,14 +3,28 @@
 export const STRINGS = {
   zh: {
     'tab.draw': '画图', 'tab.plot': '数据图', 'tab.image': '图片工坊', 'tab.projects': '项目', 'tab.settings': '设置',
-    'flag.offline': '离线演示',
+    'nav.label': '工作区', 'nav.skip': '跳到工作区',
+    'panel.label': '工作区面板', 'panel.canvas': '工作区', 'panel.tools': '工具', 'panel.inspect': '检查器',
+    'flag.offline': '离线模式',
     'flag.offline.title': '还没有接模型，现在用内置规则排版。到“设置”里填一个密钥就能用上 AI。',
-    'draw.make': '生成', 'draw.go': '生成', 'draw.example': '来个例子',
+    'draw.make': '生成图稿', 'draw.go': '生成', 'draw.example': '填入示例',
+    'draw.canvas': '图稿画布', 'draw.appearance': '画布选项',
+    'draw.new': '新建图稿', 'draw.saveCopy': '另存项目', 'draw.sourceClear': '移除资料',
+    'draw.empty': '新建一张图稿', 'draw.empty.hint': '从模板开始，或用工具栏在画布上添加形状和文字。',
+    'draw.openExample': '打开流程模板',
+    'tool.select': '选择 (V)', 'tool.connect': '连线 (C)', 'tool.text': '文字 (T)', 'tool.note': '批注 (N)',
+    'tool.undo': '撤销 (Ctrl+Z)', 'tool.redo': '重做 (Ctrl+Shift+Z)',
+    'tool.zoomIn': '放大', 'tool.zoomOut': '缩小', 'tool.fit': '适应窗口',
+    'field.prompt': '图稿描述', 'field.illustration': '插画描述', 'field.instruction': '修改指令',
+    'field.kind': '图的种类', 'field.quality': '生成质量', 'field.illStyle': '插画样式',
+    'field.shape': '添加形状', 'field.icon': '添加图标', 'field.theme': '图稿配色',
+    'field.cvd': '色觉模拟', 'field.sheet': '工作表', 'field.tablePaste': '表格内容',
+    'field.plotAsk': '图表修改指令', 'field.redraw': '重绘指令',
     'draw.prompt.ph': '描述你要的图，例如：样本采集 → DNA 提取 → 质检，如果合格则建库测序，否则重新提取 → 数据分析',
     'draw.source': '读入资料', 'draw.sketch': '草图转图', 'draw.import': '打开文件',
     'draw.templates': '模板', 'draw.illustrate': 'AI 插画', 'draw.ill.go': '画',
     'draw.ill.ph': '一个线粒体的示意图，扁平风格',
-    'draw.chat': '对话修改', 'draw.refine': '修改',
+    'draw.chat': '对话修改', 'draw.refine': '修改', 'draw.refine.help': '离线编辑指令',
     'draw.chat.ph': '例如：把质检那个框改成橙色；在测序后面加一步 比对',
     'draw.props': '属性', 'draw.layers': '图层', 'draw.tidy': '整理版面', 'draw.polish': 'AI 润色',
     'draw.save': '存档', 'draw.export': '导出', 'draw.lock': '锁定样式', 'draw.notes': '显示批注',
@@ -18,6 +32,7 @@ export const STRINGS = {
     'plot.paste.ph': '直接粘贴几列数据，用逗号或制表符分隔',
     'plot.ask.ph': '例如：改成箱线图，加显著性标记，纵轴改成对数',
     'plot.spec': '图形设置', 'plot.stats': '统计',
+    'plot.empty': '从表格生成图表', 'plot.empty.hint': '上传 CSV 或 Excel 文件，或直接粘贴数据。',
     'image.open': '打开图片', 'image.choose': '选择照片、扫描件或截图', 'image.clean': '清理',
     'image.hint': '胶图、显微照片、手绘草图都行。处理都在你自己的电脑上完成。',
     'image.apply': '处理', 'image.reset': '还原', 'image.vector': '转矢量', 'image.colors': '颜色数',
@@ -25,6 +40,7 @@ export const STRINGS = {
     'image.redraw': '局部重绘', 'image.redraw.hint': '在图上拖一个框，写一句要改成什么。',
     'image.redraw.ph': '例如：把这块背景换成浅灰', 'image.redraw.go': '重绘选中区域',
     'image.tocanvas': '放到画布', 'image.download': '下载',
+    'image.empty': '打开要处理的图片', 'image.empty.hint': '裁切、清理和转成矢量都在本机服务上处理。',
     'proj.title': '项目', 'proj.refresh': '刷新', 'proj.versions': '历史版本',
     'set.roles': '模型分工', 'set.providers': '接口与密钥', 'set.house': '统一样式',
     'set.roles.hint': '不填也能用：离线模式用内置规则排版，只是不会动脑子。',
@@ -53,14 +69,28 @@ export const STRINGS = {
   },
   en: {
     'tab.draw': 'Draw', 'tab.plot': 'Charts', 'tab.image': 'Image lab', 'tab.projects': 'Projects', 'tab.settings': 'Settings',
-    'flag.offline': 'offline demo',
+    'nav.label': 'Workspace', 'nav.skip': 'Skip to workspace',
+    'panel.label': 'Workspace panels', 'panel.canvas': 'Workspace', 'panel.tools': 'Tools', 'panel.inspect': 'Inspector',
+    'flag.offline': 'Offline',
     'flag.offline.title': 'No model is connected, so figures are laid out by built-in rules. Add a key in Settings to use AI.',
-    'draw.make': 'Generate', 'draw.go': 'Generate', 'draw.example': 'Try an example',
+    'draw.make': 'Generate a figure', 'draw.go': 'Generate', 'draw.example': 'Fill example',
+    'draw.canvas': 'Figure canvas', 'draw.appearance': 'Canvas options',
+    'draw.new': 'New figure', 'draw.saveCopy': 'Save a copy', 'draw.sourceClear': 'Remove source',
+    'draw.empty': 'Start a figure', 'draw.empty.hint': 'Open a template, or use the toolbar to add shapes and text to the canvas.',
+    'draw.openExample': 'Open workflow template',
+    'tool.select': 'Select (V)', 'tool.connect': 'Connect (C)', 'tool.text': 'Text (T)', 'tool.note': 'Comment (N)',
+    'tool.undo': 'Undo (Ctrl+Z)', 'tool.redo': 'Redo (Ctrl+Shift+Z)',
+    'tool.zoomIn': 'Zoom in', 'tool.zoomOut': 'Zoom out', 'tool.fit': 'Fit to viewport',
+    'field.prompt': 'Figure description', 'field.illustration': 'Illustration description', 'field.instruction': 'Edit instruction',
+    'field.kind': 'Figure type', 'field.quality': 'Generation quality', 'field.illStyle': 'Illustration style',
+    'field.shape': 'Add shape', 'field.icon': 'Add icon', 'field.theme': 'Figure theme',
+    'field.cvd': 'Color vision simulation', 'field.sheet': 'Worksheet', 'field.tablePaste': 'Table data',
+    'field.plotAsk': 'Chart edit instruction', 'field.redraw': 'Redraw instruction',
     'draw.prompt.ph': 'Describe the figure, e.g. collect samples -> extract DNA -> run QC, if it passes build the library, otherwise re-extract -> analyse',
     'draw.source': 'Read a file', 'draw.sketch': 'Sketch to figure', 'draw.import': 'Open a figure',
     'draw.templates': 'Templates', 'draw.illustrate': 'AI illustration', 'draw.ill.go': 'Draw',
     'draw.ill.ph': 'A mitochondrion, flat style',
-    'draw.chat': 'Edit by chat', 'draw.refine': 'Apply',
+    'draw.chat': 'Edit by chat', 'draw.refine': 'Apply', 'draw.refine.help': 'Offline edit commands',
     'draw.chat.ph': 'e.g. make the QC box orange; add a step called Alignment after sequencing',
     'draw.props': 'Properties', 'draw.layers': 'Layers', 'draw.tidy': 'Tidy layout', 'draw.polish': 'AI polish',
     'draw.save': 'Save', 'draw.export': 'Export', 'draw.lock': 'Lock house style', 'draw.notes': 'Show comments',
@@ -68,6 +98,7 @@ export const STRINGS = {
     'plot.paste.ph': 'Paste a few columns, separated by commas or tabs',
     'plot.ask.ph': 'e.g. make it a box plot with significance marks and a log y axis',
     'plot.spec': 'Chart settings', 'plot.stats': 'Statistics',
+    'plot.empty': 'Make a chart from a table', 'plot.empty.hint': 'Upload a CSV or Excel file, or paste data.',
     'image.open': 'Open a picture', 'image.choose': 'Choose a photo, scan or screenshot', 'image.clean': 'Clean up',
     'image.hint': 'Gels, micrographs and hand drawings all work. Everything runs on your own computer.',
     'image.apply': 'Apply', 'image.reset': 'Reset', 'image.vector': 'Trace to vector', 'image.colors': 'Colours',
@@ -75,6 +106,7 @@ export const STRINGS = {
     'image.redraw': 'Redraw a region', 'image.redraw.hint': 'Drag a box on the picture, then say what it should become.',
     'image.redraw.ph': 'e.g. make this background light grey', 'image.redraw.go': 'Redraw the selected region',
     'image.tocanvas': 'Put on canvas', 'image.download': 'Download',
+    'image.empty': 'Open an image to work on', 'image.empty.hint': 'Crop, clean up, or trace to vector on your local server.',
     'proj.title': 'Projects', 'proj.refresh': 'Refresh', 'proj.versions': 'Versions',
     'set.roles': 'Which model does what', 'set.providers': 'Providers and keys', 'set.house': 'House style',
     'set.roles.hint': 'Optional: with nothing set, Figwright lays figures out by rule. It just will not think.',
@@ -106,7 +138,7 @@ export const STRINGS = {
 export const NAMES = {
   kind: {
     zh: { auto: '自动判断', illustration: '示意图', flowchart: '流程图', workflow: '实验流程', pathway: '信号通路', abstract: '图文摘要', poster: '海报', prisma: 'PRISMA' },
-    en: { auto: 'Choose for me', illustration: 'Illustration', flowchart: 'Flowchart', workflow: 'Experimental workflow', pathway: 'Signalling pathway', abstract: 'Graphical abstract', poster: 'Poster', prisma: 'PRISMA' },
+    en: { auto: 'Auto', illustration: 'Illustration', flowchart: 'Flowchart', workflow: 'Experimental workflow', pathway: 'Signalling pathway', abstract: 'Graphical abstract', poster: 'Poster', prisma: 'PRISMA' },
   },
   quality: {
     zh: { fast: '快', balanced: '标准', best: '最好（慢）' },
@@ -159,6 +191,13 @@ export function setLang(value) {
   for (const el of document.querySelectorAll('[data-i-ph]')) {
     const s = STRINGS[lang][el.dataset.iPh];
     if (s !== undefined) el.placeholder = s;
+  }
+  for (const el of document.querySelectorAll('[data-i-label], [data-i-ctrl]')) {
+    const s = STRINGS[lang][el.dataset.iLabel || el.dataset.iCtrl];
+    if (s !== undefined) {
+      el.setAttribute('aria-label', s);
+      if (el.hasAttribute('title') || el.dataset.iCtrl) el.title = s;
+    }
   }
   const flag = document.getElementById('offline-flag');
   if (flag) flag.title = STRINGS[lang]['flag.offline.title'];

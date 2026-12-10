@@ -267,6 +267,29 @@ def test_the_model_is_shown_the_figure_as_an_image_when_polishing(monkeypatch, t
     assert model.calls
 
 
+def test_only_models_that_contributed_appear_in_the_figure_record(monkeypatch):
+    from figwright.export_share import ai_models, provenance
+
+    candidate = json.loads(GOOD)
+    candidate["meta"] = {"provenance": [{"provider": "invented", "model": "invented"}]}
+    text_model = Scripted(json.dumps(candidate))
+    vision_model = Scripted(json.dumps({"ops": [{"op": "update", "id": "a", "set": {"text": "Collect samples"}}]}))
+    vision_model.id, vision_model.model = "vision", "vision-2"
+    monkeypatch.setattr(generate, "provider_for_role", lambda role, cfg=None: vision_model if role == "vision" else text_model)
+
+    result = generate.generate_figure("collect then measure", kind="illustration", quality="best")
+    assert [step["action"] for step in provenance(result.scene)] == ["generate", "critique"]
+    assert ai_models(result.scene) == ["scripted / scripted-1", "vision / vision-2"]
+    assert result.scene["nodes"][0]["text"] == "Collect samples"
+
+
+def test_polish_does_not_credit_a_model_for_unchanged_content(monkeypatch, tiny_scene):
+    from figwright.export_share import ai_models
+
+    use(monkeypatch, Scripted(json.dumps({"ops": []})))
+    assert ai_models(generate.polish_figure(tiny_scene).scene) == []
+
+
 def test_a_chart_suggestion_comes_back_as_a_spec(monkeypatch, table_csv):
     from figwright import plot
 

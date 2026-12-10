@@ -116,13 +116,15 @@ def test_a_figure_is_drawn_saved_and_previewed(server):
     assert images(out), "the client gets nothing to look at"
 
 
-def test_the_saved_figure_can_be_reopened_by_another_tool(server, tmp_path):
+def test_the_saved_figure_can_be_reopened_by_another_tool(server, monkeypatch):
+    monkeypatch.setattr(M, "_safe_name", lambda _name, suffix: f"figure-20261210-000000{suffix}")
     first = saved(call(server, "generate_figure", prompt="采样、提取、测序", kind="flowchart"))
+    original = first.read_bytes()
     out = call(server, "refine_figure", figure_file=str(first), instruction="字号改为 22")
     assert "style" not in report(out)  # the report stays small
     reopened = M.load_scene_file(str(saved(out)))
     assert reopened["style"]["fontSize"] == 22
-    assert first.exists(), "the original must be left alone"
+    assert saved(out) != first and first.read_bytes() == original
 
 
 def test_a_template_is_laid_out_without_any_model(server):
@@ -285,9 +287,27 @@ def test_a_symlink_out_of_the_folder_is_not_followed(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(Path, "home", staticmethod(lambda: tmp_path))
     link = tmp_path / "shortcut.txt"
-    link.symlink_to("/etc/hosts")
+    try:
+        link.symlink_to("/etc/hosts")
+    except OSError as exc:
+        pytest.skip(f"Cannot create a symlink: {exc}")
     with pytest.raises(ValueError):
         M.read_input(str(link))
+
+
+@pytest.mark.parametrize("directory", [False, True])
+def test_symlinks_inside_an_allowed_folder_are_not_followed(tmp_path, monkeypatch, directory):
+    monkeypatch.chdir(tmp_path)
+    source = tmp_path / "files"
+    source.mkdir()
+    (source / "plain.txt").write_text("hello", "utf-8")
+    link = tmp_path / "shortcut"
+    try:
+        link.symlink_to(source if directory else source / "plain.txt", target_is_directory=directory)
+    except OSError as exc:
+        pytest.skip(f"Cannot create a symlink: {exc}")
+    with pytest.raises(ValueError, match="Symbolic links"):
+        M.read_input(str(link / "plain.txt" if directory else link))
 
 
 def test_a_huge_file_is_refused_before_it_is_read(tmp_path, monkeypatch):
@@ -312,7 +332,7 @@ def test_a_file_that_is_not_a_figure_points_at_the_right_tool(tmp_path, monkeypa
     monkeypatch.setattr(Path, "home", staticmethod(lambda: tmp_path))
     plain = tmp_path / "plain.svg"
     plain.write_text('<svg xmlns="http://www.w3.org/2000/svg"><rect width="4" height="4"/></svg>', "utf-8")
-    with pytest.raises(ValueError, match="import_picture|does not contain"):
+    with pytest.raises(ValueError, match="vectorize_image"):
         M.load_scene_file(str(plain))
 
 

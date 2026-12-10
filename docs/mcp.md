@@ -1,12 +1,15 @@
-# Using Figwright from Claude, Codex or another MCP client
+# Figwright MCP · 助手连接
 
-Figwright ships an MCP server, so an assistant that can call tools can draw
-figures with it instead of describing one in words.
+An MCP client can start Figwright as a local tool server. Install the optional
+`mcp` dependency from a source checkout and configure the client to start it.
 
 ```bash
-pip install "figwright[mcp]"
-figwright mcp            # speaks MCP over stdio; a client starts this for you
+python -m pip install -e ".[mcp]"
+figwright mcp            # speaks MCP over stdio
 ```
+
+Use the executable from the environment where you installed Figwright. The
+desktop web server can run separately.
 
 ## Connecting it
 
@@ -57,24 +60,23 @@ If `figwright` is inside a virtual environment, give the full path to it
 | `enhance_image` | Clean up a photo, gel scan or screenshot; set its print size. |
 | `lint_figure` | Report overlaps, clipped text and crossing connectors, and optionally fix them. |
 
-Every tool writes its result into the output folder
-(`FIGWRIGHT_OUTPUT_DIR`, by default `~/Figwright`) and returns the path, a short
-JSON report and a small preview image. Nothing carries a whole 4 MB file back
-through the conversation.
+Tools producing files write them into `FIGWRIGHT_OUTPUT_DIR`, which defaults to
+`~/Figwright`. Their reports include the saved path. Diagram generation and
+some other tools return a small visual preview. Capability and table-description
+calls return JSON without writing files. A same-name result is given a new name
+when its timestamp collides with an existing output.
 
-## What it will not do
+## File access
 
-Reading is deliberately narrow, because a tool server is driven by a model and a
-model can be talked into things:
+The tools read regular files in your home directory, the client's working
+directory or the configured output directory. Relative paths are evaluated from
+the working directory. Dot-prefixed names and symbolic links are refused. Each
+input is capped at 40 MiB. Individual features can impose a lower limit, such
+as the 20 MiB table limit. Output names are reduced to letters, digits, CJK,
+dots, dashes and underscores. The tools expose figure operations and have no
+command-execution tool.
 
-- Only regular files under your home folder, the working folder or the output
-  folder are read. Anything else is refused with a message saying so.
-- No hidden files or folders (so not `~/.ssh/id_rsa`, not `.env`).
-- No symlinks, and nothing larger than 40 MB.
-- Names a model chooses for a file are stripped to letters, digits, CJK, dot,
-  dash and underscore, so a "name" cannot become a path.
-- Nothing is executed, ever. Figwright draws; it does not run.
-
-The model you use *through* Figwright is set separately, in Figwright's own
-settings. With none set, the MCP tools still work in offline demo mode, and
-`list_capabilities` reports `"offline_demo": true` so the client knows.
+Figwright's provider settings are independent of the model that operates the
+MCP client. The default offline demo uses rule-based drawing, and
+`list_capabilities` reports `"offline_demo": true`. For provider-assisted
+actions, see the data flow for each model role. [Provider setup](providers.md)

@@ -63,6 +63,9 @@ def side_inset(node: dict) -> float:
 
 def side_anchor(node: dict, side: str, gap: float = GAP) -> Point:
     cx, cy = center(node)
+    if node.get("rotation"):
+        ux, uy = _NORMALS[side]
+        return boundary_point(node, (cx + ux, cy + uy), gap)
     if side == "top":
         return cx, node["y"] - gap
     if side == "bottom":
@@ -76,10 +79,15 @@ def side_anchor(node: dict, side: str, gap: float = GAP) -> Point:
 def boundary_point(node: dict, toward: Point, gap: float = GAP) -> Point:
     """Point where the ray from the node centre towards ``toward`` leaves the shape."""
     cx, cy = center(node)
-    dx, dy = toward[0] - cx, toward[1] - cy
-    dist = math.hypot(dx, dy)
+    vx, vy = toward[0] - cx, toward[1] - cy
+    dist = math.hypot(vx, vy)
     if dist < 1e-6:
         return cx, cy
+    dx, dy = vx, vy
+    if node.get("rotation"):
+        a = math.radians(-node["rotation"])
+        ca, sa = math.cos(a), math.sin(a)
+        dx, dy = vx * ca - vy * sa, vx * sa + vy * ca
     hw, hh = max(node["w"] / 2.0, 0.5), max(node["h"] / 2.0, 0.5)
     kind = node.get("type")
     poly = shape_points(node) if kind in ("hexagon", "parallelogram", "triangle") else None
@@ -106,8 +114,8 @@ def boundary_point(node: dict, toward: Point, gap: float = GAP) -> Point:
         tx = hw / abs(dx) if abs(dx) > 1e-9 else float("inf")
         ty = hh / abs(dy) if abs(dy) > 1e-9 else float("inf")
         t = min(tx, ty)
-    ux, uy = dx / dist, dy / dist
-    return cx + dx * t + ux * gap, cy + dy * t + uy * gap
+    ux, uy = vx / dist, vy / dist
+    return cx + vx * t + ux * gap, cy + vy * t + uy * gap
 
 
 def auto_sides(a: Point, b: Point) -> tuple[str, str]:

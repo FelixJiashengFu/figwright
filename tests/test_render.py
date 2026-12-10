@@ -69,6 +69,29 @@ def test_sticky_notes_stay_out_of_the_figure_unless_asked_for(flow):
     flow["nodes"].append({"id": "memo", "type": "note", "x": 10, "y": 10, "w": 160, "h": 60, "text": "ask the vet"})
     assert "ask the vet" not in render.render_svg(flow, embed_scene=False)
     assert "ask the vet" in render.render_svg(flow, embed_scene=False, include_notes=True)
+    flow["edges"].append({"id": "question", "from": "memo", "to": [550, 300], "label": "private question"})
+    exported = render.render_svg(flow)
+    assert "private question" not in exported
+    assert all(n["id"] != "memo" for n in render.extract_scene_from_svg(exported)["nodes"])
+    assert render.extract_scene_from_svg(render.render_svg(flow, include_notes=True)) == flow
+
+
+def test_a_hidden_picture_round_trips_through_svg():
+    url = "data:image/png;base64," + "A" * 600
+    sc = S.normalize_scene({"nodes": [{"id": "pic", "type": "image", "href": url, "hidden": True}]})
+    svg = render.render_svg(sc)
+    assert "<image" not in svg
+    assert render.extract_scene_from_svg(svg) == sc
+
+
+@pytest.mark.parametrize(("path", "normalized"), [
+    ("M10 30 H40", "M0 15 L30 15"),
+    ("M10 30 V50", "M10 0 L10 20"),
+])
+def test_straight_freeform_paths_get_a_drawable_viewbox(path, normalized):
+    scene = S.normalize_scene({"nodes": [{"type": "path", "d": path, "stroke": "black"}]})
+    assert scene["nodes"][0]["d"] == normalized
+    assert normalized in render.render_svg(scene)
 
 
 def test_png_rendering_produces_a_real_png(tiny_scene):
@@ -111,6 +134,20 @@ def test_a_foreign_svg_can_be_rasterised():
     svg = '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20" fill="#333"/></svg>'
     png = render.foreign_svg_to_png(svg)
     assert png[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+def test_local_gradient_survives_svg_cleaning():
+    svg = """<svg xmlns="http://www.w3.org/2000/svg"><rect fill="url('#gradient')"/></svg>"""
+    assert "url('#gradient')" in render.sanitize_foreign_svg(svg)
+
+
+def test_svg_import_preserves_print_unit_aspect_ratio_within_the_requested_size():
+    from io import BytesIO
+    from PIL import Image
+
+    svg = '<svg xmlns="http://www.w3.org/2000/svg" width="30mm" height="60mm" viewBox="0 0 20 40"><rect width="20" height="40"/></svg>'
+    with Image.open(BytesIO(render.foreign_svg_to_png(svg, max_side=180))) as im:
+        assert im.size == (90, 180)
 
 
 def test_a_file_that_is_not_an_svg_is_refused():

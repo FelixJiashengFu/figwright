@@ -42,6 +42,24 @@ def test_pasted_text_is_read(table_csv):
     assert len(plot.parse_text_table(table_csv)) == 12  # commas work too
 
 
+def test_a_quoted_delimiter_does_not_override_the_table_separator():
+    df = plot.load_table("t.csv", b'"group, with, commas";value\nNA;1\nnull;2\nR;3\n')
+    assert df.columns.tolist() == ["group, with, commas", "value"]
+    assert df["group, with, commas"].tolist() == ["NA", "null", "R"]
+
+
+def test_extra_cells_do_not_silently_shift_values_into_an_index():
+    with pytest.raises(plot.PlotError, match="Data row 1 has 3 cells"):
+        frame("group,value\na,1,2\nb,3,4\n")
+
+
+def test_mixed_text_is_kept_and_nonfinite_numbers_are_missing():
+    df = frame("kind,value\nA,1\nNA,inf\n9,-inf\n")
+    assert df["kind"].tolist() == ["A", "NA", "9"]
+    assert df["value"].isna().tolist() == [False, True, True]
+    assert plot.describe(df)[1]["examples"] == [1.0]
+
+
 def test_an_excel_file_is_read_by_sheet(tmp_path, table_csv):
     df = frame(table_csv)
     path = tmp_path / "book.xlsx"
@@ -188,6 +206,7 @@ def test_a_group_with_one_value_is_reported_not_tested():
 def test_identical_values_are_called_out_rather_than_giving_nan():
     out = plot.compare_groups(["a", "b"], [np.array([2.0, 2.0, 2.0]), np.array([2.0, 2.0, 2.0])])
     assert any("identical" in n for n in out["notes"])
+    assert not out["comparisons"] and out["omnibus"] is None
 
 
 def test_means_and_spread_are_right(table_csv):
@@ -227,6 +246,14 @@ def test_a_regression_line_reports_r_and_p(wide_csv):
     assert fit["r2"] == pytest.approx(float(expect.rvalue) ** 2, rel=1e-9)
 
 
+def test_a_log_fit_uses_only_eligible_points_in_transformed_coordinates():
+    df = pd.DataFrame({"dose": [0, 1, 10, 100], "signal": [1000, 2, 4, 6]})
+    _svg, info = plot.render_plot(df, {"kind": "scatter", "x": "dose", "y": "signal", "fit": True, "logx": True})
+    assert info["fit"]["n"] == 3
+    assert info["fit"]["slope"] == pytest.approx(2.0)
+    assert "log₁₀-transformed x" in plot.caption(info)
+
+
 def test_a_log_axis_says_which_values_it_cannot_show():
     """A bar that silently disappears is worse than an ugly chart."""
     df = pd.DataFrame({"g": ["a", "b", "c"], "v": [0.0, 1.0, 10.0]})
@@ -249,6 +276,44 @@ def test_chart_data_can_be_read_back_as_numbers(table_csv):
     data = plot.chart_data(df, plot.normalize_spec({}, df))
     assert data and data["series"]
     assert len(data["series"][0]["values"]) == 3  # one bar per group
+
+
+def test_long_form_lines_keep_group_order_sort_numeric_x_and_aggregate_replicates():
+    df = frame("x,year,measurement\n3,2025,9\n1,2025,4\n1,2025,6\n2,2024,8\n1,2024,2\n")
+    spec = {"kind": "line", "x": "x", "y": ["measurement"], "group": "year"}
+    data = plot.chart_data(df, spec)
+    assert data["spec"]["y"] == ["measurement"]
+    first, second = data["series"]
+    assert first["name"] == "2025" and first["x"] == [1.0, 3.0]
+    assert first["values"] == [5.0, 9.0] and first["errors"] == pytest.approx([1.0, 0.0])
+    assert second["name"] == "2024" and second["x"] == [1.0, 2.0]
+    assert b"2025" in plot.render_plot(df, spec)[0]
+
+
+def test_categorical_grouped_lines_export_gaps_as_missing_values():
+    from pptx import Presentation
+
+    from figwright.export_pptx import plot_to_pptx
+
+    df = frame("period,value,group\nfirst,1,A\nmiddle,2,B\nlast,3,A\n")
+    spec = {"kind": "line", "x": "period", "y": "value", "group": "group", "points": False}
+    data = plot.chart_data(df, spec)
+    assert data["categories"] == ["first", "middle", "last"]
+    assert data["series"][0]["values"] == [1.0, None, 3.0]
+    deck, _notes = plot_to_pptx(df, spec)
+    chart = Presentation(io.BytesIO(deck)).slides[0].shapes[0].chart
+    assert chart.series[0].values == (1.0, None, 3.0)
+
+
+def test_histogram_auto_binning_is_bounded_even_for_a_far_outlier():
+    df = pd.DataFrame({"value": [1.0, 1.01, 1.02, 1.03, 1.04, 1e15]})
+    svg, _info = plot.render_plot(df, {"kind": "hist", "x": "value"})
+    assert svg.strip().endswith(b"</svg>")
+
+
+def test_oversized_png_is_rejected_before_rasterization(table_csv):
+    with pytest.raises(plot.PlotError, match="80 megapixels"):
+        plot.render_plot(frame(table_csv), {"width": 20, "height": 20}, fmt="png", dpi=1200)
 
 
 def test_a_very_wide_table_is_charted_without_drawing_every_column():

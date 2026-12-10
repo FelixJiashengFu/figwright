@@ -1,0 +1,15 @@
+<!-- Swift-DocC-Render. Apache License 2.0 with Runtime Library Exception. See docc-license.txt and docc-notice.txt. Vue SVG paths adapted into a sprite. -->
+<svg xmlns="http://www.w3.org/2000/svg">
+  <!-- SidenavIcon.vue. Copyright (c) 2022 Apple Inc. and the Swift project authors -->
+  <symbol id="sidebar" viewBox="0 0 14 14"><path d="M6.533 1.867h-6.533v10.267h14v-10.267zM0.933 11.2v-8.4h4.667v8.4zM13.067 11.2h-6.533v-8.4h6.533z"></path><path d="M1.867 5.133h2.8v0.933h-2.8z"></path><path d="M1.867 7.933h2.8v0.933h-2.8z"></path></symbol>
+  <!-- InlinePlusCircleIcon.vue. Copyright (c) 2021 Apple Inc. and the Swift project authors -->
+  <symbol id="zoom-in" viewBox="0 0 14 14"><path d="M7 0.5c3.59 0 6.5 2.91 6.5 6.5s-2.91 6.5-6.5 6.5c-3.59 0-6.5-2.91-6.5-6.5v0c0-3.59 2.91-6.5 6.5-6.5v0zM7 1.5c-3.038 0-5.5 2.462-5.5 5.5s2.462 5.5 5.5 5.5c3.038 0 5.5-2.462 5.5-5.5v0c0-3.038-2.462-5.5-5.5-5.5v0z"></path><path d="M4 6.52h6v1h-6v-1z"></path><path d="M6.5 4.010h1v6h-1v-6z"></path></symbol>
+  <!-- InlineMinusCircleSolidIcon.vue. Copyright (c) 2021 Apple Inc. and the Swift project authors -->
+  <symbol id="zoom-out" viewBox="0 0 14 14"><path d="m6.98999129.48999129c3.58985091 0 6.50000001 2.91014913 6.50000001 6.5 0 3.58985091-2.9101491 6.50000001-6.50000001 6.50000001-3.58985087 0-6.5-2.9101491-6.5-6.50000001 0-3.58985087 2.91014913-6.5 6.5-6.5zm3 6.02001742h-6v1h6z" fill-rule="evenodd"/></symbol>
+  <!-- DownloadIcon.vue. Copyright (c) 2021 Apple Inc. and the Swift project authors -->
+  <symbol id="export" viewBox="0 0 14 14"><path d="M7 0.5c3.59 0 6.5 2.91 6.5 6.5s-2.91 6.5-6.5 6.5c-3.59 0-6.5-2.91-6.5-6.5s2.91-6.5 6.5-6.5zM7 1.5c-3.038 0-5.5 2.462-5.5 5.5s2.462 5.5 5.5 5.5c3.038 0 5.5-2.462 5.5-5.5s-2.462-5.5-5.5-5.5z"></path><path d="M7.51 2.964l-0.001 5.431 1.308-2.041 0.842 0.539-2.664 4.162-2.633-4.164 0.845-0.534 1.303 2.059 0.001-5.452z"></path></symbol>
+  <!-- CopyIcon.vue. Copyright (c) 2025 Apple Inc. and the Swift project authors -->
+  <symbol id="copy" viewBox="0 0 24 24"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2
+      .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0
+      16H8V7h11v14z"/></symbol>
+</svg>

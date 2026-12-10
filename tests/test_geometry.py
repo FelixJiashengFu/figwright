@@ -66,6 +66,12 @@ def test_boundary_point_leaves_a_circle_on_the_circle():
     assert math.dist(diag, (50, 50)) == pytest.approx(50, abs=0.5)
 
 
+def test_connectors_attach_to_rotated_outlines():
+    node = box(rotation=90)
+    assert side_anchor(node, "right", gap=0) == pytest.approx((250, 150))
+    assert boundary_point(node, (200, -500), gap=0) == pytest.approx((200, 50))
+
+
 def test_auto_sides_prefers_the_dominant_direction():
     assert auto_sides((0, 0), (300, 10)) == ("right", "left")
     assert auto_sides((300, 10), (0, 0)) == ("left", "right")

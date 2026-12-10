@@ -1,20 +1,20 @@
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
 name = "figwright"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Figwright (图匠): an open-source AI figure workshop for research. Text or sketch to editable SVG/PPTX, flowcharts, data plots, bitmap vectorizer. Bring your own model."
 readme = "README.md"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE", "src/figwright/web/vendor/*-license.txt", "src/figwright/web/vendor/*-notice.txt"]
 requires-python = ">=3.10"
 authors = [{ name = "Figwright contributors" }]
 keywords = ["scientific figures", "svg", "pptx", "flowchart", "plot", "llm", "vectorizer"]
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Intended Audience :: Science/Research",
-  "License :: OSI Approved :: MIT License",
   "Programming Language :: Python :: 3",
   "Topic :: Scientific/Engineering :: Visualization",
 ]
@@ -32,7 +32,7 @@ dependencies = [
   "scipy>=1.11",
   "python-pptx>=1.0",
   "pypdf>=4.0",
-  "resvg-py>=0.3",
+  "resvg-py>=0.4",
   "anthropic>=1.0",
 ]
 
@@ -46,6 +46,10 @@ figwright = "figwright.cli:main"
 [project.urls]
 Homepage = "https://github.com/FelixJiashengFu/figwright"
 Issues = "https://github.com/FelixJiashengFu/figwright/issues"
+Releases = "https://github.com/FelixJiashengFu/figwright/releases"
+
+[tool.hatch.version]
+path = "src/figwright/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/figwright"]

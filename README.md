@@ -1,286 +1,308 @@
-<div align="center">
-
 # Figwright · 图匠
 
-**An open-source figure workshop for research papers. Runs on your machine, uses your model, keeps every figure editable.**
+**在自己的电脑上绘制科研图，保留每次修订所需的源文件。**
 
-[![tests](https://github.com/FelixJiashengFu/figwright/actions/workflows/ci.yml/badge.svg)](https://github.com/FelixJiashengFu/figwright/actions/workflows/ci.yml)
-[![license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
+A local research figure workshop with editable diagram sources, reproducible charts, and optional bring-your-own models.
 
-[中文](#中文) · [English](#english) · [Templates](docs/templates.md) · [Models](docs/providers.md) · [MCP](docs/mcp.md)
+[![Tests](https://github.com/FelixJiashengFu/figwright/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/FelixJiashengFu/figwright/actions/workflows/ci.yml)
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB)](https://www.python.org/downloads/)
+[![MIT License](https://img.shields.io/badge/License-MIT-2f855a)](LICENSE)
 
-</div>
+[快速开始](#quickstart) · [示例与实测数据](#gallery) · [导出与编辑](#formats) · [统计方法](#statistics) · [架构与验证](#development) · [English](#english)
 
----
+<a id="gallery"></a>
 
-<a name="中文"></a>
+## 示例与实测数据 · Gallery
 
-## 中文
+### Mauna Loa 月均 CO₂ · NOAA observations
 
-科研作图的麻烦不在于画，而在于改：审稿人要你把第三个框改成绿色、把图做成单栏 89 mm、把统计检验补上，而你手里只有一张 PNG。
+![NOAA Mauna Loa 月均二氧化碳浓度，按 2024、2025 和 2026 年三条线绘制](docs/assets/mauna-loa-co2.png)
 
-Figwright 的立场很简单：**图从头到尾是可编辑的数据**。一张图就是一份场景 JSON，浏览器里画它的是 JavaScript，导出时画它的是 Python，两份渲染器在 CI 里逐个小数点对账。导出的 SVG 把场景原样带在身上，所以把 SVG 再拖回来就能继续改；导出的 PPTX 里每个方框是真方框、每段字是真文字、每张图表是 PowerPoint 原生图表，不是图片。
+这一例子绘制了 **2024 年 1 月至 2026 年 10 月**的 34 条 NOAA GML 大气 CO₂ 月均观测。三年的 10 月值依次为 422.38、424.87 和 426.69 ppm。三个年份共用月份坐标，2026 年曲线到 10 月结束，对应快照中已有的月份。上游文件的创建日期为 2026 年 11 月 19 日，仓库保留此次发布所用的固定子集。[原始数据](https://gml.noaa.gov/webdata/ccgg/trends/co2/co2_mm_mlo.csv) · [NOAA 方法与引用](https://gml.noaa.gov/ccgg/trends/data.html) · [随包数据](src/figwright/data/mauna-loa-co2-2024-2026.csv)
 
-模型是你自己的。Figwright 不带 key、不设中转服务器，也没有「免费额度」：你接 Claude、GPT、Gemini、DeepSeek、通义、Kimi、GLM、文心、混元，或者 Ollama / LM Studio 跑在自己机器上，都行。一个都不接也能用——离线模式用文字规则解析「采样、提取、质检，如果合格则测序，否则重新提取」这种句子，照样生成真正的流程图，并且在图的记录里写明「没有用模型」。
+In the plot panel, load the Mauna Loa example and use month for X, monthly mean CO₂ for Y and year for the series. The image above comes from the same data and plot engine.
 
-### 装上就能跑
+<details>
+<summary>复现观测图 · Reproduce the NOAA chart</summary>
 
-双击就行：macOS / Linux 双击 `start.command`，Windows 双击 `start.bat`。第一次会在同目录建一个独立的虚拟环境装依赖（几分钟，仅一次），之后一两秒就起来，浏览器自动打开。
+Run from the source directory. Each row is already a monthly mean, so the example disables error bars.
 
-喜欢命令行：
+```bash
+figwright plot src/figwright/data/mauna-loa-co2-2024-2026.csv -o co2.png \
+  --kind line --x month --y co2_ppm --group year --error none --palette okabe \
+  --title 'Mauna Loa atmospheric CO₂ by month' --xlabel 'Month' \
+  --ylabel 'Monthly mean CO₂ (ppm)' --dpi 160
+```
+
+</details>
+
+### 模板输出 · Template renders
+
+<table>
+  <tr>
+    <th>实验流程 · Workflow</th>
+    <th>文献筛选 · PRISMA 2020</th>
+  </tr>
+  <tr>
+    <td><img alt="Figwright 生成的六步实验流程图" src="docs/assets/workflow.png" width="480"></td>
+    <td><img alt="Figwright 生成的 PRISMA 2020 示例筛选流程图" src="docs/assets/prisma.png" width="480"></td>
+  </tr>
+  <tr>
+    <td><a href="examples/workflow.json">JSON</a> 中的步骤、图标和说明生成了这一页。</td>
+    <td><a href="examples/prisma.json">JSON</a> 中的教学演示计数可以重新排版和校核。</td>
+  </tr>
+</table>
+
+这些图片由仓库中的模板实际导出。流程、PRISMA、剂量反应及肿瘤体积样例供软件演示，引用数据时请查看每个例子的来源说明。[示例目录](examples/README.md)
+
+<details>
+<summary>复现这两张图 · Reproduce the gallery</summary>
+
+```bash
+figwright template workflow examples/workflow.json -o workflow.png --width-mm 152.4 --dpi 160
+figwright template prisma examples/prisma.json -o prisma.png --width-mm 152.4 --dpi 160
+```
+
+</details>
+
+<a id="quickstart"></a>
+
+## 下载与快速开始 · Download and run
+
+需要 Python **3.10 或更新版本**。首次安装需要下载依赖。面板在浏览器中打开，静态资源由本机应用提供。离线规则、模板、统计和导出安装后即可本地运行。
+
+| 安装方式 | 适用情况 |
+| --- | --- |
+| GitHub Release wheel · `figwright-0.2.0-py3-none-any.whl` | 已安装 Python，在独立环境中安装应用和依赖 |
+| GitHub Release 源码包 · `figwright-0.2.0.tar.gz` | 用 pip 从源码构建安装 |
+| GitHub 源码 ZIP 或 Git 克隆 | 运行启动脚本，或使用仓库中的示例、测试和开发文件 |
+| Release 校验清单 · `SHA256SUMS.txt` | 核对下载文件与同一 Release 中公布的 SHA-256 |
+
+下载渠道。[GitHub Releases](https://github.com/FelixJiashengFu/figwright/releases)
+
+### 从 Release 安装
+
+在下载目录创建并使用独立虚拟环境，便可直接运行应用。命令以 wheel 为例，源码包也可作为 `pip install` 的参数。
+
+```bash
+# macOS / Linux
+python3 -m venv .venv
+.venv/bin/python -m pip install ./figwright-0.2.0-py3-none-any.whl
+.venv/bin/figwright doctor
+.venv/bin/figwright
+```
+
+```powershell
+# Windows PowerShell
+py -3 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install .\figwright-0.2.0-py3-none-any.whl
+.\.venv\Scripts\figwright.exe doctor
+.\.venv\Scripts\figwright.exe
+```
+
+<details>
+<summary>校验 SHA-256 · Verify the download</summary>
+
+将 wheel 或源码包与清单放在同一个目录。macOS 用 `shasum -a 256 -c SHA256SUMS.txt`，Linux 用 `sha256sum -c SHA256SUMS.txt`。只下载其中一个包时，可单独计算该文件的哈希并核对清单对应条目。PowerShell 中使用 `Get-FileHash .\figwright-0.2.0-py3-none-any.whl -Algorithm SHA256`，将所得值与清单对照。
+
+</details>
+
+### 从源码运行
 
 ```bash
 git clone https://github.com/FelixJiashengFu/figwright.git
 cd figwright
-pip install -e ".[mcp]"
-figwright                      # 打开应用（127.0.0.1，只听本机）
-figwright doctor               # 检查依赖是否齐全
+./start.command
 ```
 
-接模型（key 从提示或管道读，不走命令行参数，免得留在 shell 历史里）：
+macOS 可双击 `start.command`，Linux 可在终端运行它。Windows 运行 `start.bat`。脚本首次创建项目目录下的 `.venv`，安装应用及 MCP 依赖。命令行也可在已激活的环境中使用 `python -m pip install -e .`，再运行 `figwright`。
+
+启动后打开终端给出的地址。默认监听 `127.0.0.1`，从端口 `8765` 开始寻找空闲端口。用 `figwright serve --port 8765 --no-browser` 可手动打开页面。若需在可信网络的其他设备上访问，用 `figwright serve --allow-remote`，并使用终端显示的令牌地址。跨网络部署需在服务前配置 HTTPS，远程实例会共用该进程的项目和模型配置。
+
+### 用已有示例走完整流程
+
+以下命令从仓库根目录执行。工作流的 SVG 和 JSON 可重新在面板中打开。
+
+```bash
+figwright template workflow examples/workflow.json -o out/workflow.svg --theme okabe
+figwright lint out/workflow.svg
+figwright export out/workflow.svg -o out/workflow.pptx
+figwright export out/workflow.svg -o out/workflow.tif --width-mm 89 --dpi 600
+
+figwright generate "Collect samples, check quality, if QC passes then sequence, otherwise repeat extraction" --kind flowchart -o out/qc.svg
+figwright refine out/qc.svg "Set font size to 20" -o out/qc-revised.svg
+```
+
+如果 `refine` 省略 `-o`，CLI 会覆盖输入文件。上面的命令显式指定输出，保留原稿。每个子命令都有 `--help`。
+
+<a id="workflows"></a>
+
+## 工作台 · Workflows
+
+<details>
+<summary>桌面和移动端实拍 · Desktop and mobile captures</summary>
+
+<table>
+  <tr><th>Desktop · light</th><th>Mobile · dark</th></tr>
+  <tr>
+    <td><img alt="桌面端工作台，已加载 MAPK 模板并显示图层和属性" src="docs/assets/workspace-desktop.png" width="720"></td>
+    <td><img alt="移动端深色工作台，可切换工具、画布和检查器" src="docs/assets/workspace-mobile.png" width="195"></td>
+  </tr>
+</table>
+
+两张截图使用同一个信号通路模板。桌面同时显示工具、画布和检查器。手机通过画布上方的按钮切换面板。
+
+</details>
+
+| 功能 | 操作与输出 |
+| --- | --- |
+| 文字和文档 | 描述流程或版式，选择图形种类后生成。可读取 PDF 的文本层、DOCX 正文、Markdown 或纯文本等。规则模式支持箭头、分支、编号和 PRISMA 计数。 |
+| 草图和插画 | 用局部轮廓检测提出方框和连线，配置视觉模型时可结合原图整理。插画和选区重绘可调用图像模型，默认演示绘制带说明的占位图。 |
+| 模板 | 六种 JSON 构建器，覆盖判断与回环流程图、实验流程、信号通路、图文摘要、A 系列竖版海报、PRISMA 2020。加载例子后可修改数据和文字再排版。 |
+| 画布 | 拖拽、连线、网格吸附、对齐、图层、分组、撤销与重做、文字与样式属性。排版检查可定位重叠、溢出、连接线穿框等问题，并整理可修复项。 |
+| 表格图 | 导入 CSV、TSV、XLSX、XLSM 或 JSON，选择列、组、误差、对数轴及可用统计。可导出独立图表，或添加图表快照到示意图。 |
+| 图像实验室 | 位图分色描摹及路径简化、去噪、锐化、匀光、裁切、背景去除、印刷尺寸调整。矢量化适合线稿、标识和色块。照片被分层量化，放大使用 Lanczos 重采样。 |
+| 项目 | 存档、另存项目、复制、批注和按版本恢复。修订号用于识别其他标签页先写入的修改。遇到冲突可保留当前编辑为副本。恢复旧稿后，点存档才将它保存为当前版本。 |
+
+面板采用 Google Material Icons 图标，以及 Apple 发起的开源 Swift-DocC-Render 图标和明暗主题、排版变量。资源随应用安装，面板跟随系统的明暗外观，窄屏可切换画布、工具和检查器。中英界面使用同一组控件，未翻译的引擎诊断会显示英文。[上游提交与许可证](src/figwright/web/vendor/README.md)
+
+触屏可在画布中拖动图元，使用显式缩放控件。使用键盘时先聚焦画布，再用 `V` 选择、`C` 连线、`T` 加文字、`N` 加批注，方向键微移。`Ctrl/Cmd+Z` 撤销，`Ctrl/Cmd+Shift+Z` 重做，`Ctrl/Cmd+G` 分组。
+
+图形主题为 `ink`、`coral`、`forest`、`mono`、`okabe`。可锁定画布配色和字体等样式供后续绘图使用，也可用色觉模拟检查颜色依赖。对关键分组可同时使用文本、形状或线型。[Okabe–Ito 配色说明](https://jfly.uni-koeln.de/color/)
+
+### 六种模板
+
+| `kind` | 内容 | 中英示例 |
+| --- | --- | --- |
+| `flowchart` | 节点、连线、上下或左右方向、判断分支 | [中文](examples/flowchart.zh.json) · [English](examples/flowchart.json) |
+| `workflow` | 步骤、简述、可选图标 | [中文](examples/workflow.zh.json) · [English](examples/workflow.json) |
+| `pathway` | 实体、激活与抑制等关系 | [中文](examples/pathway.zh.json) · [English](examples/pathway.json) |
+| `abstract` | 面板标题、内容、面板之间的关系 | [中文](examples/abstract.zh.json) · [English](examples/abstract.json) |
+| `poster` | 作者、单位、章节和图位，支持 2、3 或 4 栏 | [中文](examples/poster.zh.json) · [English](examples/poster.json) |
+| `prisma` | 检索、去重、筛选、排除和纳入计数 | [中文](examples/prisma.zh.json) · [English](examples/prisma.json) |
+
+PRISMA 构建器会核对阶段计数的算术关系。纳排原因、研究数和报告数需要按实际综述填写。海报超出最小字号可容纳的范围时会报告溢出。[模板字段](docs/templates.md) · [PRISMA 2020 流程图与说明](https://www.prisma-statement.org/prisma-2020-flow-diagram)
+
+<a id="formats"></a>
+
+## 文件格式与再编辑 · File formats
+
+| 输出 | 适用场景与编辑范围 |
+| --- | --- |
+| Figwright JSON · `.figwright.json` | 项目独立副本。保留画布、节点、边、样式、批注和场景元数据。 |
+| Figwright SVG | 通用矢量图。默认内嵌场景，导回 Figwright 后可继续改尺寸、文本、节点和连线。外部编辑器修改 SVG 图元后可能保留旧的内嵌场景。 |
+| 图表 SVG | Matplotlib 矢量图，保留标签文字。继续调整数据、分组和统计时使用原表与图表设定。 |
+| PPTX | 示意图使用可编辑形状、文字和自由路径，位图素材作为图片。原生图表见下。 |
+| PNG / JPEG / TIFF / WebP | 按像素或物理宽度设置输出，适合投稿、幻灯片及网页。透明背景适用于支持的格式。 |
+| PDF | 画布直接导出为嵌入位图的 PDF。使用画布的打印功能或从 SVG 转换，可保留矢量图元。图表 PDF 由 Matplotlib 输出。 |
+| 单文件 HTML | 本地浏览器打开，可下载 SVG 或 PNG。分享时发送文件。可附批注及制作记录，无需托管服务。 |
+
+柱状、折线、散点、饼图可导出 PPTX 原生图表。箱线、小提琴、直方、热图、火山图在 PPTX 中使用 300 DPI 图片。显著性括号和原始样本点等标注以图表 SVG 或 PNG 为准。PowerPoint 中的字体、布局和图表渲染依赖接收者的环境。
+
+印刷尺寸使用 `像素宽 = round(栏宽 mm × DPI / 25.4)`。89 mm 在 600 DPI 下约为 2,102 px。界面预设 89、120、183、254 mm，具体宽度和分辨率以出版方要求为准。画布位图导出上限为 1.2 亿像素且长边不超过 16,000 px。
+
+分享给他人时，SVG、PPTX 和 HTML 是否包含批注取决于导出时的批注选项。JSON 保存完整场景。需要只含绘图图元的 SVG 时，用 `figwright export figure.svg -o publication.svg --no-embed` 省略内嵌的编辑场景。输出仍可能包含可见的图像内容和文字。制作记录列出已记录的操作、服务商、模型和时间，可生成场景 SHA-256 和 AI 使用披露草稿。记录的范围是 Figwright 保存的步骤，外部素材和人工审阅另行核实。
+
+<a id="statistics"></a>
+
+## 图表与统计方法 · Chart methods
+
+九类图表为 `bar`、`line`、`scatter`、`box`、`violin`、`hist`、`heatmap`、`pie`、`volcano`。列名、缺失和异常值处理对结果有直接影响。命令行可重复 `--y` 选择多个数值列，也支持传入 `--spec` JSON。建议保留输入表和绘制命令以便复现。
+
+折线图支持长表分组。设置 `--group` 后按该列分线，每组在同一 X 值上的重复观测取均值。最多可绘制 12 组。数值 X 按数值排序，文本 X 采用表中首次出现的顺序。
+
+| 选项 | 实际计算 |
+| --- | --- |
+| `--error sd` | 样本标准差，分母为 `n − 1`。 |
+| `--error sem` | 标准误，等于 `SD / √n`。 |
+| `--error ci95` | 均值的双侧 t 区间，半宽为 `t(0.975, n−1) × SEM`。 |
+| `--stats --test parametric` | 两组 Welch t 检验。多组使用单因素 ANOVA 与 Tukey HSD。 |
+| `--stats --test nonparametric` | 两组双侧 Mann–Whitney U 检验。多组使用 Kruskal–Wallis，事后两两 Mann–Whitney U 用 Holm 校正。 |
+| `--fit` | 散点图的线性回归，返回样本数、`r`、`R²` 和斜率检验的 `p`。对数轴上符合条件的输入会在变换后的坐标中拟合。 |
+| 火山图 | 使用输入的 `log2FC` 和 `p` 列进行绘制及阈值分类。输入校正后的数值时按该列含义标注图注。 |
+
+组间检验以独立样本为前提。对于配对、重复测量、复杂抽样或多因素模型，使用匹配实验设计的分析工具。图注根据实际执行的汇总与统计生成，可复核后使用。表格处理上限为 20 MiB、200,000 行和 200 列。[作图参数与数据处理](docs/charts.md) · [示例与命令](examples/README.md) · [SciPy 统计参考](https://docs.scipy.org/doc/scipy/reference/stats.html)
+
+<a id="models"></a>
+
+## 模型、隐私与 MCP · Models, privacy and MCP
+
+默认配置的 `text` 使用离线规则。需要模型时打开**设置**，填写对应服务设置，列出可用模型，分别给 `text`、`vision`、`image` 选择模型，并运行测试。服务商列表中的角色表示接口预设，具体能力取决于模型和账户。无需把模型名或密钥写进项目源文件。[服务商配置](docs/providers.md)
 
 ```bash
 figwright config providers
-figwright config set-key anthropic
-figwright config role text anthropic claude-opus-5-5
+figwright config show
+figwright config set-key openai
+figwright config role text openai YOUR_MODEL_ID
 ```
 
-### 它能做什么
+- 文本、视觉及图像请求由后端发送到你配置的服务。附件内容、图形摘要和图片是否发送取决于触发的操作。模板、手工编辑、显式图表绘制、位图处理和导出在本地执行。[具体发送内容](docs/providers.md#what-is-sent-and-when)
+- 默认配置文件在 `~/.figwright/config.json`，项目在 `~/.figwright/projects`。使用 `FIGWRIGHT_HOME` 可改数据目录。API 密钥可由环境提供，也可保存在本地配置文件中，命令行和界面展示掩码。备份项目时检查要共享的文件。
+- 文档导入最多读取 PDF 前 60 页并截取提取出的前 24,000 个字符。扫描件需先获取可复制文字。可选商业服务的身份验证、计费、模型可用性和数据处理条款适用各自规则。
+- MCP 通过标准输入与输出连接 Codex、Claude 等客户端，提供 11 个工具，含查询能力、绘制、检查、导出和图像操作。使用源码安装时执行 `python -m pip install -e ".[mcp]"`，再配置客户端启动 `figwright mcp`。默认输出目录是 `~/Figwright`，可用 `FIGWRIGHT_OUTPUT_DIR` 改路径。[客户端配置与文件范围](docs/mcp.md)
 
-**出图的四条路**
+<a id="development"></a>
 
-- **描述成图**：一句话或一段方法描述 → 流程图、实验流程、信号通路、图文摘要、学术海报、PRISMA 2020 筛选流程图。也可以附上 PDF / DOCX / Markdown / 纯文本，让它从文档里取内容。
-- **草图成图**：手画草图或白板照片，先用轮廓检测认出方框和箭头，再交给视觉模型整理成规整的图。
-- **表格成图**：CSV / TSV / XLSX / JSON → 柱状、折线、散点、箱线、小提琴、直方、热图、饼图、火山图；误差线（SD / SEM / 95% CI）、组间检验、显著性连接线、回归拟合，并自动生成一句可以直接放进图注的方法描述。
-- **模板排版**：把你已有的结构化内容（JSON）直接排版，不经过模型，同样的输入永远给同样的图。见 [docs/templates.md](docs/templates.md)。
+## 架构与验证 · Architecture and verification
 
-**编辑器**（浏览器里，纯原生 JS，没有构建步骤）
+```mermaid
+flowchart LR
+    Prompt["Text, source text or sketch"] --> Generate["Rules or configured provider"]
+    Template["Template JSON"] --> Builders["Structured builders"]
+    Generate --> Scene["Normalized scene JSON"]
+    Builders --> Scene
+    Scene <--> Editor["Browser canvas · JS"]
+    Scene --> Lint["Layout checks and repair"]
+    Lint --> Scene
+    Scene --> Render["SVG, raster, HTML and PPTX"]
+    Editor --> Store["Local projects and snapshots"]
+    Table["CSV, TSV, XLSX or JSON"] --> Chart["pandas, SciPy and Matplotlib"]
+    Chart --> Export["Chart SVG, PNG, PDF and PPTX"]
+    Chart --> Editor
+```
 
-拖拽、对齐、吸附、多选、图层、撤销重做、连接线自动绕行、五套主题配色（含色盲友好 Okabe-Ito）、批注、版本历史、项目管理、中英界面切换。还有一个排版检查器，专挑重叠、文字出框、连线穿过方框这类毛病，并能一键修。
-
-**图像实验室**
-
-位图矢量化（颜色分层描摹成可编辑路径）、照片/凝胶扫描清理（匀光、白底、去噪、锐化、去背景、裁白边、超分）、按毫米和 dpi 设定印刷尺寸。
-
-**导出**
-
-SVG（带场景，可再编辑）、PPTX（真形状、真文字、原生图表）、PNG / JPEG / TIFF / WebP（指定 dpi 或 89/120/183/254 mm 期刊栏宽）、PDF、单文件 HTML 分享页、JSON。每张图带一份「谁画的」记录：哪个模型、哪一步、什么时候，PPTX 里写在备注页。
-
-**给 AI 助手用**
-
-内置 MCP 服务器，Claude / Codex / 其他 MCP 客户端可以直接调用 11 个工具来作图。读文件的范围是刻意收窄的：只读家目录、当前目录和输出目录下的普通文件，不读隐藏文件、不跟软链接、上限 40 MB，什么都不执行。见 [docs/mcp.md](docs/mcp.md)。
-
-### 对照 FigureLabs 宣称的功能
-
-这个项目是照着 figurelabs.ai 对外宣称的功能清单做的开源替代。名字、界面、文案、图标全部原创，没有照搬它的任何内容。下面是逐条对照，没做到的地方直说：
-
-| 它宣称的 | Figwright | 说明 |
-| --- | --- | --- |
-| 文字生成插图 | ✅ | 向量图元用场景模型生成；写实插画走 image 模型，没接时给占位图形并标注 |
-| 草图生成图 | ✅ | 轮廓检测 + 视觉模型 |
-| 流程图 | ✅ | 判断框、是/否分支、回环、上下或左右排版 |
-| 数据作图 + 对话改图 | ✅ | 九种图型、三种误差线、参数/非参数检验、Holm 校正、Tukey HSD、回归拟合 |
-| 学术海报 | ✅ | A 系列竖版，2/3/4 栏，自动选字号把内容塞进一页 |
-| 图文摘要、信号通路、PRISMA、实验流程、医学插画模板 | ✅ | 六个结构化模板 + 医学插画风格 |
-| 输入：文字、草图、照片、Excel、PDF、参考图 | ✅ | PDF / DOCX / Markdown / 文本 / CSV / TSV / XLSX / JSON / 位图 |
-| 图层编辑器 | ✅ | |
-| AI 重绘局部 | ✅ | 选中元素重画 |
-| 去背景 | ✅ | 本地算法，不用模型 |
-| 无损放大 | ⚠️ | Lanczos 重采样 + 锐化，不是生成式超分，所以不会凭空长出细节 |
-| 导出 PPTX / SVG / PNG / JPG | ✅ | 另有 TIFF / WebP / PDF / HTML / JSON |
-| 分享链接 | ⚠️ | 给的是单文件 HTML，双击就能看、能邮件发；没有服务器就没有链接——这是设计选择 |
-| 风格一致性 | ✅ | 可锁定一套 house style，新图沿用 |
-| 批注 | ✅ | 批注跟着图走，PPTX 里进备注页 |
-| 「授权证书」PDF | ⚠️ | 做成 AI 使用披露页（哪个模型、哪一步、什么时候），期刊问起来可以直接附。不签名、不发证书：谁也没资格给谁发 |
-| MCP（ChatGPT / Claude / Codex） | ✅ | 11 个工具 |
-| 订阅、积分、团队席位 | ❌ | 本来就不该有 |
-
-### 它做不到什么
-
-说清楚比好听重要：
-
-- **离线模式不是模型**。它认得箭头、编号步骤、`如果……则……`、`n = …` 这些写法，超出范围会明确告诉你，而不是硬猜。
-- **真实模型的输出没有在 CI 里测过**。模型接口是对着本地假服务器测的（各家协议、流式、报错、超时），没有用任何真 key 跑过。接上去第一次用，请自己点一下 Settings 里的「测试」。
-- **PPTX 没有在真的 Microsoft PowerPoint 里打开过**。导出结果用 python-pptx 重新读回来逐个形状核对过，也用 LibreOffice 渲染看过。Windows 上第一次用，建议拿一张图试试。
-- **引擎的提示信息默认是英文**。界面是中英双语的，但引擎返回的提示（比如「有 3 个值是 0 或负数，取对数后画不出来」）要在 `web/notes.js` 里逐条加翻译；没加到的会原样显示英文。
-- **写实插画依赖 image 模型**。没接 image 模型时，插画是程序生成的占位图形，并且在图上标明。
-- **海报是排版，不是设计**。它保证内容塞得进一页、字号一致、栏宽整齐；它不会替你想视觉创意。
-- **统计是工具，不是审稿人**。它会提醒样本太小、数据可能非正态、分组恒定导致检验无意义，但选哪个检验、能不能这么比，是你的判断。
-
-### 开发
+| 模块 | 职责 |
+| --- | --- |
+| [`cli.py`](src/figwright/cli.py) · [`server.py`](src/figwright/server.py) · [`mcp_server.py`](src/figwright/mcp_server.py) | 命令行、FastAPI 与 MCP 共用生成、作图和导出引擎。 |
+| [`scene.py`](src/figwright/scene.py) · [`geometry.py`](src/figwright/geometry.py) · [`web/scene.js`](src/figwright/web/scene.js) | 场景结构、布局几何和预览路径。 |
+| [`generate.py`](src/figwright/generate.py) · [`offline.py`](src/figwright/offline.py) · [`builders/`](src/figwright/builders/) | 模型编排、离线解析和结构化排版。 |
+| [`plot.py`](src/figwright/plot.py) · [`vectorize.py`](src/figwright/vectorize.py) · [`raster.py`](src/figwright/raster.py) | 表格统计、绘制、位图描摹及增强。 |
+| [`render.py`](src/figwright/render.py) · [`export_pptx.py`](src/figwright/export_pptx.py) · [`export_share.py`](src/figwright/export_share.py) | SVG、PowerPoint、印刷输出和制作记录。 |
+| [`store.py`](src/figwright/store.py) · [`web/`](src/figwright/web/) | 本地项目与快照、静态 ES 模块工作台。 |
 
 ```bash
-pip install -e ".[dev]"
-python -m pytest -q          # 564 项
+python -m pip install -e ".[dev]"
+figwright doctor
+python -m pytest
 ```
 
-测试里有一项值得一提：`tests/test_parity.py` 会用 node 跑一遍 JavaScript 渲染器，和 Python 渲染器在七个场景、约一万两千个格式化数值上逐一对账。两份渲染器只要有一处不一致就红。没装 node 时这项自动跳过。
+- CI 的验证矩阵配置了 Linux、macOS 和 Windows × Python 3.10 与 3.13，并安装 Node.js 22。测试涵盖模板、渲染器、API、MCP、统计、图像和输出文件。[CI 工作流](.github/workflows/ci.yml)
+- 对账测试在 Node.js 中执行 JavaScript 并与 Python 渲染对比，覆盖仓库内的场景样本。安装 Node.js 后才会运行这项检查。[渲染对账测试](tests/test_parity.py)
+- 服务商协议由假服务和 SDK 测试覆盖。连接实际账号后应在设置页验证所选模型。PPTX 的测试会读回生成文件并检查形状、原生图表和说明。正式交付前在目标演示软件中检查版式。[服务商测试](tests/test_providers.py) · [导出测试](tests/test_export.py)
 
-欢迎 PR。改渲染相关的代码请让对账测试通过；加离线解析规则请连带加测试，那部分全靠例子撑着。
+## v0.2.0 更新 · Release highlights
 
----
+- 改版研究工作台，加入打包在本地的开源面板资源。新增 NOAA 实测数据示例与长表分组折线，覆盖图表预览和导出。
+- 加强表格与场景输入处理、导出选项和透明图像处理。可省略 SVG 的内嵌编辑数据，批注开关同样作用于可编辑的嵌入数据。
+- 项目恢复使用稳定快照标识。长任务服务限制并发与积压，队列内取消会阻止任务开始，运行中取消会舍弃结果。
+- MCP 避免重名输出覆盖原件，拒绝经符号链接读取文件。普通配置修改只持久化保存值，进程环境覆盖继续按变量生效。
 
-<a name="english"></a>
+<a id="english"></a>
 
 ## English
 
-The hard part of a paper figure is not drawing it, it is changing it. A reviewer
-asks for the third box in green, the figure at 89 mm single-column width, and
-the group comparison added — and all you have is a PNG.
+Figwright runs on your computer. It draws workflows, signaling pathways, graphical abstracts, posters, PRISMA 2020 diagrams and other illustrations through a browser editor or CLI. The editable source is a JSON scene. A Figwright SVG carries this scene and can be reopened. A plotted chart is reproducible from its source table and plotting options.
 
-Figwright takes one position: **a figure is editable data, from beginning to
-end.** A figure is a scene in JSON. The browser draws it in JavaScript, every
-export draws it in Python, and CI diffs the two renderers to the last decimal.
-An exported SVG carries the scene inside it, so dropping the SVG back in
-continues where you left off. An exported PPTX has real shapes, real text, and
-native PowerPoint charts — not a picture of a chart.
+1. Install Python 3.10+ and a [release wheel](https://github.com/FelixJiashengFu/figwright/releases), or run `./start.command` on macOS/Linux or `start.bat` on Windows from the source checkout. Start `figwright` and open the printed local address. [Commands for each platform](#quickstart)
+2. Load a template or enter a description. For a model-free workflow, describe explicit steps and branches or use `figwright template flowchart examples/flowchart.json -o workflow.svg`. Save projects from the editor, then export a slide, publication image or a self-contained HTML file. [Examples](examples/README.md) · [Template inputs](docs/templates.md)
+3. Plot a CSV, TSV, workbook or JSON table. Use native PowerPoint charts for bar, line, scatter and pie. Other charts become pictures in PPTX. Use chart SVG or PDF for vector output. Editable diagrams in PPTX use shapes, text and freeforms where applicable. [Format details](#formats)
+4. To use an AI model, choose text, vision and image roles separately in Settings and test the configured model. Direct plotting, templates and image processing run locally. Read the data flow before sending attachments to a provider. [Provider setup](docs/providers.md)
+5. For clients that support MCP, install the `mcp` extra and configure `figwright mcp` as a stdio server. [MCP setup](docs/mcp.md)
 
-The model is yours. Figwright ships no key, runs no proxy server, and has no
-free tier: point it at Claude, GPT, Gemini, DeepSeek, Qwen, Kimi, GLM, ERNIE,
-Hunyuan, or at Ollama / LM Studio on your own machine. Connect nothing and it
-still works: offline mode parses sentences like *"collect samples, extract RNA,
-if QC passes then sequence, otherwise extract again"* into a real flowchart, and
-writes "no model was used" into the figure's record.
+Statistical analysis uses SciPy and reports the tests it ran. The chart guide covers inputs, error bars, independent-group tests and fit coordinates. A scanned PDF needs a text layer for document import. Provider protocol checks use test services. [Chart guide](docs/charts.md) · [Methods table](#statistics) · [CI runs](https://github.com/FelixJiashengFu/figwright/actions/workflows/ci.yml)
 
-### Install
+## License and references
 
-Double-click `start.command` (macOS, Linux) or `start.bat` (Windows). The first
-run builds a private virtual environment beside the file and installs what is
-needed — a few minutes, once. After that it starts in a second and opens your
-browser.
+Figwright is distributed under the MIT License. The bundled Google Material Icons are Apache-2.0. Swift-DocC-Render icons and adapted tokens use Apache-2.0 with Runtime Library Exception. Illustration and observational examples are documented with their respective sources. [MIT License](LICENSE) · [Third-party notices](src/figwright/web/vendor/README.md) · [Examples](examples/README.md)
 
-Or:
-
-```bash
-git clone https://github.com/FelixJiashengFu/figwright.git
-cd figwright
-pip install -e ".[mcp]"
-figwright                      # the app, on 127.0.0.1 only
-figwright doctor               # check the installation
-```
-
-Connect a model (the key is read from a prompt or a pipe, never from the command
-line, so it stays out of your shell history):
-
-```bash
-figwright config providers
-figwright config set-key anthropic
-figwright config role text anthropic claude-opus-5-5
-```
-
-### What it does
-
-**Four ways to a figure**
-
-- **Describe it.** A sentence or a methods paragraph becomes a flowchart,
-  experimental workflow, signalling pathway, graphical abstract, conference
-  poster or PRISMA 2020 flow diagram. Attach a PDF, DOCX, Markdown or text file
-  and it reads the content from there.
-- **Sketch it.** A hand sketch or a photo of a whiteboard: contour detection
-  finds the boxes and arrows, then a vision model tidies them into a real
-  figure.
-- **Chart it.** CSV / TSV / XLSX / JSON into bar, line, scatter, box, violin,
-  histogram, heat map, pie or volcano plots, with error bars (SD / SEM / 95% CI),
-  group comparison, significance brackets and regression fits — plus a methods
-  sentence you can paste straight into the legend.
-- **Lay it out.** Structured content you already have, laid out by a builder
-  with no model involved: same input, same figure, every time. See
-  [docs/templates.md](docs/templates.md).
-
-**The editor** (in the browser, plain ES modules, no build step): drag, align,
-snap, multi-select, layers, undo/redo, connectors that route around obstacles,
-five themes including colour-blind-safe Okabe-Ito, comments, version history,
-projects, and a layout linter that finds overlaps, clipped text and connectors
-crossing boxes, and fixes what can be fixed.
-
-**The image lab**: bitmap vectorizer (colour-layer tracing into editable
-paths), photo and gel-scan clean-up (even out lighting, whiten paper, denoise,
-sharpen, remove background, trim margins, upscale), and print sizing in
-millimetres at a chosen dpi.
-
-**Exports**: SVG (with the scene inside, reopenable), PPTX (real shapes, real
-text, native charts), PNG / JPEG / TIFF / WebP at a dpi or a journal column
-width (89 / 120 / 183 / 254 mm), PDF, a single-file HTML share page, and JSON.
-Every figure carries a record of which model did which step and when; in a PPTX
-it goes in the speaker notes.
-
-**For AI assistants**: a built-in MCP server with 11 tools. File reading is
-deliberately narrow — regular files under your home, working or output folder
-only, no hidden files, no symlinks, 40 MB cap, and nothing is ever executed.
-See [docs/mcp.md](docs/mcp.md).
-
-### Against the feature list FigureLabs advertises
-
-This is an open-source alternative built from the feature list figurelabs.ai
-advertises. The name, interface, wording and icons here are original; none of
-their text, images or branding was copied. Line by line, including the parts
-that fall short:
-
-| Advertised | Figwright | Notes |
-| --- | --- | --- |
-| Text to illustration | ✅ | Vector figures from the scene model; realistic illustration goes to an image model, with marked placeholders when none is connected |
-| Sketch to figure | ✅ | Contour detection plus a vision model |
-| Flowcharts | ✅ | Decisions, yes/no branches, loops back, top-down or left-right |
-| Data to chart, refine by chat | ✅ | Nine chart kinds, three error types, parametric and non-parametric tests, Holm correction, Tukey HSD, regression fits |
-| Posters | ✅ | A-series portrait, 2/3/4 columns, font size chosen to fit one sheet |
-| Graphical abstract, pathway, PRISMA, workflow, medical illustration templates | ✅ | Six structured builders plus a medical illustration style |
-| Inputs: text, sketch, photo, Excel, PDF, reference image | ✅ | PDF / DOCX / Markdown / text / CSV / TSV / XLSX / JSON / bitmaps |
-| Layer editor | ✅ | |
-| AI redraw of a selection | ✅ | |
-| Background removal | ✅ | Local algorithm, no model |
-| Lossless upscaling | ⚠️ | Lanczos resampling and sharpening, not generative: it will not invent detail that was not there |
-| Export PPTX / SVG / PNG / JPG | ✅ | Also TIFF / WebP / PDF / HTML / JSON |
-| Share link | ⚠️ | A single HTML file instead: double-click it, email it. No server, so no link — that is the point |
-| Style consistency | ✅ | Lock a house style; new figures follow it |
-| Comments | ✅ | They travel with the figure, and land in PPTX speaker notes |
-| "Authorization certificate" PDF | ⚠️ | An AI-use disclosure page instead (which model, which step, when), ready to attach when a journal asks. No signature, no certificate: nobody is in a position to certify anyone |
-| MCP for ChatGPT / Claude / Codex | ✅ | 11 tools |
-| Subscriptions, credits, team seats | ❌ | Not a feature |
-
-### What it cannot do
-
-Stated plainly, because that is more useful than sounding good:
-
-- **Offline mode is not a model.** It understands arrows, numbered steps,
-  `if … then …` and `n = …` counts, and says so when your request is outside
-  that list rather than guessing.
-- **Real providers are not exercised in CI.** Each dialect is tested against a
-  local fake server (protocol, streaming, errors, timeouts); no real key has
-  ever been used. Press **Test** in Settings the first time you connect one.
-- **The PPTX has never been opened in Microsoft PowerPoint itself.** Exports are
-  verified by reading them back with python-pptx, shape by shape, and by
-  rendering them in LibreOffice. Try one figure first on Windows.
-- **Engine messages are English by default.** The interface is bilingual, but
-  each engine message (for example "3 values are zero or negative and cannot be
-  drawn on a log axis") needs a line in `web/notes.js` to appear in Chinese;
-  without one it shows the English text.
-- **Realistic illustration needs an image model.** Without one you get
-  procedural placeholder shapes, marked as such on the figure.
-- **A poster is typeset, not designed.** It guarantees that the content fits one
-  sheet with consistent type and even columns. It will not have the visual idea
-  for you.
-- **The statistics are a tool, not a reviewer.** It warns about small samples,
-  non-normal data and constant groups, but which test is appropriate, and
-  whether the comparison is meaningful at all, is your call.
-
-### Development
-
-```bash
-pip install -e ".[dev]"
-python -m pytest -q          # 564 tests
-```
-
-One of them is worth calling out: `tests/test_parity.py` runs the JavaScript
-renderer under node and diffs it against the Python renderer across seven scenes
-and some twelve thousand formatted values. If the two ever disagree by one
-decimal, CI goes red. It skips when node is not installed.
-
-Pull requests welcome. If you touch rendering, keep the parity test green; if
-you add an offline parsing rule, add the example that proves it, because that
-part of the code is held up entirely by its examples.
-
----
-
-MIT licensed. Not affiliated with, endorsed by, or derived from the code of any
-commercial figure service.
+[Issues](https://github.com/FelixJiashengFu/figwright/issues) · [Releases](https://github.com/FelixJiashengFu/figwright/releases)

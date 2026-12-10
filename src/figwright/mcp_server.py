@@ -1,8 +1,7 @@
 """MCP server: lets Claude, Codex and other MCP clients draw figures with Figwright.
 
-Run it with ``figwright mcp`` (stdio). Every tool writes its result into an output
-folder (``FIGWRIGHT_OUTPUT_DIR``, by default ``~/Figwright``) and returns the path
-plus a small preview, so the client never has to carry a whole file through the chat.
+Run it with ``figwright mcp`` (stdio). Tools that produce artifacts write them to
+``FIGWRIGHT_OUTPUT_DIR`` (``~/Figwright`` by default) and return the saved path.
 
 Reading is deliberately narrow: only regular files under the home folder or the
 working directory, no hidden path components, and a size cap. The server never
@@ -48,7 +47,7 @@ def output_dir() -> Path:
 
 def _safe_name(name: str, suffix: str) -> str:
     stem = SAFE_NAME.sub("-", (name or "figure").strip())[:60].strip("-.") or "figure"
-    stem = re.sub(r"-\d{8}-\d{6}$", "", stem) or "figure"  # do not stack a timestamp on a timestamp
+    stem = re.sub(r"-\d{8}-\d{6}(?:-\d+)?$", "", stem) or "figure"
     return f"{stem}-{dt.datetime.now():%Y%m%d-%H%M%S}{suffix}"
 
 
@@ -65,31 +64,50 @@ def thumbnail(data: bytes) -> Image:
 
 
 def write_output(data: bytes | str, name: str, suffix: str) -> Path:
-    path = output_dir() / _safe_name(name, suffix)
-    if isinstance(data, str):
-        path.write_text(data, encoding="utf-8")
-    else:
-        path.write_bytes(data)
-    return path
+    base = output_dir().resolve() / _safe_name(name, suffix)
+    contents = data.encode("utf-8") if isinstance(data, str) else data
+    path = base
+    number = 1
+    while True:
+        try:
+            output = path.open("xb")
+        except FileExistsError:
+            number += 1
+            path = base.with_name(f"{base.stem}-{number}{base.suffix}")
+            continue
+        try:
+            with output:
+                output.write(contents)
+        except OSError:
+            path.unlink(missing_ok=True)
+            raise
+        return path
 
 
 def read_input(path_text: str) -> bytes:
     """Read a file the client named. Only plain files the user could have opened themselves."""
-    p = Path(path_text).expanduser()
-    if not p.is_absolute():
-        p = (Path.cwd() / p).resolve()
-    else:
-        p = p.resolve()
+    requested = Path(path_text).expanduser().absolute()
+    try:
+        p = requested.resolve()
+    except RuntimeError as exc:
+        raise ValueError("Symbolic links are not read.") from exc
     roots = [Path.home().resolve(), Path.cwd().resolve(), output_dir().resolve()]
     if not any(p == r or r in p.parents for r in roots):
         raise ValueError(f"For safety Figwright only reads files under {roots[0]} or the current folder. Copy the file there first.")
-    if any(part.startswith(".") for part in p.parts[1:]):
+    if any(part.startswith(".") and part != ".." for part in (*requested.parts[1:], *p.parts[1:])):
         raise ValueError("Hidden files and folders are not read.")
-    if not p.is_file() or p.is_symlink():
+    if any(component.is_symlink() for component in (requested, *requested.parents)):
+        raise ValueError("Symbolic links are not read.")
+    if not p.is_file():
         raise ValueError(f"No such file: {p}")
+    message = f"{p.name} is larger than {MAX_READ_BYTES // (1024 * 1024)} MB."
     if p.stat().st_size > MAX_READ_BYTES:
-        raise ValueError(f"{p.name} is larger than {MAX_READ_BYTES // (1024 * 1024)} MB.")
-    return p.read_bytes()
+        raise ValueError(message)
+    with p.open("rb") as source:
+        data = source.read(MAX_READ_BYTES + 1)
+    if len(data) > MAX_READ_BYTES:
+        raise ValueError(message)
+    return data
 
 
 def load_scene_file(path_text: str) -> dict:
@@ -104,7 +122,7 @@ def load_scene_file(path_text: str) -> dict:
     else:
         obj = extract_scene_from_svg(text)
     if not isinstance(obj, dict):
-        raise ValueError(f"{path_text} does not contain a Figwright figure. Use import_picture to trace a plain image.")
+        raise ValueError(f"{path_text} does not contain a Figwright figure. Use vectorize_image to trace a bitmap.")
     return normalize_scene(obj)
 
 

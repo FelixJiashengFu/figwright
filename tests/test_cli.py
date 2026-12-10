@@ -77,6 +77,11 @@ def test_a_busy_port_is_stepped_over():
         assert cli._free_port("127.0.0.1", port) == port + 1
 
 
+def test_invalid_port_is_reported_without_starting_the_server(capsys):
+    run("serve", "--port", "65536", expect=1)
+    assert "1 to 65535" in capsys.readouterr().err
+
+
 # ------------------------------------------------------------------ generate, refine, export
 
 
@@ -178,6 +183,16 @@ def test_broken_json_is_reported_with_the_reason(tmp_path, capsys):
     path.write_text('{"nodes": [', "utf-8")
     assert cli.main(["export", str(path), "-o", str(tmp_path / "x.svg")]) == 1
     assert "not valid JSON" in capsys.readouterr().err
+
+
+def test_svg_export_can_skip_the_editable_scene(tmp_path, flow):
+    from figwright.render import extract_scene_from_svg
+
+    figure = scene_file(tmp_path, flow)
+    out = tmp_path / "publication.svg"
+    run("export", str(figure), "-o", str(out), "--no-embed")
+    svg = out.read_text("utf-8")
+    assert "<svg" in svg and extract_scene_from_svg(svg) is None
 
 
 # ------------------------------------------------------------------ template and lint

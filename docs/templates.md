@@ -1,15 +1,17 @@
-# Templates: the content each builder expects
+# Template inputs · 模板输入
 
-A template takes content you already have, as JSON, and lays it out. No model is
-involved, nothing is sent anywhere, and the same content always gives the same
-figure. This is the path to use when you know what the figure must say.
+A template lays out structured JSON on the machine running Figwright. Using the
+same content and theme reproduces the geometry. Generated files may include
+operation timestamps, and text rendering can depend on available fonts.
 
 ```bash
 figwright template flowchart my-content.json -o figure.pptx
 ```
 
-In the app the same builders sit behind **New figure → Templates**, and the MCP
-tool is `build_template` (ask for a shape with `describe_template`).
+In the app, choose a template from the **Draw** panel. In MCP, ask
+`describe_template` about common fields and pass your content to
+`build_template`. The [examples folder](../examples/README.md) contains
+testable templates in both languages.
 
 Rules that hold for every kind:
 
@@ -171,8 +173,8 @@ A size; A0 is 841 mm wide).
 
 ## prisma
 
-A PRISMA 2020 flow diagram. Give the numbers you have; the derived ones are
-computed and the boxes you leave out are not drawn.
+A PRISMA 2020 flow diagram. Enter the counts you have. The builder calculates
+derived totals and draws the applicable boxes. [PRISMA 2020 diagrams](https://www.prisma-statement.org/prisma-2020-flow-diagram)
 
 ```json
 {
@@ -219,7 +221,7 @@ figwright generate "采样、提取、质检，如果合格则测序，否则重
 figwright generate "identified 1555, 410 duplicates, 1145 screened, 980 excluded, 160 assessed, 30 included" --kind prisma -o prisma.svg
 ```
 
-This is what "offline demo" means in the app: arrows (`A -> B`), numbered or
-bulleted steps, `if … then …` / `如果……则……`, and `n = …` counts are understood.
-It is a convenience, not a language model, and it says so on the figure's
-record.
+Offline rules recognize arrows (`A -> B`), numbered or bulleted steps,
+`if … then …` / `如果……则……`, and `n = …` counts. The figure's record describes
+how the result was generated. Use template JSON for precise relationships,
+explicit labels, and reproducible counts.

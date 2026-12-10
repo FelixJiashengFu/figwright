@@ -12,13 +12,16 @@ from __future__ import annotations
 
 import base64
 import json
+import math
 import re
+from xml.etree import ElementTree
 from xml.sax.saxutils import escape, quoteattr, unescape
 
 from . import __version__
 from .geometry import edge_geometry, fmt, shape_points  # noqa: F401  (shape_points is re-exported)
 from .icons import ICONS, icon_svg
 from .pathutil import path_bbox
+from .scene import without_notes
 from .text import LINE_HEIGHT, text_width, wrap_text
 
 NOTE_FILL = "#fff6bf"
@@ -347,18 +350,25 @@ _IN_SVG = "@svg"  # placeholder: the picture is already in the SVG body, no need
 
 
 def _metadata(scene: dict) -> str:
+    pictures = [
+        n for n in scene.get("nodes", [])
+        if n.get("type") == "image" and not n.get("hidden")
+        and len(n.get("href") or "") > 400 and _safe_href(n["href"])
+    ]
     light = scene
-    if any(n.get("type") == "image" and len(n.get("href") or "") > 400 for n in scene.get("nodes", [])):
-        light = dict(scene, nodes=[dict(n, href=_IN_SVG) if n.get("type") == "image" and len(n.get("href") or "") > 400 and _safe_href(n["href"]) else n for n in scene["nodes"]])
-    payload = json.dumps(light, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    if pictures:
+        picture_ids = {n["id"] for n in pictures}
+        light = dict(scene, nodes=[dict(n, href=_IN_SVG) if n["id"] in picture_ids else n for n in scene["nodes"]])
+    payload = json.dumps(light, ensure_ascii=False, separators=(",", ":")).encode("utf-8", errors="backslashreplace")
     if len(payload) > MAX_EMBED_BYTES:
         return ""
     b64 = base64.b64encode(payload).decode("ascii")
     return f'<metadata><fw:scene xmlns:fw="{METADATA_NS}" version="{__version__}" encoding="base64">{b64}</fw:scene></metadata>'
 
 
-def render_svg(scene: dict, include_notes: bool = False, embed_scene: bool = True, scale: float = 1.0) -> str:
+def render_svg(scene: dict, include_notes: bool = False, embed_scene: bool = True, scale: float = 1.0, *, embed_notes: bool | None = None) -> str:
     """Render a scene as a standalone SVG document."""
+    visible = scene if include_notes else without_notes(scene)
     w, h = float(scene.get("width", 1200)), float(scene.get("height", 800))
     style = scene.get("style") or {}
     family = style.get("fontFamily") or "Arial, sans-serif"
@@ -370,15 +380,16 @@ def render_svg(scene: dict, include_notes: bool = False, embed_scene: bool = Tru
     if title:
         out.append(f"<title>{escape(str(title))}</title>")
     if embed_scene:
-        out.append(_metadata(scene))
+        embed_notes = include_notes if embed_notes is None else embed_notes
+        out.append(_metadata(scene if embed_notes else without_notes(scene)))
     bg = scene.get("background")
     if bg and bg != "none":
         out.append(f'<rect data-type="background" x="0" y="0" width="{fmt(w)}" height="{fmt(h)}" fill="{bg}"/>')
-    nodes = {n["id"]: n for n in scene.get("nodes", [])}
-    for node in scene.get("nodes", []):
+    nodes = {n["id"]: n for n in visible.get("nodes", [])}
+    for node in visible.get("nodes", []):
         out.append(render_node(node, style, include_notes))
-    for edge in scene.get("edges", []):
-        out.append(render_edge(scene, edge, nodes))
+    for edge in visible.get("edges", []):
+        out.append(render_edge(visible, edge, nodes))
     out.append("</svg>")
     return "".join(out)
 
@@ -402,7 +413,7 @@ def extract_scene_from_svg(svg_text: str) -> dict | None:
     try:
         data = base64.b64decode(svg_text[start + 1 : end].strip())
         scene = json.loads(data.decode("utf-8"))
-    except (ValueError, UnicodeDecodeError):
+    except (ValueError, RecursionError):
         return None
     if not isinstance(scene, dict):
         return None
@@ -430,36 +441,53 @@ def sanitize_foreign_svg(svg_text: str) -> str:
         value = m.group(2).strip()
         return m.group(0) if value.startswith("#") or value.lower().startswith("data:image/") else f'{m.group(1)}=""'
 
+    def keep_local_css(m: re.Match) -> str:
+        value = next((group for group in m.groups() if group is not None), "")
+        return m.group(0) if value.strip().startswith("#") else "none"
+
     svg_text = re.sub(r"""((?:xlink:)?href)\s*=\s*["']([^"']*)["']""", keep_local, svg_text, flags=re.I)
-    svg_text = re.sub(r"url\(\s*['\"]?\s*(?!#)[^)]*\)", "none", svg_text, flags=re.I)
+    svg_text = re.sub(r"""url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*))\s*\)""", keep_local_css, svg_text, flags=re.I)
     return svg_text
 
 
 def foreign_svg_to_png(svg_text: str, max_side: int = 2400) -> bytes:
     """Rasterise an SVG that did not come from Figwright (for importing it as a picture)."""
     clean = sanitize_foreign_svg(svg_text)
-    m = re.search(r"<svg\b[^>]*>", clean, re.I)
-    if not m:
+    try:
+        root = ElementTree.fromstring(clean)
+    except ElementTree.ParseError as exc:
+        raise ValueError("This file does not look like a valid SVG.") from exc
+    if root.tag not in ("svg", "{http://www.w3.org/2000/svg}svg"):
         raise ValueError("This file does not look like an SVG.")
-    tag = m.group(0)
-    size = 0.0
-    vb = re.search(r"""viewBox\s*=\s*["']\s*[-\d.eE]+[\s,]+[-\d.eE]+[\s,]+([\d.eE]+)[\s,]+([\d.eE]+)""", tag)
-    if vb:
-        size = max(float(vb.group(1)), float(vb.group(2)))
-    else:
-        dims = [float(v) for v in re.findall(r"""\b(?:width|height)\s*=\s*["']\s*([\d.]+)""", tag)]
-        size = max(dims) if dims else 0.0
-    zoom = max(0.1, min(4.0, max_side / size)) if size > 0 else 1.0
-    return svg_to_png(clean, scale=zoom)
+    units = {"": 1, "px": 1, "in": 96, "cm": 96 / 2.54, "mm": 96 / 25.4, "pt": 96 / 72, "pc": 16}
+    dims = []
+    for key in ("width", "height"):
+        m = re.fullmatch(r"\s*(\d+(?:\.\d*)?|\.\d+)\s*([a-z]*)\s*", root.get(key, ""))
+        if m and m[2] in units:
+            dims.append(float(m[1]) * units[m[2]])
+    if len(dims) < 2:
+        vb = re.split(r"[\s,]+", root.get("viewBox", "").strip())
+        if len(vb) == 4:
+            try:
+                dims.extend(float(v) for v in vb[2:])
+            except ValueError:
+                pass
+    side = max((v for v in dims if math.isfinite(v) and v > 0), default=float(max_side))
+    fit = max(1, round(min(max_side, side * 4)))
+    return svg_to_png(clean, fit=fit)
 
 
-def svg_to_png(svg: str, scale: float = 2.0, background: str | None = None) -> bytes:
+def svg_to_png(svg: str, scale: float = 2.0, background: str | None = None, *, fit: int | None = None) -> bytes:
     """Rasterise SVG to PNG bytes with resvg."""
     try:
         import resvg_py
     except ImportError as exc:  # pragma: no cover - resvg-py is a declared dependency
         raise RuntimeError("PNG export needs the 'resvg-py' package: pip install resvg-py") from exc
-    kwargs = {"svg_string": svg, "zoom": float(scale)}
+    kwargs = {"svg_string": svg, "dpi": 96}
+    if fit is None:
+        kwargs["zoom"] = float(scale)
+    else:
+        kwargs.update(width=fit, height=fit)
     if background and background != "none":
         kwargs["background"] = background
     return bytes(resvg_py.svg_to_bytes(**kwargs))

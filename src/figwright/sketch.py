@@ -12,6 +12,7 @@ import math
 from typing import Any
 
 from .builders.common import Canvas
+from .raster import ImageError, open_image
 
 MAX_SIDE = 1400
 
@@ -21,18 +22,23 @@ class SketchError(ValueError):
 
 
 def load_gray(data: bytes, max_side: int = MAX_SIDE):
-    import cv2
     import numpy as np
+    from PIL import Image
 
-    arr = np.frombuffer(data, dtype=np.uint8)
-    img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
-    if img is None:
-        raise SketchError("The file is not an image this tool can read (use PNG, JPEG or WebP).")
-    h, w = img.shape[:2]
-    scale = min(1.0, max_side / max(h, w))
+    try:
+        img = open_image(data)
+    except ImageError as exc:
+        raise SketchError(str(exc)) from exc
+    gray = img.convert("L")
+    if img.mode == "RGBA":
+        white = Image.new("L", img.size, 255)
+        white.paste(gray, mask=img.getchannel("A"))
+        gray = white
+    w, h = gray.size
+    scale = min(1.0, max_side / max(w, h))
     if scale < 1.0:
-        img = cv2.resize(img, (max(1, int(w * scale)), max(1, int(h * scale))), interpolation=cv2.INTER_AREA)
-    return cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        gray = gray.resize((max(1, round(w * scale)), max(1, round(h * scale))), Image.Resampling.BOX)
+    return np.asarray(gray)
 
 
 def _classify(cnt, w: float, h: float) -> str:
@@ -67,6 +73,9 @@ def detect(data: bytes) -> dict[str, Any]:
 
     gray = load_gray(data)
     H, W = gray.shape[:2]
+    border = np.concatenate((gray[0], gray[-1], gray[:, 0], gray[:, -1]))
+    if np.median(border) < 128:
+        gray = 255 - gray  # light ink on dark paper or a dark drawing canvas
     blur = cv2.GaussianBlur(gray, (5, 5), 0)
     ink = cv2.adaptiveThreshold(blur, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, 41, 14)
     ink = cv2.morphologyEx(ink, cv2.MORPH_OPEN, np.ones((2, 2), np.uint8))
@@ -172,7 +181,7 @@ def detect(data: bytes) -> dict[str, Any]:
 def hints_to_scene(hints: dict, theme: str | None = None) -> dict:
     """A tidy, unlabelled figure straight from the detected geometry."""
     c = Canvas(theme, "illustration", "")
-    scale = min(1.0, 1200.0 / max(1.0, hints["width"]))
+    scale = min(1.0, 1200.0 / max(1.0, hints["width"], hints["height"]))
     ids: list[str | None] = []
     frames = [s for s in hints["shapes"] if s["type"] == "frame"]
     nodes = [s for s in hints["shapes"] if s["type"] != "frame"]
@@ -181,9 +190,8 @@ def hints_to_scene(hints: dict, theme: str | None = None) -> dict:
     for i, s in enumerate(nodes):
         ids.append(c.add(s["type"], s["x"] * scale, s["y"] * scale, s["w"] * scale, s["h"] * scale, fill=c.soft(i), stroke=c.strong(i)))
     for link in hints["links"]:
-        if link["from"] < len(ids) and link["to"] < len(ids):
-            # Unclear heads are drawn as arrows in reading order: in a sketch a missed arrow is the worse mistake.
-            c.edge(ids[link["from"]], ids[link["to"]], head="arrow")
+        if 0 <= link["from"] < len(ids) and 0 <= link["to"] < len(ids):
+            c.edge(ids[link["from"]], ids[link["to"]], head="arrow" if link.get("arrow", True) else "none")
     return c.finish(hints["width"] * scale, hints["height"] * scale)
 
 
@@ -197,5 +205,6 @@ def hints_text(hints: dict) -> str:
         if s["type"] == "frame":
             lines.append(f"  container: {s['x']:.0f} {s['y']:.0f} {s['w']:.0f} {s['h']:.0f}")
     if hints["links"]:
-        lines.append("Detected connectors (from index -> to index): " + ", ".join(f"{k['from']}->{k['to']}" for k in hints["links"]))
+        connectors = [f"{link['from']}{'->' if link.get('arrow', True) else '--'}{link['to']}" for link in hints["links"]]
+        lines.append("Detected connectors (-> arrow, -- plain line): " + ", ".join(connectors))
     return "\n".join(lines)

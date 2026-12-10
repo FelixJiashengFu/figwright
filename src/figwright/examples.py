@@ -1,10 +1,11 @@
 """Example prompts and ready-made templates shown in the app.
 
-All wording and data here were written for Figwright. The numbers in the
-sample tables are made up for demonstration and say so in the app.
+The chart templates identify either simulated data or the original source.
 """
 
 from __future__ import annotations
+
+from importlib.resources import files
 
 # One example request per figure kind, in both interface languages.
 EXAMPLES: dict[str, dict[str, str]] = {
@@ -344,5 +345,22 @@ TEMPLATE_FORMS: list[dict] = [
         "desc": {"zh": "示例数据是编的，换成你自己的表", "en": "The sample numbers are made up: replace them with your table"},
         "csv": _SAMPLE_BARS,
         "spec": {"kind": "bar", "x": "group", "y": ["value"], "error": "sem", "stats": True, "points": True},
+    },
+    {
+        "id": "mauna-loa-co2",
+        "type": "plot",
+        "icon": "chart",
+        "label": {"zh": "冒纳罗亚 CO₂ 实测数据", "en": "Mauna Loa CO₂ measurements"},
+        "desc": {"zh": "NOAA GML 月均值，2024 年 1 月至 2026 年 10 月", "en": "NOAA GML monthly means, January 2024 to October 2026"},
+        "source": "https://gml.noaa.gov/ccgg/trends/data.html",
+        "csv": files("figwright").joinpath("data", "mauna-loa-co2-2024-2026.csv").read_text(encoding="utf-8"),
+        "spec": {
+            "kind": "line", "x": "month", "y": ["co2_ppm"], "group": "year",
+            "error": None, "palette": "okabe",
+        },
+        "labels": {
+            "zh": {"title": "冒纳罗亚大气 CO₂ 月均浓度", "xlabel": "月份", "ylabel": "CO₂（ppm）"},
+            "en": {"title": "Monthly atmospheric CO₂ at Mauna Loa", "xlabel": "Month", "ylabel": "CO₂ (ppm)"},
+        },
     },
 ]

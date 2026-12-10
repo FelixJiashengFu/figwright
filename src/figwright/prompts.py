@@ -253,6 +253,7 @@ Rules:
 - box / violin: x = a category column, y = one numeric column; these show every data point and suit small samples better than bars.
 - scatter: x and y numeric, "group" colours the points, "fit" adds a regression line.
 - line: x = ordered values (time, dose), y = one or more numeric columns.
+- line: x = the ordered or numeric axis. Supply several numeric y columns for a wide table, or one numeric y column and a group column for a long table.
 - hist: x = one numeric column. heatmap: y = the numeric columns, x = the row-label column.
 - volcano: x = log2 fold change, y = [p-value column], "group" unused.
 - Set "stats" to true only when the request asks for a statistical comparison.
