@@ -738,6 +738,9 @@ _COLOURS = {
 }  # fmt: skip
 _THEME_WORDS = {"墨蓝": "ink", "珊瑚": "coral", "森林": "forest", "极简": "mono", "灰度": "mono", "黑白": "mono", "色盲": "okabe", "colour-blind": "okabe", "color-blind": "okabe", "colorblind": "okabe"}
 
+_THEME_WORDS.update({theme["label"]["zh"]: key for key, theme in THEMES.items()})
+_THEME_WORDS.update({key: key for key in THEMES})
+
 
 def _colour(word: str) -> str | None:
     w = word.strip().lower().rstrip("色的 ")
@@ -763,8 +766,8 @@ def refine_ops(scene: dict, instruction: str) -> list[dict]:
     ops: list[dict] = []
     style = scene.get("style") or {}
 
-    for word, theme in list(_THEME_WORDS.items()) + [(t, t) for t in THEMES]:
-        if word in low and re.search(r"主题|配色|theme|palette|色盲|colou?r", low):
+    for word, theme in _THEME_WORDS.items():
+        if word in low and re.search(r"主题|配色|风格|theme|palette|style|色盲|colou?r", low):
             if style.get("theme") != theme:
                 ops.append({"op": "set_theme", "theme": theme})
             break

@@ -1,13 +1,17 @@
 /* The chart tab: load a table, pick a chart, get the statistics a paper needs. */
 
 import { api, busy, el, fail, options, runJob, saveBlob, state, toast } from './app.js';
+import { chooseStyle, styleButton } from './styles.js';
 import { sayAll } from './notes.js';
 import { getLang, name } from './i18n.js';
 
 const plot = {
-  table: null, lastFile: null, sheet: null, template: null,
+  theme: null, table: null, lastFile: null, sheet: null, template: null,
   spec: {}, info: null, loadId: 0, renderId: 0,
 };
+
+// Follow the drawing until the user chooses a separate chart style.
+function chartTheme() { return plot.theme || state.editor.scene?.style.theme || state.meta.default_theme; }
 
 function zh() { return getLang() === 'zh'; }
 
@@ -55,6 +59,7 @@ async function loadTable({ file, sheet, text, template }) {
     plot.sheet = sheet || null;
     plot.template = template || null;
     plot.spec = { ...template?.spec, ...template?.labels?.[getLang()] };
+    if (plot.theme) plot.spec.palette = 'theme';
     plot.info = null;
     showTable();
     drawSpec();
@@ -83,7 +88,7 @@ export async function render() {
   plot.info = null;
   syncActions(false);
   try {
-    const out = await api.send('/api/plot/render', { csv: plot.table.csv, spec: plot.spec, theme: document.getElementById('theme').value, lang: getLang() });
+    const out = await api.send('/api/plot/render', { csv: plot.table.csv, spec: plot.spec, theme: chartTheme(), lang: getLang() });
     if (id !== plot.renderId) return;
     plot.spec = out.spec;
     plot.info = out;
@@ -232,7 +237,7 @@ async function toCanvas() {
   if (!plot.info) return;
   try {
     busy(zh() ? '生成图片' : 'Rendering');
-    const out = await api.send('/api/plot/image', { csv: plot.table.csv, spec: plot.spec, theme: document.getElementById('theme').value });
+    const out = await api.send('/api/plot/image', { csv: plot.table.csv, spec: plot.spec, theme: chartTheme() });
     state.editor.placeImage(out.image, out.width, out.height, out.title);
     document.querySelector('#tabs button[data-go="draw"]').click();
     toast(zh() ? '图已放到画布上，可以和别的面板拼在一起' : 'The chart is on the canvas, ready to be combined into a panel figure');
@@ -244,7 +249,7 @@ async function exportChart(format) {
   try {
     busy(format.toUpperCase());
     const out = await api.download('/api/plot/export', {
-      csv: plot.table.csv, spec: plot.spec, theme: document.getElementById('theme').value, format, lang: getLang(), dpi: 600,
+      csv: plot.table.csv, spec: plot.spec, theme: chartTheme(), format, lang: getLang(), dpi: 600,
     });
     saveBlob(out.blob, out.filename);
     for (const n of out.notes) toast(n);
@@ -253,6 +258,21 @@ async function exportChart(format) {
 
 export function setupPlot() {
   const bar = document.getElementById('plot-toolbar');
+  const styles = document.getElementById('plot-styles');
+  const syncStyle = () => styleButton(styles, chartTheme());
+  styles.addEventListener('click', async () => {
+    const id = await chooseStyle(plot.theme, true);
+    if (id === undefined) return;
+    plot.theme = id;
+    plot.spec.palette = 'theme';
+    syncStyle();
+    render();
+  });
+  window.addEventListener('fw:theme', () => {
+    if (!plot.theme) { syncStyle(); render(); }
+  });
+  window.addEventListener('fw:lang', syncStyle);
+  syncStyle();
   for (const fmt of ['svg', 'png', 'pdf', 'pptx']) {
     bar.append(el('button', { text: fmt.toUpperCase(), class: fmt === 'pptx' ? 'primary' : '', 'data-chart-action': '', disabled: true, onclick: () => exportChart(fmt) }));
   }

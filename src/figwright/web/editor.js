@@ -4,6 +4,7 @@
  */
 
 import { api, fail, state, status } from './app.js';
+import { themeById } from './styles.js';
 import { getLang, t } from './i18n.js';
 import * as S from './scene.js';
 import { say } from './notes.js';
@@ -47,11 +48,10 @@ export class Editor {
 
   /* ------------------------------------------------------------ lifecycle */
   blank() {
-    const theme = state.meta.themes.find((x) => x.id === state.meta.default_theme) || state.meta.themes[0];
+    const theme = themeById(state.config.house_style?.theme || this.scene?.style.theme || state.meta.default_theme);
     this.load({
       version: 1, kind: 'illustration', title: '', width: 960, height: 600, background: theme.bg,
-      style: { theme: theme.id, textColor: theme.ink, mutedColor: theme.muted, stroke: theme.line,
-        fill: theme.soft[0], panel: theme.panel, edgeColor: theme.line, palette: theme.strong, soft: theme.soft },
+      style: structuredClone(theme.style),
       nodes: [], edges: [], meta: {},
     }, { silent: true });
   }
@@ -135,9 +135,13 @@ export class Editor {
   /* ------------------------------------------------------------ rendering */
   render() {
     const sc = this.scene;
+    if (this.currentTheme !== sc.style.theme) {
+      this.currentTheme = sc.style.theme;
+      window.dispatchEvent(new CustomEvent('fw:theme', { detail: this.currentTheme }));
+    }
     this.wrap.dataset.empty = !sc.nodes.length && !sc.edges.length;
     const title = document.getElementById('canvas-title');
-    if (title) title.textContent = sc.title || t('untitled');
+    if (title) title.title = title.textContent = sc.title || t('untitled');
     this.svg.setAttribute('width', sc.width * this.zoom);
     this.svg.setAttribute('height', sc.height * this.zoom);
     this.svg.setAttribute('viewBox', `0 0 ${sc.width} ${sc.height}`);

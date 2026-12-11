@@ -8,7 +8,7 @@ from typing import Any
 from ..icons import ICONS, match_icon
 from ..scene import new_scene
 from ..text import LINE_HEIGHT, is_wide, text_block_size
-from ..themes import get_theme
+from ..themes import get_theme, label_color, template_radius
 
 MARGIN = 40.0
 
@@ -65,6 +65,13 @@ class Canvas:
     def strong(self, i: int) -> str:
         return self.t["strong"][i % len(self.t["strong"])]
 
+    def on_strong(self, i: int) -> str:
+        return label_color(self.strong(i))
+
+    @property
+    def bg(self) -> str:
+        return self.t["bg"]
+
     @property
     def ink(self) -> str:
         return self.t["ink"]
@@ -86,6 +93,12 @@ class Canvas:
         self._n += 1
         nid = id or f"n{self._n}"
         node = {"id": nid, "type": type_, "x": round(x, 1), "y": round(y, 1), "w": round(w, 1), "h": round(h, 1)}
+        role = props.get("role", "")
+        radius = template_radius(role, self.t)
+        if radius is not None:
+            props.setdefault("rx", radius)
+        if role == "title" and self.t.get("left"):
+            props.setdefault("align", "left")
         node.update({k: v for k, v in props.items() if v is not None and v != ""})
         self.scene["nodes"].append(node)
         return nid

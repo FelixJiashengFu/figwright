@@ -386,6 +386,11 @@ IMAGE_STYLES = {
     "medical": "Professional medical illustration in the style of an anatomy atlas, accurate anatomy, soft shading, white background.",
     "3d": "Soft 3D render for a scientific journal cover, smooth materials, gentle studio lighting, plain light background.",
     "line": "Elegant black line-art scientific drawing with even stroke weight, no shading, white background.",
+    "isometric": "Isometric scientific diagram. Use parallel projection, consistent 30-degree axes, restrained teal and ochre planes, and short contact shadows on white.",
+    "engraving": "Natural history plate in fine black ink on warm ivory paper. Use tapered contours, stippling and sparse directional hatching to describe form.",
+    "blueprint": "Technical blueprint. Draw thin cyan contours and precise white section lines on deep navy, with a faint square grid behind the subject.",
+    "cutaway": "Scientific cutaway illustration. Expose internal structure with a single clean section plane, contrasting surface materials and a neutral background.",
+    "collage": "Layered cut-paper scientific illustration. Use broad silhouettes, subtle paper grain, shallow shadows and a limited indigo, coral and cream palette.",
     "watercolor": "Delicate scientific watercolour illustration, light washes, white paper background.",
 }
 # Image models cannot spell. Labels are added afterwards as real, editable text.

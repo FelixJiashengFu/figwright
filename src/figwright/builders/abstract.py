@@ -39,12 +39,12 @@ def build_abstract(content: dict, theme: str | None = None) -> dict:
     for i, p in enumerate(panels):
         x = MARGIN + i * (pw + GAP)
         g = f"p{i + 1}"
-        c.add("rect", x, top, pw, card_h, id=g, fill=c.soft(i), stroke="none", rx=20, group=g, role="panel")
+        c.add("rect", x, top, pw, card_h, id=g, fill=c.soft(i), stroke="none", group=g, role="panel")
         y = top + 22
         if p["heading"]:
             c.add("text", x + 18, y, inner, head_h, text=p["heading"], fontSize=19, fontWeight="bold", color=c.ink, valign="top", group=g)
         y += head_h + 14
-        c.add("icon", x + (pw - ICON) / 2, y, ICON, ICON, icon=p["icon"], fill="#ffffff", accent=c.strong(i), group=g)
+        c.add("icon", x + (pw - ICON) / 2, y, ICON, ICON, icon=p["icon"], fill=c.bg, accent=c.strong(i), group=g)
         y += ICON + 16
         if bullet_texts[i]:
             c.add("text", x + 18, y, inner, body_h, text=bullet_texts[i], fontSize=fs - 1, align="left", valign="top", color=c.ink, group=g)
@@ -55,6 +55,6 @@ def build_abstract(content: dict, theme: str | None = None) -> dict:
     takeaway = clean(content.get("takeaway") or content.get("conclusion"), 260)
     if takeaway:
         _tw, th = c.text_size(takeaway, WIDTH - 2 * MARGIN - 60, 18, True)
-        c.add("rect", MARGIN, y, WIDTH - 2 * MARGIN, th + 30, id="takeaway", fill=c.strong(0), stroke="none", rx=14, text=takeaway, color="#ffffff", fontSize=18, fontWeight="bold", role="takeaway")
+        c.add("rect", MARGIN, y, WIDTH - 2 * MARGIN, th + 30, id="takeaway", fill=c.strong(0), stroke="none", text=takeaway, color=c.on_strong(0), fontSize=18, fontWeight="bold", role="takeaway")
         y += th + 30 + 10
     return c.finish(WIDTH, y + MARGIN - 10)

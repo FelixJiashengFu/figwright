@@ -41,7 +41,7 @@ from .lint import autofix, lint
 from .providers import ProviderError, make_provider
 from .scene import EDGE_HEADS, EDGE_ROUTINGS, NODE_TYPES, normalize_scene
 from .sources import SourceError, extract_text
-from .themes import DEFAULT_THEME, THEMES, retheme
+from .themes import DEFAULT_THEME, THEMES, retheme, style_for_theme
 
 WEB_DIR = Path(__file__).parent / "web"
 MAX_JSON = 80 * 1024 * 1024
@@ -281,7 +281,7 @@ def meta_payload(cfg: dict) -> dict:
         "version": __version__,
         "lang": cfg.get("lang", "zh"),
         "offline": {role: (cfg.get("roles", {}).get(role, {}).get("provider") or ("mock" if role != "vision" else cfg.get("roles", {}).get("text", {}).get("provider"))) == "mock" for role in ROLES},
-        "themes": [{"id": k, "label": v["label"], "bg": v["bg"], "ink": v["ink"], "muted": v["muted"], "line": v["line"], "panel": v["panel"], "strong": v["strong"], "soft": v["soft"]} for k, v in THEMES.items()],
+        "themes": [{"id": k, **v, "style": style_for_theme(k)} for k, v in THEMES.items()],
         "default_theme": DEFAULT_THEME,
         "kinds": list(offline.KINDS),
         "node_types": list(NODE_TYPES),
