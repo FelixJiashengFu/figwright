@@ -34,7 +34,8 @@ def _palette(theme: str | None) -> str:
     return (
         f"  soft fills (large areas): {', '.join(t['soft'])}\n"
         f"  strong accents (strokes, emphasis; pair soft[i] with strong[i]): {', '.join(t['strong'])}\n"
-        f"  ink (text, lines): {t['ink']}   muted (secondary text): {t['muted']}   panel (frame fill): {t['panel']}   white: #ffffff"
+        f"  ink (text, lines): {t['ink']}   muted (secondary text): {t['muted']}   panel (frame fill): {t['panel']}   background: {t['bg']}\n"
+        "  Use the background colour for the canvas, ink for text on soft fills, and contrasting text on solid accents."
     )
 
 

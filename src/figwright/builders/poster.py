@@ -62,15 +62,15 @@ def build_poster(content: dict, theme: str | None = None) -> dict:
     header_h = 34 + title_h + (10 + auth_h if authors else 0) + (6 + aff_h if affiliations else 0) + 30
     c.add("rect", 0, 0, WIDTH, header_h, id="header", fill=c.strong(0), stroke="none", rx=0, role="header")
     y = 34.0
-    c.add("text", 60, y, tw, title_h, id="title", text=title, fontSize=34, fontWeight="bold", color="#ffffff", valign="top", role="title")
+    c.add("text", 60, y, tw, title_h, id="title", text=title, fontSize=34, fontWeight="bold", color=c.on_strong(0), valign="top", role="title")
     y += title_h
     if authors:
         y += 10
-        c.add("text", 60, y, tw, auth_h, id="authors", text=authors, fontSize=18, color="#ffffff", valign="top")
+        c.add("text", 60, y, tw, auth_h, id="authors", text=authors, fontSize=18, color=c.on_strong(0), valign="top")
         y += auth_h
     if affiliations:
         y += 6
-        c.add("text", 60, y, tw, aff_h, id="affiliations", text=affiliations, fontSize=14, color="#ffffff", opacity=0.85, valign="top")
+        c.add("text", 60, y, tw, aff_h, id="affiliations", text=affiliations, fontSize=14, color=c.on_strong(0), opacity=0.85, valign="top")
 
     # ---- sections ------------------------------------------------------------------
     col_w = (WIDTH - 2 * SIDE - (ncol - 1) * COL_GAP) / ncol
@@ -119,8 +119,8 @@ def build_poster(content: dict, theme: str | None = None) -> dict:
             extra = (slack / figs if s["fig_h"] else 0.0) if figs else slack / max(1, len(col))
             h = s["h"] + extra
             g = f"sec{k + 1}"
-            c.add("rect", x, y, col_w, h, id=g, fill="#ffffff", stroke=c.soft(k), strokeWidth=2, rx=10, group=g, role="section")
-            c.add("rect", x, y, col_w, HEAD_H, fill=c.soft(k), stroke="none", rx=10, text=s["heading"], fontSize=18, fontWeight="bold", align="left", color=c.ink, group=g)
+            c.add("rect", x, y, col_w, h, id=g, fill=c.bg, stroke=c.soft(k), group=g, role="section")
+            c.add("rect", x, y, col_w, HEAD_H, fill=c.soft(k), stroke="none", text=s["heading"], fontSize=18, fontWeight="bold", align="left", color=c.ink, group=g, role="section-heading")
             cy = y + HEAD_H + 12
             if s["body"]:
                 c.add("text", x + 16, cy, col_w - 32, s["body_h"], text=s["body"], fontSize=fs_body, align="left", valign="top", group=g)

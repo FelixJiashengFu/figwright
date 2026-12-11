@@ -19,7 +19,7 @@ import re
 import threading
 from typing import Any
 
-from .themes import get_theme
+from .themes import get_theme, label_color
 
 KINDS = ("bar", "line", "scatter", "box", "violin", "hist", "heatmap", "pie", "volcano")
 ERRORS = ("sd", "sem", "ci95")
@@ -674,22 +674,36 @@ def chart_data(df, spec: dict, theme: str | None = None) -> dict | None:
 
 # -------------------------------------------------------------------------- drawing
 def _colors(spec: dict, theme: str | None, n: int) -> list[str]:
+    dark = label_color(get_theme(theme)["bg"]) == "#ffffff"
     if spec["palette"] == "okabe":
-        base = _OKABE
+        base = [*_OKABE[:-1], "#ffffff"] if dark else _OKABE
     elif spec["palette"] == "mono":
-        base = _MONO
+        base = ["#f9fafb", "#a0a9b8", "#ccd2dc", "#8994a6", "#e6eaf2", "#b0b9c7"] if dark else _MONO
     elif spec["palette"] == "viridis":
         from matplotlib import colormaps
         from matplotlib.colors import to_hex
 
         cm = colormaps["viridis"]
-        return [to_hex(cm(0.08 + 0.84 * (i / max(1, n - 1)))) for i in range(max(1, n))]
+        start = 0.36 if dark else 0.08
+        return [to_hex(cm(start + (0.92 - start) * (i / max(1, n - 1)))) for i in range(max(1, n))]
     else:
         base = get_theme(theme)["strong"]
     return [base[i % len(base)] for i in range(max(1, n))]
 
 
-def _style_axes(ax, ink: str) -> None:
+def series_dash(index: int, theme: str | None, palette: str) -> str:
+    """Use redundant encodings in monochrome and on a second palette cycle."""
+    if theme == "mono" or palette == "mono":
+        return ("-", "--", "-.", ":")[index % 4]
+    return "-" if index < 6 else "--"
+
+
+def _style_axes(ax, theme: dict, kind: str) -> None:
+    ink = theme["ink"]
+    ax.set_facecolor(theme["bg"])
+    if theme.get("grid") and kind not in ("pie", "heatmap"):
+        ax.set_axisbelow(True)
+        ax.grid(axis=theme["grid"], color=theme["muted"], alpha=0.24, linewidth=0.6)
     for side in ("top", "right"):
         ax.spines[side].set_visible(False)
     for side in ("left", "bottom"):
@@ -740,7 +754,7 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
     ink = t["ink"]
     kind = spec["kind"]
     info: dict[str, Any] = {}
-    _style_axes(ax, ink)
+    _style_axes(ax, t, kind)
     xlabel, ylabel = spec["xlabel"], spec["ylabel"]
 
     if kind in ("bar", "box", "violin"):
@@ -822,7 +836,11 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
         colors = _colors(spec, theme, len(lines))
         for i, ln in enumerate(lines):
             xs, means, errs = ln["x"], ln["mean"], ln["err"]
-            ax.plot(xs, means, marker="o" if spec["points"] else None, markersize=4.5, linewidth=1.8, color=colors[i], label=ln["name"], zorder=3)
+            # Keep series distinguishable in print and when a palette cycles.
+            marker = ("o", "s", "^", "D", "v", "P")[i % 6] if spec["points"] else None
+            dash = series_dash(i, theme, spec["palette"])
+            ax.plot(xs, means, marker=marker, linestyle=dash, markersize=4.5, linewidth=t.get("edge", 1.8),
+                    color=colors[i], label=ln["name"], zorder=3)
             if np.any(errs > 0):
                 ax.fill_between(xs, means - errs, means + errs, color=colors[i], alpha=0.18, linewidth=0, zorder=2)
                 info["error"] = spec["error"]
@@ -846,7 +864,7 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
         colors = _colors(spec, theme, len(groups))
         for i, g in enumerate(groups):
             part = sub if g is None else sub[sub[spec["group"]].astype(str) == g]
-            ax.scatter(part[x], part[ycol], s=26, color=colors[i], alpha=0.8, edgecolors="white", linewidths=0.5, label=g, zorder=3)
+            ax.scatter(part[x], part[ycol], s=26, color=colors[i], alpha=0.8, edgecolors=t["bg"], linewidths=0.5, label=g, zorder=3)
         visible = sub
         if spec["logx"]:
             visible = visible[visible[x] > 0]
@@ -886,7 +904,7 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
         edges_all = np.histogram_bin_edges(allv, bins=bins)
         for i, g in enumerate(groups):
             part = sub if g is None else sub[sub[spec["group"]].astype(str) == g]
-            ax.hist(part[x].to_numpy(dtype=float), bins=edges_all, color=colors[i], alpha=0.8 if g is None else 0.55, edgecolor="white", linewidth=0.6, label=g, zorder=2)
+            ax.hist(part[x].to_numpy(dtype=float), bins=edges_all, color=colors[i], alpha=0.8 if g is None else 0.55, edgecolor=t["bg"], linewidth=0.6, label=g, zorder=2)
         ax.set_xlabel(xlabel if xlabel else x)
         ax.set_ylabel(ylabel if ylabel else "Count")
         if spec["group"]:
@@ -916,25 +934,28 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
             ax.spines[side].set_visible(False)
         ax.tick_params(length=0)
         if mat.shape[0] <= 12 and mat.shape[1] <= 12:
-            lo, hi = (float(np.nanmin(finite)), float(np.nanmax(finite))) if finite.size else (0.0, 1.0)
+            from matplotlib.colors import to_hex
+
             for r in range(mat.shape[0]):
                 for cidx in range(mat.shape[1]):
                     v = mat[r, cidx]
                     if np.isfinite(v):
-                        rel = abs(v) / vmax if diverging and vmax else ((v - lo) / (hi - lo) if hi > lo else 0.5)
-                        ax.text(cidx, r, f"{v:.2g}", ha="center", va="center", fontsize=8, color="white" if (rel > 0.6 if diverging else rel < 0.45) else "#111111")
+                        cell = to_hex(im.cmap(im.norm(v)))
+                        ax.text(cidx, r, f"{v:.2g}", ha="center", va="center", fontsize=8, color=label_color(cell))
         cbar = fig.colorbar(im, ax=ax, fraction=0.045, pad=0.03)
-        cbar.ax.tick_params(labelsize=8, length=2)
+        cbar.ax.tick_params(labelsize=8, length=2, colors=ink)
         cbar.outline.set_visible(False)
         if spec["zscore"]:
-            cbar.set_label("row z-score", fontsize=9)
+            cbar.set_label("row z-score", fontsize=9, color=ink)
         ax.set_xlabel(xlabel)
         ax.set_ylabel(ylabel)
 
     elif kind == "pie":
         totals = _pie_totals(df, spec)
         colors = _colors(spec, theme, len(totals))
-        ax.pie(totals.to_numpy(dtype=float), labels=list(totals.index), colors=colors, autopct=lambda p: f"{p:.1f}%" if p >= 3 else "", startangle=90, counterclock=False, pctdistance=0.78, wedgeprops={"width": 0.45, "edgecolor": "white", "linewidth": 1.5}, textprops={"fontsize": 9, "color": ink})
+        _, _, percentages = ax.pie(totals.to_numpy(dtype=float), labels=list(totals.index), colors=colors, autopct=lambda p: f"{p:.1f}%" if p >= 3 else "", startangle=90, counterclock=False, pctdistance=0.78, wedgeprops={"width": 0.45, "edgecolor": t["bg"], "linewidth": 1.5}, textprops={"fontsize": 9, "color": ink})
+        for label, fill in zip(percentages, colors):
+            label.set_color(label_color(fill))
         ax.set_aspect("equal")
 
     elif kind == "volcano":
@@ -955,10 +976,10 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
         up = sig & (fc > 0) & (fc >= spec["fc_threshold"])
         down = sig & (fc < 0) & (fc <= -spec["fc_threshold"])
         ns = ~(up | down)
-        c_up, c_down = "#d1495b", "#2f6fb7"
+        c_up, c_down = ("#ff90ab", "#60d7f5") if label_color(t["bg"]) == "#ffffff" else ("#d1495b", "#2f6fb7")
         ax.scatter(fc[ns], logp[ns], s=9, color="#b8bec9", alpha=0.7, linewidths=0, zorder=2, label=f"n.s. ({int(ns.sum())})")
-        ax.scatter(fc[down], logp[down], s=13, color=c_down, alpha=0.85, linewidths=0, zorder=3, label=f"down ({int(down.sum())})")
-        ax.scatter(fc[up], logp[up], s=13, color=c_up, alpha=0.85, linewidths=0, zorder=3, label=f"up ({int(up.sum())})")
+        ax.scatter(fc[down], logp[down], s=17, marker="v", color=c_down, alpha=0.85, linewidths=0, zorder=3, label=f"down ({int(down.sum())})")
+        ax.scatter(fc[up], logp[up], s=17, marker="^", color=c_up, alpha=0.85, linewidths=0, zorder=3, label=f"up ({int(up.sum())})")
         ax.axhline(-math.log10(spec["p_threshold"]), color=ink, linewidth=0.8, linestyle=":", zorder=1)
         if spec["fc_threshold"] > 0:
             for v in (-spec["fc_threshold"], spec["fc_threshold"]):
@@ -979,8 +1000,15 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
     if spec["logy"] and kind in ("scatter", "line", "bar", "box", "violin", "hist"):
         ax.set_yscale("log")
         _log_warning(info, df, list(spec["y"]), "y")
+    legend = ax.get_legend()
+    if legend is not None:
+        for label in [legend.get_title(), *legend.get_texts()]:
+            label.set_color(ink)
     if spec["title"]:
-        ax.set_title(spec["title"], fontsize=11, color=ink, pad=22 if kind == "volcano" else 8, fontweight="bold")
+        title = ax.set_title(spec["title"], fontsize=12, color=ink, loc="left" if t.get("left") else "center",
+                             pad=22 if kind == "volcano" else 10, fontweight="bold")
+        if "font" in t:
+            title.set_family(["DejaVu Serif", *title.get_family()])
     return info
 
 
@@ -1018,14 +1046,14 @@ def render_plot(df, spec: dict, theme: str | None = None, fmt: str = "svg", dpi:
         from matplotlib.backends.backend_agg import FigureCanvasAgg
         from matplotlib.figure import Figure
 
-        fig = Figure(figsize=(spec["width"], spec["height"]), dpi=100, facecolor="white")
+        fig = Figure(figsize=(spec["width"], spec["height"]), dpi=100, facecolor=get_theme(theme)["bg"])
         FigureCanvasAgg(fig)
         ax = fig.add_subplot(111)
         try:
             info = _draw(fig, ax, df, spec, theme)
             fig.tight_layout()
             buf = io.BytesIO()
-            fig.savefig(buf, format=fmt, dpi=dpi if fmt == "png" else 100, facecolor="white", metadata={"Date": None} if fmt == "svg" else None)
+            fig.savefig(buf, format=fmt, dpi=dpi if fmt == "png" else 100, facecolor=fig.get_facecolor(), metadata={"Date": None} if fmt == "svg" else None)
         except PlotError:
             raise
         except Exception as exc:  # noqa: BLE001 - turn numeric edge cases into a readable message

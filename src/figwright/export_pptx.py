@@ -824,10 +824,13 @@ def plot_to_pptx(df, spec: dict, theme: str | None = None, caption: str = "", di
     from pptx.chart.data import CategoryChartData, XyChartData
     from pptx.dml.color import RGBColor
     from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION, XL_MARKER_STYLE
+    from pptx.enum.dml import MSO_LINE_DASH_STYLE as Dash
+    from pptx.oxml import parse_xml
+    from pptx.oxml.ns import nsdecls
     from pptx.util import Emu, Inches, Pt
 
-    from .plot import chart_data, render_plot
-    from .themes import get_theme
+    from .plot import chart_data, render_plot, series_dash
+    from .themes import get_theme, label_color
 
     data = chart_data(df, spec, theme)
     notes: list[str] = []
@@ -841,6 +844,8 @@ def plot_to_pptx(df, spec: dict, theme: str | None = None, caption: str = "", di
     def rgb(c: str):
         return RGBColor.from_string(c.lstrip("#").upper()[:6])
 
+    slide.background.fill.solid()
+    slide.background.fill.fore_color.rgb = rgb(t["bg"])
     if data is None:
         png, info = render_plot(df, spec, theme, "png", dpi=300)
         from PIL import Image
@@ -884,8 +889,15 @@ def plot_to_pptx(df, spec: dict, theme: str | None = None, caption: str = "", di
                 "pie": XL_CHART_TYPE.DOUGHNUT,
             }[kind]
         chart = slide.shapes.add_chart(ctype, left, top, cw, int(ch), cd).chart
+        # PowerPoint can otherwise paint a white chart area over a dark slide.
+        if t["bg"] != "#ffffff":
+            area = parse_xml(
+                f'<c:spPr {nsdecls("c", "a")}><a:solidFill><a:srgbClr val="{rgb(t["bg"])}"/>'
+                '</a:solidFill><a:ln><a:noFill/></a:ln></c:spPr>'
+            )
+            chart._chartSpace.insert_element_before(area, "c:txPr", "c:externalData", "c:printSettings", "c:extLst")
         chart.font.size = Pt(12)
-        chart.font.name = "Arial"
+        chart.font.name = t.get("font", "Arial").split(",")[0]
         chart.font.color.rgb = ink
         chart.has_title = bool(title)
         if title:
@@ -897,6 +909,7 @@ def plot_to_pptx(df, spec: dict, theme: str | None = None, caption: str = "", di
             chart.legend.position = XL_LEGEND_POSITION.RIGHT
             chart.legend.include_in_layout = False
             chart.legend.font.size = Pt(11)
+            chart.legend.font.color.rgb = ink
         plot = chart.plots[0]
         if kind == "pie":
             plot.vary_by_categories = True
@@ -909,10 +922,20 @@ def plot_to_pptx(df, spec: dict, theme: str | None = None, caption: str = "", di
                 pt = plot.series[0].points[i]
                 pt.format.fill.solid()
                 pt.format.fill.fore_color.rgb = rgb(colors[i % len(colors)])
-                pt.format.line.color.rgb = RGBColor(255, 255, 255)
+                pt.format.line.color.rgb = rgb(t["bg"])
+                pt.data_label.font.color.rgb = rgb(label_color(colors[i % len(colors)]))
         else:
             _axis_look(chart.category_axis, data["xlabel"], ink, 11, log=xy and data["logx"])
             _axis_look(chart.value_axis, data["ylabel"], ink, 11, log=data["logy"])
+            if t.get("grid"):
+                axes = [chart.value_axis]
+                if t["grid"] == "both":
+                    axes.append(chart.category_axis)
+                for axis in axes:
+                    axis.has_major_gridlines = True
+                    line = axis.major_gridlines.format.line
+                    line.width = Pt(0.5)
+                    line.color.rgb = rgb(t["soft"][0])
             if kind == "bar":
                 plot.gap_width = 55
                 plot.overlap = -8 if len(series) > 1 else 0
@@ -939,14 +962,18 @@ def plot_to_pptx(df, spec: dict, theme: str | None = None, caption: str = "", di
                         ser.format.line.fill.background()
                     else:
                         ser.format.line.color.rgb = color
-                        ser.format.line.width = Pt(1.75)
+                        ser.format.line.width = Pt(t.get("edge", 1.75))
+                        dash = series_dash(i, theme, sp["palette"])
+                        if dash != "-":
+                            ser.format.line.dash_style = {"--": Dash.DASH, "-.": Dash.DASH_DOT, ":": Dash.ROUND_DOT}[dash]
                         ser.smooth = False
                     if kind == "scatter" or sp["points"]:
-                        ser.marker.style = XL_MARKER_STYLE.CIRCLE
+                        shapes = ("CIRCLE", "SQUARE", "TRIANGLE", "DIAMOND", "X", "PLUS")
+                        ser.marker.style = getattr(XL_MARKER_STYLE, shapes[i % len(shapes)]) if kind == "line" else XL_MARKER_STYLE.CIRCLE
                         ser.marker.size = 6
                         ser.marker.format.fill.solid()
                         ser.marker.format.fill.fore_color.rgb = color
-                        ser.marker.format.line.color.rgb = RGBColor(255, 255, 255) if kind == "scatter" else color
+                        ser.marker.format.line.color.rgb = rgb(t["bg"]) if kind == "scatter" else color
                     else:
                         ser.marker.style = XL_MARKER_STYLE.NONE
                 errs = row.get("errors")
@@ -954,8 +981,6 @@ def plot_to_pptx(df, spec: dict, theme: str | None = None, caption: str = "", di
                     kept = [e for e, v in zip(errs, row["values"]) if v is not None] if xy else list(errs)
                     _before_data(ser._element, _err_bars_xml(kept, t["ink"].lstrip("#").upper()))
                 if kind == "scatter" and data.get("fit"):
-                    from pptx.oxml.ns import nsdecls
-
                     _before_data(
                         ser._element,
                         f'<c:trendline {nsdecls("c", "a")}><c:spPr><a:ln w="15875"><a:solidFill><a:srgbClr val="{t["ink"].lstrip("#").upper()}"/></a:solidFill>'

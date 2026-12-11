@@ -191,6 +191,7 @@ export function importFigure(file) {
     if (!(await confirmReplacement())) return;
     const data = new FormData();
     data.append('file', file);
+    data.append('theme', state.editor.scene.style.theme);
     busy(file.name);
     const out = await api.form('/api/import', data);
     setProject(null);

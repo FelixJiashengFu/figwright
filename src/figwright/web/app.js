@@ -5,6 +5,7 @@
 import { getLang, name, setLang, t } from './i18n.js';
 import { say } from './notes.js';
 import * as S from './scene.js';
+import { chooseStyle, styleButton, themeById, workflowSample } from './styles.js';
 import { Editor } from './editor.js';
 import { setupPlot } from './plot.js';
 import { setupImageLab } from './imagelab.js';
@@ -450,6 +451,7 @@ function setupDraw() {
   const drawControls = [
     ['kind', ['auto', ...meta.kinds], 'kind', 'auto'],
     ['quality', meta.qualities, 'quality', 'balanced'],
+    ['redraw-style', meta.image_styles, 'style', 'flat'],
     ['ill-style', meta.image_styles, 'style', 'flat'],
     ['cvd', ['', ...meta.cvd_kinds], 'cvd', ''],
     ['add-shape', ['', ...meta.node_types.filter((n) => !['path', 'image'].includes(n))], 'node', ''],
@@ -591,14 +593,21 @@ function setupDraw() {
     } catch (err) { fail(err); }
   });
 
+  const styles = document.getElementById('figure-styles');
+  styles.addEventListener('click', async () => {
+    const id = await chooseStyle(themeSel.value);
+    if (!id || id === themeSel.value) return;
+    themeSel.value = id;
+    themeSel.dispatchEvent(new Event('change'));
+  });
   themeSel.addEventListener('change', async () => {
     const revision = ed.revision;
-    themeSel.disabled = true;
+    styles.disabled = themeSel.disabled = true;
     try {
       const out = await api.send('/api/retheme', { scene: ed.scene, theme: themeSel.value });
       applyDrawResult(out, revision, { keepSelection: true });
     } catch (err) { fail(err); } finally {
-      themeSel.disabled = false;
+      styles.disabled = themeSel.disabled = false;
       themeSel.value = ed.scene.style.theme || meta.default_theme;
     }
   });
@@ -610,23 +619,32 @@ function setupDraw() {
     const style = e.target.checked ? ed.scene.style : null;
     try {
       await api.send('/api/config', { house_style: style }, 'PUT');
+      state.config.house_style = style;
       toast(e.target.checked
         ? (getLang() === 'zh' ? '以后生成的图都沿用这套样式' : 'New figures will follow this style')
         : (getLang() === 'zh' ? '已解除锁定' : 'Unlocked'));
-    } catch (err) { fail(err); }
+    } catch (err) { e.target.checked = !e.target.checked; fail(err); }
   });
 
   // Templates gallery
   const gallery = document.getElementById('templates');
   const drawGallery = () => {
-    gallery.replaceChildren(...meta.templates.map((tpl) => el('button', {
-      title: tpl.label[getLang()], onclick: () => useTemplate(tpl),
+    const theme = themeById(themeSel.value);
+    styleButton(styles, theme.id);
+    const empty = document.getElementById('empty-workflow');
+    empty.innerHTML = workflowSample(theme);
+    empty.style.background = theme.bg;
+    gallery.replaceChildren(...meta.templates.map((tpl, i) => el('button', {
+      title: tpl.desc?.[getLang()] || tpl.label[getLang()], onclick: () => useTemplate(tpl),
     }, [
-      el('span', { html: iconMarkup(tpl.icon) }),
+      el('span', { class: 'template-icon', style: `background:${theme.bg}`, html: iconMarkup(tpl.icon, theme, i % theme.strong.length) }),
       el('span', { text: tpl.label[getLang()] }),
     ])));
   };
-  drawGallery();
+  window.addEventListener('fw:theme', (e) => {
+    themeSel.value = e.detail || meta.default_theme;
+    drawGallery();
+  });
   document.getElementById('open-workflow').addEventListener('click', () => {
     const workflow = meta.templates.find((tpl) => tpl.kind === 'flowchart');
     if (workflow) useTemplate(workflow);
@@ -660,8 +678,8 @@ export function fillIconSelect(select, current) {
   return select;
 }
 
-function iconMarkup(iconName) {
-  const body = S.iconSvg(iconName, 0, 0, 26, '#dbe9f8', '#1b2a4a', '#e8a33d', 2);
+function iconMarkup(iconName, theme, index) {
+  const body = S.iconSvg(iconName, 0, 0, 26, theme.soft[index], theme.line, theme.strong[index], 2);
   return `<svg viewBox="0 0 26 26" width="26" height="26" aria-hidden="true">${body}</svg>`;
 }
 

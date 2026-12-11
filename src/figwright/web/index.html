@@ -78,6 +78,7 @@
         <div><p data-i="draw.canvas">图稿画布</p><h1 id="canvas-title">未命名图稿</h1></div>
       </div>
       <div class="stage-actions">
+        <button id="figure-styles" class="style-button" type="button" aria-haspopup="dialog"></button>
         <button id="new-figure" class="icon-button" data-i-ctrl="draw.new" title="新建图稿" aria-label="新建图稿"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#new"></use></svg></button>
         <button id="save-project" class="action" data-i-ctrl="draw.save"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#save"></use></svg><span data-i="draw.save">存档</span></button>
         <button id="save-project-copy" class="icon-button" data-i-ctrl="draw.saveCopy" title="另存项目" aria-label="另存项目"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/docc-icons.svg#copy"></use></svg></button>
@@ -110,7 +111,7 @@
         <div id="editing" class="editing hidden"><textarea spellcheck="false"></textarea></div>
       </div>
       <div class="empty-state" id="draw-empty">
-        <span class="empty-icon" aria-hidden="true"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#draw"></use></svg></span>
+        <div id="empty-workflow" aria-hidden="true"></div>
         <h2 data-i="draw.empty">新建一张图稿</h2>
         <p data-i="draw.empty.hint">从模板开始，或用工具栏在画布上添加形状和文字。</p>
         <button id="open-workflow" class="action ghost"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#templates"></use></svg><span data-i="draw.openExample">打开流程模板</span></button>
@@ -146,7 +147,7 @@
     </div>
     <div class="pane">
       <div class="pane-head"><h2><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#settings"></use></svg><span data-i="draw.appearance">画布选项</span></h2></div>
-      <div class="prop"><label for="theme" data-i="field.theme">图稿配色</label><select id="theme" aria-label="图稿配色" data-i-label="field.theme"></select></div>
+      <div class="prop"><label for="theme" data-i="field.theme">图稿风格</label><select id="theme" aria-label="图稿风格" data-i-label="field.theme"></select></div>
       <div class="prop"><label for="cvd" data-i="field.cvd">色觉模拟</label><select id="cvd" aria-label="色觉模拟" data-i-label="field.cvd"></select></div>
       <label class="check"><input type="checkbox" id="lock-style"><span data-i="draw.lock">锁定样式</span></label>
       <label class="check"><input type="checkbox" id="show-notes" checked><span data-i="draw.notes">显示批注</span></label>
@@ -181,7 +182,9 @@
   <div class="stage">
     <div class="stage-heading">
       <div class="stage-title"><span class="heading-mark" aria-hidden="true"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#charts"></use></svg></span><h1 data-i="tab.plot">数据图</h1></div>
-      <div class="stage-actions" id="plot-toolbar"></div>
+      <div class="stage-actions" id="plot-toolbar">
+        <button id="plot-styles" class="style-button" type="button" aria-haspopup="dialog"></button>
+      </div>
     </div>
     <div class="canvas-wrap plain"><div id="chart"></div>
       <div class="empty-state">
@@ -227,6 +230,7 @@
       <div class="pane-head"><h2><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#sketch"></use></svg><span data-i="image.redraw">局部重绘</span></h2></div>
       <p class="note" data-i="image.redraw.hint">在图上拖一个框，写一句要改成什么。</p>
       <textarea id="redraw-prompt" data-i-label="field.redraw" aria-label="重绘指令" rows="2" data-i-ph="image.redraw.ph" placeholder="例如：把这块背景换成浅灰"></textarea>
+      <div class="row"><select id="redraw-style" data-i-label="field.illStyle" aria-label="插画样式"></select></div>
       <div class="row"><button id="redraw-go" class="primary grow" data-i="image.redraw.go">重绘选中区域</button></div>
     </div>
   </aside>

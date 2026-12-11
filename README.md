@@ -8,7 +8,7 @@ A local research figure workshop with editable diagram sources, reproducible cha
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB)](https://www.python.org/downloads/)
 [![MIT License](https://img.shields.io/badge/License-MIT-2f855a)](LICENSE)
 
-[快速开始](#quickstart) · [示例与实测数据](#gallery) · [导出与编辑](#formats) · [统计方法](#statistics) · [架构与验证](#development) · [English](#english)
+[快速开始](#quickstart) · [风格预览](#styles) · [示例与实测数据](#gallery) · [导出与编辑](#formats) · [统计方法](#statistics) · [架构与验证](#development) · [English](#english)
 
 <a id="gallery"></a>
 
@@ -168,7 +168,43 @@ figwright refine out/qc.svg "Set font size to 20" -o out/qc-revised.svg
 
 触屏可在画布中拖动图元，使用显式缩放控件。使用键盘时先聚焦画布，再用 `V` 选择、`C` 连线、`T` 加文字、`N` 加批注，方向键微移。`Ctrl/Cmd+Z` 撤销，`Ctrl/Cmd+Shift+Z` 重做，`Ctrl/Cmd+G` 分组。
 
-图形主题为 `ink`、`coral`、`forest`、`mono`、`okabe`。可锁定画布配色和字体等样式供后续绘图使用，也可用色觉模拟检查颜色依赖。对关键分组可同时使用文本、形状或线型。[Okabe–Ito 配色说明](https://jfly.uni-koeln.de/color/)
+<a id="styles"></a>
+
+### 图稿和数据图风格 · Figure and chart styles
+
+点击画布上方的 **风格**，用同一个示例比较 11 套预设。选中后直接应用，按 `Ctrl/Cmd+Z` 撤销。也可以在离线修改框中输入“换成暖纸图鉴风格”。此功能需要运行包含风格选择器的源码版本。
+
+![图稿风格选择器，显示 11 套预设的文字、线条、圆角和配色](docs/assets/figure-styles.png)
+
+| 风格 | 视觉特点 | 适用场景 |
+| --- | --- | --- |
+| 期刊精印 `journal` | 白底、衬线字、细边框 | 论文流程图和多面板图 |
+| 暖纸图鉴 `folio` | 米白纸色、赭红和松绿、左对齐标题 | 教材和图鉴 |
+| 深夜蓝图 `blueprint` | 深蓝底、亮色线条、双向网格 | 投影和深色幻灯片 |
+| 柔彩花园 `bloom` | 大圆角、紫红和薄荷色 | 图文摘要和科普 |
+| 瑞士海报 `swiss` | 直角、粗线、红蓝对比 | 海报和远距离阅读 |
+| 潮汐 `tide` | 浅青底、圆角、水平参考线 | 实验报告和组会 |
+| 墨蓝 `ink`、珊瑚 `coral`、森林 `forest` | 默认墨蓝、暖色和自然色 | 日常画图 |
+| 极简灰 `mono`、色盲友好 `okabe` | 灰度线型或 Okabe–Ito 配色 | 黑白打印和颜色区分 |
+
+数据图默认跟随图稿风格。在数据图页单独选择风格会切换到该套配色，图稿保持原样。点 **跟随图稿风格** 可重新同步。在图形设置里仍可单选配色。热图保留连续色阶，火山图用方向不同的三角标记区分上调和下调。以下为同一份 Mauna Loa 数据的深色版。
+
+![深夜蓝图风格的 Mauna Loa CO₂ 月均浓度折线图](docs/assets/co2-blueprint.png)
+
+Use **Styles** above the canvas or chart. Select **Use figure style** to link charts back to the drawing. The CLI and MCP tools accept the same theme IDs. The font actually used depends on the fonts installed locally.
+
+```bash
+figwright template workflow examples/workflow.json -o workflow.svg --theme journal
+figwright export workflow.svg -o poster.pptx --theme swiss
+figwright plot src/figwright/data/mauna-loa-co2-2024-2026.csv -o co2-blueprint.png \
+  --kind line --x month --y co2_ppm --group year --error none --theme blueprint \
+  --title 'Mauna Loa atmospheric CO₂ by month' --xlabel 'Month' \
+  --ylabel 'Monthly mean CO₂ (ppm)' --dpi 160
+```
+
+图稿切换风格会替换预设值，保留布局以及与原预设不同的自定义字体、线宽和非主题颜色。与预设完全相同的手选值也会跟随切换。已插入的位图保留原色。可锁定样式供后续绘图使用，也可用色觉模拟检查颜色依赖。[Okabe–Ito 配色说明](https://jfly.uni-koeln.de/color/)
+
+AI 插画与局部重绘有独立的 10 种选项，包括等轴测、铜版雕刻、技术蓝图、剖面透视和剪纸拼贴。选项会改变提交给图像模型的描述，实际画面由所接模型生成。离线演示仍使用占位图。
 
 ### 六种模板
 

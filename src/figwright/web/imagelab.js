@@ -134,7 +134,7 @@ async function redraw() {
   const revision = lab.revision;
   try {
     const out = await runJob(() => api.send('/api/redraw', {
-      image: lab.full || lab.current, box: lab.box, prompt, style: 'flat',
+      image: lab.full || lab.current, box: lab.box, prompt, style: document.getElementById('redraw-style').value,
     }), zh() ? '重绘中…' : 'Redrawing...');
     if (!out || revision !== lab.revision) return;
     const file = dataUrlToFile(out.image, 'redrawn.png');

@@ -212,9 +212,9 @@ def build_prisma(content: dict, theme: str | None = None) -> dict:
         rh = c.text_size(right, inner, fs)[1] + 24 if right else 0.0
         h = max(lh, rh, 58.0)
         lalign = "left" if (i == 0) else "center"
-        c.add("rect", x_left, y + (h - lh) / 2, BOX_W, lh, id=rid, text=left, fontSize=fs, align=lalign, fill="#ffffff", stroke=c.line, strokeWidth=1.5, rx=4, role="prisma-box")
+        c.add("rect", x_left, y + (h - lh) / 2, BOX_W, lh, id=rid, text=left, fontSize=fs, align=lalign, fill=c.bg, stroke=c.line, strokeWidth=1.5, role="prisma-box")
         if right:
-            c.add("rect", x_right, y + (h - rh) / 2, BOX_W, rh, id=f"{rid}_out", text=right, fontSize=fs, align=ralign, fill="#ffffff", stroke=c.line, strokeWidth=1.5, rx=4, role="prisma-side")
+            c.add("rect", x_right, y + (h - rh) / 2, BOX_W, rh, id=f"{rid}_out", text=right, fontSize=fs, align=ralign, fill=c.bg, stroke=c.line, strokeWidth=1.5, role="prisma-side")
             c.edge(rid, f"{rid}_out", fromSide="right", toSide="left", width=1.5)
         spans.setdefault(phase, [y, y + h])[1] = y + h
         y += h + ROW_GAP
@@ -228,7 +228,7 @@ def build_prisma(content: dict, theme: str | None = None) -> dict:
         cx, cy = MARGIN + PHASE_W / 2, (y0 + y1) / 2
         # A short phase (one row of boxes) needs a smaller label, or the word would wrap.
         label_fs = max(8.0, min(float(fs), (length - 24) / max(0.1, text_width(T[phase], 1.0, True))))
-        c.add("rect", cx - length / 2, cy - PHASE_W / 2, length, PHASE_W, id=f"phase_{phase}", text=T[phase], rotation=-90, fill=c.soft(0), stroke=c.strong(0), strokeWidth=1.5, rx=8, fontSize=round(label_fs, 1), fontWeight="bold", role="phase")
+        c.add("rect", cx - length / 2, cy - PHASE_W / 2, length, PHASE_W, id=f"phase_{phase}", text=T[phase], rotation=-90, fill=c.soft(0), stroke=c.strong(0), strokeWidth=1.5, fontSize=round(label_fs, 1), fontWeight="bold", role="phase")
 
     scene = c.finish(width, y - ROW_GAP + MARGIN)
     if warnings:

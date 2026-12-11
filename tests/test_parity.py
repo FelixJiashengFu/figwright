@@ -77,7 +77,8 @@ def every_shape_scene() -> dict:
 def scenes() -> list[dict]:
     out = [every_shape_scene()]
     for kind, prompt in PROMPTS.items():
-        out.append(normalize_scene(BUILDERS[kind](offline.content_for(kind, prompt), None)))
+        for theme in (None, "journal", "blueprint", "swiss", "bloom"):
+            out.append(normalize_scene(BUILDERS[kind](offline.content_for(kind, prompt), theme)))
     return out
 
 

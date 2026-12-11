@@ -59,9 +59,9 @@ def build_workflow(content: dict, theme: str | None = None) -> dict:
         y = top + r * (card_h + GAP_Y)
         k = i
         g = f"s{i + 1}"
-        c.add("rect", x, y, CARD_W, card_h, id=g, fill="#ffffff", stroke=c.strong(k), rx=14, group=g, role="card")
+        c.add("rect", x, y, CARD_W, card_h, id=g, fill=c.bg, stroke=c.strong(k), group=g, role="card")
         c.add("icon", x + (CARD_W - ICON) / 2, y + 18, ICON, ICON, icon=s["icon"], fill=c.soft(k), accent=c.strong(k), group=g)
-        c.add("ellipse", x + 10, y + 10, 28, 28, fill=c.strong(k), stroke="none", text=str(i + 1), color="#ffffff", fontWeight="bold", fontSize=14, group=g)
+        c.add("ellipse", x + 10, y + 10, 28, 28, fill=c.strong(k), stroke="none", text=str(i + 1), color=c.on_strong(k), fontWeight="bold", fontSize=14, group=g, role="step-number")
         ty = y + 18 + ICON + 12
         c.add("text", x + 12, ty, inner, title_h, text=s["title"], fontWeight="bold", valign="top", group=g)
         if s["detail"]:
