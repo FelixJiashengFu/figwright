@@ -4,6 +4,8 @@
     figwright generate "A -> B"    text to figure (format follows the file name)
     figwright export fig.svg -o fig.pptx
     figwright plot data.csv -o chart.pptx --kind bar --stats
+    figwright plot chart.fwchart.json -o revised.svg --theme journal
+    figwright proofs chart.fwchart.json --themes proof aurora -o compare.zip
     figwright vectorize logo.png -o logo.svg
     figwright enhance photo.jpg -o photo.tif --whiten --width-mm 89 --dpi 600
     figwright doctor               check the installation
@@ -56,7 +58,7 @@ def _fmt_of(path: Path, explicit: str | None, allowed: tuple[str, ...]) -> str:
     return fmt
 
 
-def load_scene(path: Path) -> dict:
+def load_scene(path: Path, *, payload: bytes | None = None) -> dict:
     """Read a figure from a Figwright SVG (the scene travels inside it) or a JSON file."""
     from .render import extract_scene_from_svg
     from .scene import normalize_scene
@@ -64,12 +66,14 @@ def load_scene(path: Path) -> dict:
     path = path.expanduser()
     if not path.is_file():
         raise CliError(f"No such file: {path}")
-    text = path.read_text(encoding="utf-8-sig", errors="replace")
+    text = (payload if payload is not None else path.read_bytes()).decode("utf-8-sig", errors="replace")
     if text.lstrip()[:1] == "{":
         try:
             raw = json.loads(text)
         except ValueError as exc:
             raise CliError(f"{path} is not valid JSON ({exc}).") from None
+        if isinstance(raw, dict) and raw.get("app") == "figwright-chart":
+            raise CliError("Use figwright plot to open a chart project.")
         if isinstance(raw, dict) and isinstance(raw.get("scene"), dict):
             raw = raw["scene"]
     else:
@@ -202,6 +206,33 @@ def cmd_export(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_proofs(args: argparse.Namespace) -> int:
+    """Share the same privacy and palette choices as the browser's SVG bundle."""
+    from . import chart_project, variants
+
+    source, out = Path(args.source).expanduser(), Path(args.output).expanduser()
+    if not source.is_file():
+        raise CliError(f"No such file: {source}")
+    if out.suffix.lower() != ".zip" or out.resolve() == source.resolve():
+        raise CliError("Choose a separate .zip file for the proofs.")
+    payload = None
+    if source.suffix.lower() == ".json":
+        with source.open("rb") as f:
+            payload = f.read(chart_project.MAX_BYTES + 1)
+    if payload is not None and chart_project.is_project(source.name, payload):
+        table, project = chart_project.loads(payload)
+        data = variants.svg_proofs(args.themes, table=table, spec=project["spec"])
+    else:
+        if payload is not None and len(payload) > chart_project.MAX_BYTES:
+            payload = None  # Existing editable figures can be larger than chart projects.
+        scene = load_scene(source, payload=payload)
+        if not scene["nodes"] and not scene["edges"]:
+            raise CliError("Open a nonempty Figwright figure or a .fwchart.json project.")
+        data = variants.svg_proofs(args.themes, scene=scene)
+    _write(out, data)
+    return 0
+
+
 def cmd_template(args: argparse.Namespace) -> int:
     from .builders import BUILDERS
     from .lint import autofix, lint
@@ -238,18 +269,59 @@ def cmd_lint(args: argparse.Namespace) -> int:
 
 # ---------------------------------------------------------------------------------- plots
 def cmd_plot(args: argparse.Namespace) -> int:
-    from . import plot
+    from . import chart_project, plot
 
     p = Path(args.table).expanduser()
     if not p.is_file():
         raise CliError(f"No such file: {p}")
-    df = plot.load_table(p.name, p.read_bytes(), args.sheet)
-    spec: dict[str, Any] = {}
+    out = Path(args.output).expanduser()
+    project_path = Path(args.save_project).expanduser() if args.save_project else None
+    if project_path and not project_path.name.lower().endswith(chart_project.SUFFIX):
+        raise CliError(f"Use a {chart_project.SUFFIX} filename for --save-project.")
+    if chart_project.is_project(out.name):
+        raise CliError("Use -o for the rendered chart and --save-project for the .fwchart.json file.")
+    paths = [p, out] + ([project_path] if project_path else [])
+    if len({path.resolve() for path in paths}) != len(paths):
+        raise CliError("Use separate files for the input, chart and saved project.")
+    fmt = _fmt_of(out, args.format, ("svg", "png", "pdf", "pptx"))
+    theme = args.theme
+    limit = chart_project.MAX_BYTES if p.suffix.lower() == ".json" else plot.MAX_BYTES
+    with p.open("rb") as f:
+        raw = f.read(limit + 1)
+    if chart_project.is_project(p.name, raw):
+        if args.sheet is not None:
+            raise CliError("A chart project contains one table. Use --sheet with a workbook.")
+        df, project = chart_project.loads(raw)
+        csv = project["csv"]
+        spec = project["spec"]
+        theme = theme or project["theme"]
+        source = project["source"]
+        if project["version"] != __version__:
+            _say(f"  note: project saved by Figwright {project['version']}, now using {__version__}")
+    else:
+        df = plot.load_table(p.name, raw, args.sheet)
+        spec = {}
+        source = p.name
+        if project_path:
+            if p.suffix.lower() in (".xlsx", ".xlsm") and args.source is None:
+                sheet = args.sheet or next(iter(plot.sheet_names(p.name, raw)), "")
+                if sheet:
+                    source += f" · {sheet}"
+            # Draw from exactly the same cleaned CSV that will be reopened.
+            csv = plot.table_csv(df)
+            df = plot.load_table("chart.csv", csv.encode("utf-8"))
+    if args.source is not None:
+        if not project_path:
+            raise CliError("--source requires --save-project.")
+        source = args.source
     if args.spec:
         try:
-            spec = json.loads(args.spec)
+            patch = json.loads(args.spec)
         except ValueError as exc:
             raise CliError(f"--spec is not valid JSON ({exc}).") from None
+        if not isinstance(patch, dict):
+            raise CliError("--spec must be a JSON object.")
+        spec.update(patch)
     if args.ask:
         from .generate import suggest_plot
 
@@ -265,17 +337,18 @@ def cmd_plot(args: argparse.Namespace) -> int:
             spec[flag] = True
     if args.no_points:
         spec["points"] = False
-    out = Path(args.output)
-    fmt = _fmt_of(out, args.format, ("svg", "png", "pdf", "pptx"))
-    data, info = plot.render_plot(df, spec, args.theme, "svg" if fmt == "pptx" else fmt, dpi=int(args.dpi))
+    data, info = plot.render_plot(df, spec, theme, "svg" if fmt == "pptx" else fmt, dpi=int(args.dpi))
+    if project_path:
+        project_data = chart_project.dumps(csv, info["spec"], theme, source)
     if fmt == "pptx":
         from .export_pptx import plot_to_pptx
 
-        data, notes = plot_to_pptx(df, spec, args.theme, caption=plot.caption(info, args.lang))
-        _write(out, data)
+        data, notes = plot_to_pptx(df, spec, theme, caption=plot.caption(info, args.lang))
         _report(notes)
-    else:
-        _write(out, data)
+    _write(out, data)
+    if project_path:
+        _say("  note: the project includes the complete imported table, including unused columns and the source label")
+        _write(project_path, project_data)
     s = info["spec"]
     _say(f"  {s['kind']} chart: x = {s['x']}, y = {', '.join(s['y']) or '-'}" + (f", grouped by {s['group']}" if s["group"] else ""))
     _report((info.get("notes") or []) + list((info.get("stats") or {}).get("notes", [])))
@@ -486,6 +559,12 @@ def build_parser() -> argparse.ArgumentParser:
     size_args(p)
     p.set_defaults(func=cmd_export)
 
+    p = sub.add_parser("proofs", help="compare themes in a ZIP of SVGs without notes or embedded projects")
+    p.add_argument("source", help="an editable Figwright scene or a .fwchart.json project")
+    p.add_argument("--themes", nargs="+", choices=sorted(THEMES), required=True, help="one to six distinct styles")
+    p.add_argument("-o", "--output", required=True, help="output .zip file")
+    p.set_defaults(func=cmd_proofs)
+
     p = sub.add_parser("template", help="lay out structured content (JSON) with a builder, no model involved")
     p.add_argument("kind", choices=("flowchart", "workflow", "pathway", "abstract", "poster", "prisma"))
     p.add_argument("content", help="JSON file; see docs/templates.md for the shape of each kind")
@@ -499,7 +578,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_lint)
 
     p = sub.add_parser("plot", help="table to chart, with statistics")
-    p.add_argument("table", help="CSV, TSV, XLSX or JSON")
+    p.add_argument("table", help="CSV, TSV, XLSX, JSON or a .fwchart.json chart project")
+    p.add_argument("--save-project", metavar="FILE.fwchart.json", help="also save a portable chart project including the complete imported table")
+    p.add_argument("--source", help="source label saved in the project, e.g. a DOI (defaults to the input filename)")
     p.add_argument("-o", "--output", required=True, help=".svg, .png, .pdf or .pptx (a native, editable chart where PowerPoint has one)")
     p.add_argument("--format", default=None, choices=("svg", "png", "pdf", "pptx"))
     p.add_argument("--sheet", default=None)

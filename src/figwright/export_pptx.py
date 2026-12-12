@@ -765,7 +765,7 @@ def scene_to_pptx(scene: dict, include_notes: bool = False, disclosure: str = ""
 
 
 # ------------------------------------------------------------------------------ charts
-def _err_bars_xml(plus: list[float], color: str) -> str:
+def _err_bars_xml(plus: list[float], color: str, width: int) -> str:
     from pptx.oxml.ns import nsdecls
 
     pts = "".join(f'<c:pt idx="{i}"><c:v>{v:.6g}</c:v></c:pt>' for i, v in enumerate(plus))
@@ -773,7 +773,7 @@ def _err_bars_xml(plus: list[float], color: str) -> str:
     return (
         f'<c:errBars {nsdecls("c", "a")}><c:errDir val="y"/><c:errBarType val="both"/><c:errValType val="cust"/><c:noEndCap val="0"/>'
         f"<c:plus>{lit}</c:plus><c:minus>{lit}</c:minus>"
-        f'<c:spPr><a:ln w="9525"><a:solidFill><a:srgbClr val="{color}"/></a:solidFill></a:ln></c:spPr></c:errBars>'
+        f'<c:spPr><a:ln w="{width}"><a:solidFill><a:srgbClr val="{color}"/></a:solidFill></a:ln></c:spPr></c:errBars>'
     )
 
 
@@ -789,7 +789,7 @@ def _before_data(ser_el, xml: str) -> None:
             return
 
 
-def _axis_look(axis, title: str, ink, size: int, log: bool = False) -> None:
+def _axis_look(axis, title: str, ink, size: float, log: bool = False) -> None:
     from pptx.oxml import parse_xml
     from pptx.oxml.ns import nsdecls, qn
     from pptx.util import Pt
@@ -812,6 +812,27 @@ def _axis_look(axis, title: str, ink, size: int, log: bool = False) -> None:
             scaling.insert(0, parse_xml(f'<c:logBase {nsdecls("c")} val="10"/>'))
 
 
+def _bar_look(target, index: int, color, ink, width: float, contrast: bool) -> None:
+    """Apply the same series or category pattern to each editable bar."""
+    from pptx.enum.dml import MSO_PATTERN as Pattern
+    from pptx.util import Pt
+
+    patterns = (None, Pattern.UPWARD_DIAGONAL, Pattern.DOWNWARD_DIAGONAL,
+                Pattern.DIAGONAL_CROSS, Pattern.HORIZONTAL, Pattern.VERTICAL)
+    hatch = patterns[index % len(patterns)] if contrast else None
+    fill = target.format.fill
+    if hatch is None:
+        fill.solid()
+        fill.fore_color.rgb = color
+    else:
+        fill.patterned()
+        fill.pattern = hatch
+        fill.fore_color.rgb = ink
+        fill.back_color.rgb = color
+    target.format.line.color.rgb = ink
+    target.format.line.width = Pt(width)
+
+
 def plot_to_pptx(df, spec: dict, theme: str | None = None, caption: str = "", disclosure: str = "") -> tuple[bytes, list[str]]:
     """One slide with the chart. Returns ``(file bytes, notes)``.
 
@@ -829,7 +850,7 @@ def plot_to_pptx(df, spec: dict, theme: str | None = None, caption: str = "", di
     from pptx.oxml.ns import nsdecls
     from pptx.util import Emu, Inches, Pt
 
-    from .plot import chart_data, render_plot, series_dash
+    from .plot import chart_data, chart_grid, render_plot, series_dash
     from .themes import get_theme, label_color
 
     data = chart_data(df, spec, theme)
@@ -861,6 +882,9 @@ def plot_to_pptx(df, spec: dict, theme: str | None = None, caption: str = "", di
         kind = data["kind"]
         title = data["title"]
         sp = data["spec"]
+        fs = sp["font_size"] or 12
+        lw = sp["line_width"]
+        contrast = sp["line_style"] == "contrast"
         ratio = sp["width"] / sp["height"]
         ch = min(Inches(6.7), Inches(12.2) / ratio)
         cw = int(ch * ratio)
@@ -896,40 +920,51 @@ def plot_to_pptx(df, spec: dict, theme: str | None = None, caption: str = "", di
                 '</a:solidFill><a:ln><a:noFill/></a:ln></c:spPr>'
             )
             chart._chartSpace.insert_element_before(area, "c:txPr", "c:externalData", "c:printSettings", "c:extLst")
-        chart.font.size = Pt(12)
+        chart.font.size = Pt(fs)
         chart.font.name = t.get("font", "Arial").split(",")[0]
         chart.font.color.rgb = ink
         chart.has_title = bool(title)
         if title:
             chart.chart_title.text_frame.text = title
             run = chart.chart_title.text_frame.paragraphs[0].runs[0]
-            run.font.size, run.font.bold, run.font.color.rgb = Pt(16), True, ink
+            run.font.size, run.font.bold, run.font.color.rgb = Pt(fs + 2 if sp["font_size"] else 16), True, ink
         chart.has_legend = kind == "pie" or len(series) > 1 or (kind == "line" and bool(sp["group"]))
         if chart.has_legend:
             chart.legend.position = XL_LEGEND_POSITION.RIGHT
             chart.legend.include_in_layout = False
-            chart.legend.font.size = Pt(11)
+            chart.legend.font.size = Pt(fs - 1)
             chart.legend.font.color.rgb = ink
         plot = chart.plots[0]
         if kind == "pie":
             plot.vary_by_categories = True
             plot.has_data_labels = True
-            labels = plot.data_labels
-            labels.show_percentage, labels.show_value, labels.show_category_name = True, False, False
-            labels.number_format, labels.number_format_is_linked = "0.0%", False
-            labels.font.size = Pt(11)
+            from pptx.chart.datalabel import DataLabels
+
+            # Setting a point font creates series and point defaults that
+            # otherwise override showPercent with the raw workbook value.
+            for labels in (plot.data_labels, DataLabels(plot.series[0]._element.get_or_add_dLbls())):
+                labels.show_percentage, labels.show_value, labels.show_category_name = True, False, False
+                labels.number_format, labels.number_format_is_linked = "0.0%", False
+                labels.font.size = Pt(fs - 1)
             for i in range(len(data["categories"])):
                 pt = plot.series[0].points[i]
                 pt.format.fill.solid()
                 pt.format.fill.fore_color.rgb = rgb(colors[i % len(colors)])
                 pt.format.line.color.rgb = rgb(t["bg"])
-                pt.data_label.font.color.rgb = rgb(label_color(colors[i % len(colors)]))
+                if lw:
+                    pt.format.line.width = Pt(lw)
+                label = pt.data_label
+                label.font.size = Pt(fs - 1)
+                label.font.color.rgb = rgb(label_color(colors[i % len(colors)]))
+                for flag in label._dLbl.xpath("c:showVal | c:showPercent"):
+                    flag.getparent().remove(flag)
         else:
-            _axis_look(chart.category_axis, data["xlabel"], ink, 11, log=xy and data["logx"])
-            _axis_look(chart.value_axis, data["ylabel"], ink, 11, log=data["logy"])
-            if t.get("grid"):
+            _axis_look(chart.category_axis, data["xlabel"], ink, fs - 1, log=xy and data["logx"])
+            _axis_look(chart.value_axis, data["ylabel"], ink, fs - 1, log=data["logy"])
+            grid = chart_grid(sp, t)
+            if grid:
                 axes = [chart.value_axis]
-                if t["grid"] == "both":
+                if grid == "both":
                     axes.append(chart.category_axis)
                 for axis in axes:
                     axis.has_major_gridlines = True
@@ -944,46 +979,39 @@ def plot_to_pptx(df, spec: dict, theme: str | None = None, caption: str = "", di
                 color = rgb(colors[i % len(colors)])
                 row = series[i]
                 if kind == "bar":
-                    ser.format.fill.solid()
-                    ser.format.fill.fore_color.rgb = color
-                    ser.format.line.color.rgb = ink
-                    ser.format.line.width = Pt(0.75)
+                    _bar_look(ser, i, color, ink, lw or 0.75, contrast)
                     if data["vary"]:
                         for j, v in enumerate(row["values"]):
                             if v is None:
                                 continue
-                            pt = ser.points[j]
-                            pt.format.fill.solid()
-                            pt.format.fill.fore_color.rgb = rgb(colors[j % len(colors)])
-                            pt.format.line.color.rgb = ink
-                            pt.format.line.width = Pt(0.75)
+                            _bar_look(ser.points[j], j, rgb(colors[j]), ink, lw or 0.75, contrast)
                 else:
                     if kind == "scatter":
                         ser.format.line.fill.background()
                     else:
                         ser.format.line.color.rgb = color
-                        ser.format.line.width = Pt(t.get("edge", 1.75))
-                        dash = series_dash(i, theme, sp["palette"])
+                        ser.format.line.width = Pt(lw or t.get("edge", 1.75))
+                        dash = series_dash(i, theme, sp["palette"], sp["line_style"])
                         if dash != "-":
                             ser.format.line.dash_style = {"--": Dash.DASH, "-.": Dash.DASH_DOT, ":": Dash.ROUND_DOT}[dash]
                         ser.smooth = False
                     if kind == "scatter" or sp["points"]:
                         shapes = ("CIRCLE", "SQUARE", "TRIANGLE", "DIAMOND", "X", "PLUS")
-                        ser.marker.style = getattr(XL_MARKER_STYLE, shapes[i % len(shapes)]) if kind == "line" else XL_MARKER_STYLE.CIRCLE
-                        ser.marker.size = 6
+                        ser.marker.style = getattr(XL_MARKER_STYLE, shapes[i % len(shapes)]) if kind == "line" or contrast else XL_MARKER_STYLE.CIRCLE
+                        ser.marker.size = round(sp["marker_size"] or 6)
                         ser.marker.format.fill.solid()
                         ser.marker.format.fill.fore_color.rgb = color
-                        ser.marker.format.line.color.rgb = rgb(t["bg"]) if kind == "scatter" else color
+                        ser.marker.format.line.color.rgb = rgb(t["bg"]) if kind == "scatter" and ser.marker.style not in (XL_MARKER_STYLE.X, XL_MARKER_STYLE.PLUS) else color
                     else:
                         ser.marker.style = XL_MARKER_STYLE.NONE
                 errs = row.get("errors")
                 if errs and any(e > 0 for e in errs):
                     kept = [e for e, v in zip(errs, row["values"]) if v is not None] if xy else list(errs)
-                    _before_data(ser._element, _err_bars_xml(kept, t["ink"].lstrip("#").upper()))
+                    _before_data(ser._element, _err_bars_xml(kept, t["ink"].lstrip("#").upper(), int(Pt(lw or 0.75))))
                 if kind == "scatter" and data.get("fit"):
                     _before_data(
                         ser._element,
-                        f'<c:trendline {nsdecls("c", "a")}><c:spPr><a:ln w="15875"><a:solidFill><a:srgbClr val="{t["ink"].lstrip("#").upper()}"/></a:solidFill>'
+                        f'<c:trendline {nsdecls("c", "a")}><c:spPr><a:ln w="{int(Pt(lw or 1.25))}"><a:solidFill><a:srgbClr val="{t["ink"].lstrip("#").upper()}"/></a:solidFill>'
                         '<a:prstDash val="dash"/></a:ln></c:spPr><c:trendlineType val="linear"/><c:dispRSqr val="0"/><c:dispEq val="0"/></c:trendline>',
                     )
             if kind == "scatter" and sp["fit"] and not data.get("fit"):

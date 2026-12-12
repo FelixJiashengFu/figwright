@@ -1,7 +1,8 @@
 # Plotting tables · 表格作图
 
-Keep the source table, the plot specification and the version of Figwright to
-reproduce a chart. The Charts panel, CLI and MCP share the plotting engine.
+Save a [portable chart project](chart-projects.md) to keep the source values,
+the plot specification and the Figwright version together. [Portable chart projects](chart-projects.md) store these
+together. The Charts panel, CLI and MCP share the plotting engine.
 
 ## Input and column types
 
@@ -57,7 +58,75 @@ strict. Values outside `0 < p ≤ 1` cannot be drawn on this axis. The volcano p
 uses the probabilities you supply. Include their calculation or adjustment
 method in the figure legend.
 
+## Publication settings · 出版设置
+
+Open **Charts → Publication** in the inspector. Set width and height in
+millimetres or apply a preset, then check the output at its intended size.
+Long titles and dense tick labels may need more room. Leave a point-size
+field empty to restore its automatic setting.
+
+在「数据图」的「出版设置」里选择版式，或直接填写宽高（毫米）。展开「逐项调色」
+可单独调整各系列的颜色，也能粘贴色号。清空色号即可恢复该项默认配色。黑白打印时，建议用「系列区分」给折线增加不同线型、
+给柱图增加纹理或给散点图增加不同点形。设置会随图表工程保存。PNG 分辨率是单独的
+导出选项，面板会显示预计像素尺寸。
+
+| Starting point | Size (mm) | Axis label (pt) | Stroke (pt) | Marker (pt) |
+| --- | --- | --- | --- | --- |
+| Single column | 85 × 64 | 8 | 1.2 | 3 |
+| Double column | 180 × 120 | 10 | 1.6 | 4.5 |
+| Slides (16∶9) | 254 × 142.875 | 14 | 2.4 | 7 |
+
+The spec uses inches for `width` and `height` (mm divided by 25.4).
+PowerPoint fits the chart to a widescreen slide at this aspect ratio.
+Use SVG or PDF for actual print dimensions. PNG resolution can be set
+separately at export. An image may have up to 80 megapixels and 16,000
+pixels per side.
+
+Try the bundled simulated dose response at single-column size from the repository root.
+
+```bash
+figwright plot examples/dose-response.csv -o single-column.svg --spec \
+  '{"kind":"line","x":"concentration_uM","y":["response_percent"],"logx":true,"xlabel":"Concentration (µM)","ylabel":"Response (%)","width":3.3464567,"height":2.519685,"font_size":8,"line_width":1.2,"marker_size":3,"grid":"y","colors":["#167564"]}'
+```
+
+| Spec key | Values and effect |
+| --- | --- |
+| `font_size` | 5–24 pt for axis labels. Ticks and legends use smaller text and titles use larger text. |
+| `line_width` | 0.25–6 pt for data strokes such as line series, bar outlines or a scatter fit. |
+| `marker_size` | 2–24 pt for markers, rounded to whole points in native PowerPoint charts. |
+| `line_style` | `auto` keeps the theme defaults. `contrast` alternates dashes, bar hatches or scatter symbols. `solid` forces solid line series. |
+| `grid` | `theme`, `none`, `y` (horizontal) or `both`. Does not apply to pie charts or heat maps. |
+| `colors` | Ordered RGB overrides, e.g. `[null, "#ab32ef"]` changes just the second series. Single-series bar, box, violin and pie charts use category order. Volcano plots use non-significant, down, up. |
+| `cmap` | Heat map only. `auto`, `viridis`, `cividis`, `magma`, `RdBu_r` or `PuOr`. When both signs occur, the range is symmetric around zero. |
+
+Colors follow drawing order. Check assignments after changing grouping or
+sorting the table. Selecting a new chart theme or palette in the workshop
+resets these overrides. Native PowerPoint charts retain editable styles, with
+some differences in symbol shapes, hatch density and text layout.
+
+## Comparing styles
+
+Use **Styles → Compare** to preview a theme on the current data. Star one
+to six styles for a ZIP of SVGs and a checksum manifest. Both preview and
+export replace individual overrides with the theme palette. Colour-vision
+simulations apply only on screen. Keep your original project for editing.
+
+```bash
+figwright proofs examples/mauna-loa.fwchart.json --themes proof aurora slate -o charts.zip
+figwright template workflow examples/workflow.json -o workflow.svg
+figwright proofs workflow.svg --themes journal atlas orchid -o figures.zip
+```
+
 ## Statistics and output
+
+- A scatter plot supports up to 10 groups and a histogram up to 6. Bar,
+  box and violin plots support up to 8 groups and 40 X categories. Heat maps
+  accept up to 200 nonempty rows. Filter or aggregate larger inputs first.
+  These limits are checked before displaying a partial chart. Native scatter
+  exports include the data beyond the former 4,000-point cutoff.
+- A pie chart rejects negative category totals. Above ten positive categories,
+  it combines all but the largest nine into one sector.
+
 
 - Bars use SEM by default. Lines can show a band around the mean. Use
   `--error none` with observations that already represent published aggregates.

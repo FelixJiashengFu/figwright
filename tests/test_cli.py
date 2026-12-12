@@ -41,7 +41,7 @@ def test_the_version_is_printed_and_the_program_stops(capsys):
 
 def test_every_subcommand_is_reachable():
     actions = cli.build_parser()._subparsers._group_actions[0].choices
-    assert set(actions) == {"serve", "generate", "refine", "export", "template", "lint",
+    assert set(actions) == {"serve", "generate", "refine", "export", "proofs", "template", "lint",
                             "plot", "vectorize", "enhance", "config", "doctor", "mcp"}
 
 
@@ -55,7 +55,7 @@ def test_an_unknown_subcommand_is_refused(capsys):
 def test_every_subcommand_explains_itself():
     """A help text with no examples is how a tool goes unused."""
     text = cli.build_parser().format_help()
-    for word in ("generate", "export", "plot", "doctor"):
+    for word in ("generate", "export", "proofs", "plot", "doctor"):
         assert word in text
     assert "figwright" in cli.__doc__ and "-o fig.pptx" in cli.__doc__
 

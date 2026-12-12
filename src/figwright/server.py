@@ -32,7 +32,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import __version__, export_share, generate, offline, plot, raster, render, store, vectorize
+from . import __version__, chart_project, export_share, generate, offline, plot, raster, render, store, variants, vectorize
 from .builders import BUILDERS
 from .config import PRESETS, ROLES, ConfigError, load_config, patch_config, provider_settings, public_config
 from .examples import EXAMPLES, TEMPLATE_FORMS
@@ -289,6 +289,10 @@ def meta_payload(cfg: dict) -> dict:
         "edge_routings": list(EDGE_ROUTINGS),
         "qualities": list(generate.QUALITIES),
         "image_styles": list(generate.IMAGE_STYLES),
+        "image_prompt_prefixes": {
+            style: {mode: generate.image_prompt("", style, redraw=mode == "redraw") for mode in ("ill", "redraw")}
+            for style in generate.IMAGE_STYLES
+        },
         "plot_kinds": list(plot.KINDS),
         "plot_errors": list(plot.ERRORS),
         "plot_palettes": list(plot.PALETTES),
@@ -298,7 +302,7 @@ def meta_payload(cfg: dict) -> dict:
         "examples": EXAMPLES,
         "templates": TEMPLATE_FORMS,
         "refine_help": offline.REFINE_HELP,
-        "limits": {"upload_mb": MAX_UPLOAD // (1024 * 1024), "table_mb": plot.MAX_BYTES // (1024 * 1024)},
+        "limits": {"upload_mb": MAX_UPLOAD // (1024 * 1024), "table_mb": plot.MAX_BYTES // (1024 * 1024), "proof_themes": variants.MAX_THEMES},
     }
 
 
@@ -592,6 +596,22 @@ def create_app(token: str | None = None, allow_remote: bool = False) -> FastAPI:
         scene = _scene(b)
         return {"scene": await call(lambda: normalize_scene(retheme(scene, theme)))}
 
+    @app.post("/api/styles/proofs")
+    async def style_proofs(request: Request) -> Response:
+        b = await _json(request)
+
+        def work() -> Response:
+            if "scene" in b and "csv" not in b:
+                data = variants.svg_proofs(b.get("themes"), scene=_scene(b))
+            elif "csv" in b and "scene" not in b:
+                spec = b.get("spec") if isinstance(b.get("spec"), dict) else {}
+                data = variants.svg_proofs(b.get("themes"), table=_table(b), spec=spec)
+            else:
+                raise ApiError(400, "bad_input", "Choose one figure or table for the proofs.")
+            return _file(data, "application/zip", "figwright-styles", "zip")
+
+        return await call(work)
+
     @app.post("/api/normalize")
     async def api_normalize(request: Request) -> dict:
         return {"scene": _scene(await _json(request))}
@@ -610,6 +630,8 @@ def create_app(token: str | None = None, allow_remote: bool = False) -> FastAPI:
                     raw = json.loads(data.decode("utf-8-sig"))
                 except (ValueError, UnicodeDecodeError):
                     raise ApiError(400, "bad_file", "This file is not a Figwright figure (JSON could not be read).") from None
+                if isinstance(raw, dict) and raw.get("app") == "figwright-chart":
+                    raise ApiError(400, "bad_file", "Open this chart project in Charts / 请到数据图面板打开图表工程。")
                 if isinstance(raw, dict) and isinstance(raw.get("scene"), dict):
                     raw = raw["scene"]
                 if not isinstance(raw, dict) or not isinstance(raw.get("nodes"), list):
@@ -695,13 +717,21 @@ def create_app(token: str | None = None, allow_remote: bool = False) -> FastAPI:
     @app.post("/api/plot/table")
     async def plot_table(file: UploadFile | None = File(None), text: str = Form(""), sheet: str = Form("")) -> dict:
         if file is not None and file.filename:
-            name, data = await _upload(file, plot.MAX_BYTES)
+            limit = chart_project.MAX_BYTES if file.filename.lower().endswith(".json") else plot.MAX_BYTES
+            name, data = await _upload(file, limit)
         elif text.strip():
             name, data = "pasted.txt", text.encode("utf-8")
         else:
             raise ApiError(400, "no_table", "Choose a file or paste a table.")
 
         def work() -> dict:
+            if chart_project.is_project(name, data):
+                df, project = chart_project.loads(data)
+                return {
+                    **table_payload(df),
+                    "csv": project["csv"],
+                    "project": {k: project[k] for k in ("theme", "spec", "source", "version")},
+                }
             df = plot.load_table(name, data, sheet or None)
             notes = []
             if len(df) > 20000:
@@ -720,7 +750,12 @@ def create_app(token: str | None = None, allow_remote: bool = False) -> FastAPI:
             df = _table(b)
             spec = b.get("spec") if isinstance(b.get("spec"), dict) else {}
             svg, info = plot.render_plot(df, spec, theme, "svg")
-            return {"svg": svg.decode("utf-8"), "spec": info["spec"], "stats": info.get("stats"), "fit": info.get("fit"), "counts": info.get("counts"), "notes": info.get("notes") or [], "caption": {"zh": plot.caption(info, "zh"), "en": plot.caption(info, "en")}, "lang": lang}
+            return {
+                "svg": svg.decode("utf-8"), "spec": info["spec"], "stats": info.get("stats"),
+                "fit": info.get("fit"), "counts": info.get("counts"), "notes": info.get("notes") or [],
+                "caption": {"zh": plot.caption(info, "zh"), "en": plot.caption(info, "en")},
+                "lang": lang, "series_styles": info.get("series_styles", []),
+            }
 
         return await call(work)
 
@@ -745,9 +780,12 @@ def create_app(token: str | None = None, allow_remote: bool = False) -> FastAPI:
         lang = _lang(b.get("lang"))
 
         def work() -> Response:
-            df = _table(b)
             spec = b.get("spec") if isinstance(b.get("spec"), dict) else {}
             name = str(spec.get("title") or "chart")
+            if fmt == "project":
+                data = chart_project.dumps(b.get("csv"), b.get("spec", {}), b.get("theme"), b.get("source"))
+                return _file(data, "application/json", name, "fwchart.json")
+            df = _table(b)
             if fmt == "pptx":
                 from .export_pptx import plot_to_pptx
 

@@ -7,6 +7,12 @@
 import { getLang } from './i18n.js';
 
 const RULES = [
+  [/^This chart supports up to (\d+) (groups|categories|rows)\. Found (\d+)\./, (m) =>
+    `此图最多支持 ${m[1]} ${({ groups: '个分组', categories: '个类别', rows: '行数据' })[m[2]]}，当前有 ${m[3]}。请先筛选或汇总数据。`],
+  [/^Pie chart category totals cannot be negative/, () => '饼图中各类别的总和不能为负。'],
+  [/^A scatter plot needs at least one complete data point/, () => '散点图至少需要一个数据完整的点。'],
+  [/^The table checksum does not match/, () => '工程中的数据校验失败，请打开原始工程或单独导入 CSV。'],
+  [/^The SVG proofs exceed 64 MiB/, () => 'SVG 文件合计超过 64 MiB，请减少风格数量或缩小原图。'],
   [/^offline demo: built with text rules, no AI model was used$/, () => '离线演示：这张图是用内置规则排的，没有用到 AI'],
   [/^the model's answer was cut off at its output limit; the figure may be incomplete$/, () => '模型的回答在长度上限处被截断了，这张图可能不完整'],
   [/^updated (.+)$/, (m) => `改了 ${m[1]}`],

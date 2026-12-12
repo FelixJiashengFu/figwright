@@ -10,6 +10,19 @@ A local research figure workshop with editable diagram sources, reproducible cha
 
 [快速开始](#quickstart) · [风格预览](#styles) · [示例与实测数据](#gallery) · [导出与编辑](#formats) · [统计方法](#statistics) · [架构与验证](#development) · [English](#english)
 
+## v0.3.0 · 同一份数据，从论文到报告
+
+用同一份工程保存数据和绘图设置。交稿时做单栏图，报告时换成宽屏深色版，原稿和统计设置都能保留。
+
+1. 在「数据图」点 **实测示例**，或打开 [Mauna Loa 图表工程](examples/mauna-loa.fwchart.json)。
+2. 展开 **出版设置**，选择 85 mm 单栏、180 mm 双栏或 16∶9 演示。可改字体大小、线宽和标记，逐项填色号。打印前用交替线型、散点符号或柱纹区分系列。
+3. 点 **风格 → 对照原稿**，预览同一张图的不同版本。收藏候选风格即可一次导出多个 SVG。
+4. 点 **保存图表工程**，下次直接重开。工程包含清洗后的整个工作表，分享前请检查未绘制的列和来源。
+
+![图表工作台中调整单栏尺寸、折线样式和各年份的颜色](docs/assets/publication.png)
+
+[图表工程与 CLI](docs/chart-projects.md) · [出版设置](docs/charts.md#publication-settings--出版设置) · [插画与重绘](docs/illustrations.md) · [更新记录](CHANGELOG.md)
+
 <a id="gallery"></a>
 
 ## 示例与实测数据 · Gallery
@@ -73,9 +86,10 @@ figwright template prisma examples/prisma.json -o prisma.png --width-mm 152.4 --
 
 | 安装方式 | 适用情况 |
 | --- | --- |
-| GitHub Release wheel · `figwright-0.2.0-py3-none-any.whl` | 已安装 Python，在独立环境中安装应用和依赖 |
-| GitHub Release 源码包 · `figwright-0.2.0.tar.gz` | 用 pip 从源码构建安装 |
+| GitHub Release wheel · `figwright-0.3.0-py3-none-any.whl` | 已安装 Python，在独立环境中安装应用和依赖 |
+| GitHub Release 源码包 · `figwright-0.3.0.tar.gz` | 用 pip 从源码构建安装 |
 | GitHub 源码 ZIP 或 Git 克隆 | 运行启动脚本，或使用仓库中的示例、测试和开发文件 |
+| 示例工程 · `mauna-loa.fwchart.json` | 在数据图面板直接打开，含 34 条观测、来源、双栏版式和分组设置 |
 | Release 校验清单 · `SHA256SUMS.txt` | 核对下载文件与同一 Release 中公布的 SHA-256 |
 
 下载渠道。[GitHub Releases](https://github.com/FelixJiashengFu/figwright/releases)
@@ -87,7 +101,7 @@ figwright template prisma examples/prisma.json -o prisma.png --width-mm 152.4 --
 ```bash
 # macOS / Linux
 python3 -m venv .venv
-.venv/bin/python -m pip install ./figwright-0.2.0-py3-none-any.whl
+.venv/bin/python -m pip install ./figwright-0.3.0-py3-none-any.whl
 .venv/bin/figwright doctor
 .venv/bin/figwright
 ```
@@ -95,7 +109,7 @@ python3 -m venv .venv
 ```powershell
 # Windows PowerShell
 py -3 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install .\figwright-0.2.0-py3-none-any.whl
+.\.venv\Scripts\python.exe -m pip install .\figwright-0.3.0-py3-none-any.whl
 .\.venv\Scripts\figwright.exe doctor
 .\.venv\Scripts\figwright.exe
 ```
@@ -103,7 +117,7 @@ py -3 -m venv .venv
 <details>
 <summary>校验 SHA-256 · Verify the download</summary>
 
-将 wheel 或源码包与清单放在同一个目录。macOS 用 `shasum -a 256 -c SHA256SUMS.txt`，Linux 用 `sha256sum -c SHA256SUMS.txt`。只下载其中一个包时，可单独计算该文件的哈希并核对清单对应条目。PowerShell 中使用 `Get-FileHash .\figwright-0.2.0-py3-none-any.whl -Algorithm SHA256`，将所得值与清单对照。
+将 wheel 或源码包与清单放在同一个目录。macOS 用 `shasum -a 256 -c SHA256SUMS.txt`，Linux 用 `sha256sum -c SHA256SUMS.txt`。只下载其中一个包时，可单独计算该文件的哈希并核对清单对应条目。PowerShell 中使用 `Get-FileHash .\figwright-0.3.0-py3-none-any.whl -Algorithm SHA256`，将所得值与清单对照。
 
 </details>
 
@@ -172,12 +186,24 @@ figwright refine out/qc.svg "Set font size to 20" -o out/qc-revised.svg
 
 ### 图稿和数据图风格 · Figure and chart styles
 
-点击画布上方的 **风格**，用同一个示例比较 11 套预设。选中后直接应用，按 `Ctrl/Cmd+Z` 撤销。也可以在离线修改框中输入“换成暖纸图鉴风格”。此功能需要运行包含风格选择器的源码版本。
+点 **风格**，在 16 套预设里按中英文名搜索。空画布展示示例，打开作品后可直接对照原稿，检查灰度打印和三种色觉模拟。点 **应用风格** 确认，按 Esc 取消。图稿支持 `Ctrl/Cmd+Z` 撤销，也可以在离线修改框中输入“换成暖纸图鉴风格”。
 
-![图稿风格选择器，显示 11 套预设的文字、线条、圆角和配色](docs/assets/figure-styles.png)
+点 ☆ 最多收藏 6 套风格。收藏按浏览器和站点保存。**导出 SVG 包** 从原稿分别生成原色校样和 SHA-256 清单，合计 SVG 上限为 64 MiB。校样保留图中可见的内容，省略批注和内嵌工程。后续编辑请另存图稿或图表工程。
+
+![原稿与极光风格并排预览，右侧可选风格或收藏](docs/assets/figure-styles.png)
+
+<details>
+<summary>手机上的风格对照 · Mobile preview</summary>
+
+<img alt="深色模式下手机上的风格选择器" src="docs/assets/style-mobile.png" width="320">
+
+</details>
 
 | 风格 | 视觉特点 | 适用场景 |
 | --- | --- | --- |
+| 印刷校样 `proof` | 白底、深色系列、紧凑直角 | 论文和报告校样 |
+| 极光 `aurora`、石墨投影 `slate` | 深青与炭黑底、明亮强调色 | 组会和投影 |
+| 地质图集 `atlas`、紫兰 `orchid` | 暖纸衬线配双向网格、浅紫配圆角 | 教材和图文摘要 |
 | 期刊精印 `journal` | 白底、衬线字、细边框 | 论文流程图和多面板图 |
 | 暖纸图鉴 `folio` | 米白纸色、赭红和松绿、左对齐标题 | 教材和图鉴 |
 | 深夜蓝图 `blueprint` | 深蓝底、亮色线条、双向网格 | 投影和深色幻灯片 |
@@ -204,7 +230,11 @@ figwright plot src/figwright/data/mauna-loa-co2-2024-2026.csv -o co2-blueprint.p
 
 图稿切换风格会替换预设值，保留布局以及与原预设不同的自定义字体、线宽和非主题颜色。与预设完全相同的手选值也会跟随切换。已插入的位图保留原色。可锁定样式供后续绘图使用，也可用色觉模拟检查颜色依赖。[Okabe–Ito 配色说明](https://jfly.uni-koeln.de/color/)
 
-AI 插画与局部重绘有独立的 10 种选项，包括等轴测、铜版雕刻、技术蓝图、剖面透视和剪纸拼贴。选项会改变提交给图像模型的描述，实际画面由所接模型生成。离线演示仍使用占位图。
+### 插画和局部重绘 · Illustration styles
+
+在 **浏览风格与提示词** 中按用途筛选 16 种风格，可编辑描述、插入主题配色、查看和复制完整提示词。缩略图是本地 SVG 示意。浏览和编辑不调用模型，实际生成需要图像服务，离线演示使用占位图。[风格目录及科学使用注意事项](docs/illustrations.md)
+
+![插画风格浏览器及铜版雕刻提示词草稿](docs/assets/illustration-styles.png)
 
 ### 六种模板
 
@@ -225,6 +255,7 @@ PRISMA 构建器会核对阶段计数的算术关系。纳排原因、研究数�
 
 | 输出 | 适用场景与编辑范围 |
 | --- | --- |
+| 图表工程 · `.fwchart.json` | 当前工作表所有清洗值、数据来源、有效主题、参数与 CSV 校验值。重开时重新计算统计量，原工作簿公式需另存。 |
 | Figwright JSON · `.figwright.json` | 项目独立副本。保留画布、节点、边、样式、批注和场景元数据。 |
 | Figwright SVG | 通用矢量图。默认内嵌场景，导回 Figwright 后可继续改尺寸、文本、节点和连线。外部编辑器修改 SVG 图元后可能保留旧的内嵌场景。 |
 | 图表 SVG | Matplotlib 矢量图，保留标签文字。继续调整数据、分组和统计时使用原表与图表设定。 |
@@ -235,7 +266,7 @@ PRISMA 构建器会核对阶段计数的算术关系。纳排原因、研究数�
 
 柱状、折线、散点、饼图可导出 PPTX 原生图表。箱线、小提琴、直方、热图、火山图在 PPTX 中使用 300 DPI 图片。显著性括号和原始样本点等标注以图表 SVG 或 PNG 为准。PowerPoint 中的字体、布局和图表渲染依赖接收者的环境。
 
-印刷尺寸使用 `像素宽 = round(栏宽 mm × DPI / 25.4)`。89 mm 在 600 DPI 下约为 2,102 px。界面预设 89、120、183、254 mm，具体宽度和分辨率以出版方要求为准。画布位图导出上限为 1.2 亿像素且长边不超过 16,000 px。
+画布位图的印刷尺寸使用 `像素宽 = round(栏宽 mm × DPI / 25.4)`。89 mm 在 600 DPI 下约为 2,102 px。界面预设 89、120、183、254 mm，具体宽度和分辨率以出版方要求为准。画布位图导出上限为 1.2 亿像素且长边不超过 16,000 px。
 
 分享给他人时，SVG、PPTX 和 HTML 是否包含批注取决于导出时的批注选项。JSON 保存完整场景。需要只含绘图图元的 SVG 时，用 `figwright export figure.svg -o publication.svg --no-embed` 省略内嵌的编辑场景。输出仍可能包含可见的图像内容和文字。制作记录列出已记录的操作、服务商、模型和时间，可生成场景 SHA-256 和 AI 使用披露草稿。记录的范围是 Figwright 保存的步骤，外部素材和人工审阅另行核实。
 
@@ -316,7 +347,7 @@ python -m pytest
 - 对账测试在 Node.js 中执行 JavaScript 并与 Python 渲染对比，覆盖仓库内的场景样本。安装 Node.js 后才会运行这项检查。[渲染对账测试](tests/test_parity.py)
 - 服务商协议由假服务和 SDK 测试覆盖。连接实际账号后应在设置页验证所选模型。PPTX 的测试会读回生成文件并检查形状、原生图表和说明。正式交付前在目标演示软件中检查版式。[服务商测试](tests/test_providers.py) · [导出测试](tests/test_export.py)
 
-## v0.2.0 更新 · Release highlights
+## v0.2.0 回顾 · Previous release
 
 - 改版研究工作台，加入打包在本地的开源面板资源。新增 NOAA 实测数据示例与长表分组折线，覆盖图表预览和导出。
 - 加强表格与场景输入处理、导出选项和透明图像处理。可省略 SVG 的内嵌编辑数据，批注开关同样作用于可编辑的嵌入数据。
@@ -327,7 +358,14 @@ python -m pytest
 
 ## English
 
-Figwright runs on your computer. It draws workflows, signaling pathways, graphical abstracts, posters, PRISMA 2020 diagrams and other illustrations through a browser editor or CLI. The editable source is a JSON scene. A Figwright SVG carries this scene and can be reopened. A plotted chart is reproducible from its source table and plotting options.
+Figwright runs on your computer. It draws workflows, signaling pathways, graphical abstracts, posters, PRISMA 2020 diagrams and other illustrations through a browser editor or CLI. The editable source is a JSON scene. A Figwright SVG carries this scene and can be reopened. A portable [chart project](docs/chart-projects.md) carries the cleaned table, source, theme and plot settings. Review all columns before sharing it. With a source checkout, try these commands to produce an editable chart and a set of SVG proofs without the embedded project.
+
+```bash
+figwright plot examples/mauna-loa.fwchart.json -o co2.pptx
+figwright proofs examples/mauna-loa.fwchart.json --themes proof aurora atlas -o co2-styles.zip
+```
+
+**Styles** previews the current figure or chart before applying a theme. Compare it with the original, check grayscale and colour vision simulations, and star up to six themes to export in one ZIP. The [illustration gallery](docs/illustrations.md) previews the full prompt locally before you send anything to an image model.
 
 1. Install Python 3.10+ and a [release wheel](https://github.com/FelixJiashengFu/figwright/releases), or run `./start.command` on macOS/Linux or `start.bat` on Windows from the source checkout. Start `figwright` and open the printed local address. [Commands for each platform](#quickstart)
 2. Load a template or enter a description. For a model-free workflow, describe explicit steps and branches or use `figwright template flowchart examples/flowchart.json -o workflow.svg`. Save projects from the editor, then export a slide, publication image or a self-contained HTML file. [Examples](examples/README.md) · [Template inputs](docs/templates.md)
