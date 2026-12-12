@@ -102,6 +102,41 @@ THEMES: dict[str, dict] = {
         "soft": ["#cceee6", "#d9eafb", "#ffe3d4", "#e8e1f8", "#f6edc5", "#fbe1e9"],
         "radius": 14, "stroke": 1.5, "edge": 2.2, "left": True, "grid": "y",
     },
+    "aurora": {
+        "label": {"zh": "极光", "en": "Aurora"},
+        "bg": "#101e23", "ink": "#f0fcff", "muted": "#b1c9d0", "line": "#b8d9da", "panel": "#193237",
+        "strong": ["#72efbd", "#c2a2fb", "#ffad8e", "#7dd3fc", "#f1de81", "#f8a9d8"],
+        "soft": ["#12463c", "#342f51", "#513531", "#183e52", "#41401e", "#482e47"],
+        "radius": 16, "stroke": 1.7, "edge": 2.4, "arrow": 11, "left": True, "grid": "y",
+    },
+    "slate": {
+        "label": {"zh": "石墨投影", "en": "Slate"},
+        "bg": "#202125", "ink": "#f9f9fb", "muted": "#c0c3cb", "line": "#e2e4ea", "panel": "#2b2d32",
+        "strong": ["#ffce61", "#88bcff", "#ff9187", "#87d6ba", "#d6acf8", "#d0d7e1"],
+        "soft": ["#514329", "#293d56", "#533534", "#25453c", "#433652", "#3c414a"],
+        "radius": 1, "stroke": 2.6, "edge": 2.8, "arrow": 12, "left": True,
+    },
+    "atlas": {
+        "label": {"zh": "地质图集", "en": "Atlas"},
+        "bg": "#fbf8f2", "ink": "#2e3129", "muted": "#615c50", "line": "#4c4f47", "panel": "#f2eee3",
+        "strong": ["#814319", "#175d72", "#7b394f", "#4f6a32", "#7954a1", "#ac6415"],
+        "soft": ["#f6e1c9", "#d9ebef", "#f5dee2", "#e3ecd3", "#e9e1f2", "#fae7c1"],
+        "font": SERIF, "radius": 0, "stroke": 1.4, "edge": 1.8, "arrow": 8, "grid": "both",
+    },
+    "orchid": {
+        "label": {"zh": "紫兰", "en": "Orchid"},
+        "bg": "#faf8ff", "ink": "#272044", "muted": "#5d5476", "line": "#4a4169", "panel": "#f0ecfa",
+        "strong": ["#592ea9", "#007c86", "#b03665", "#9c590d", "#314eab", "#537423"],
+        "soft": ["#e6dbfa", "#d6efee", "#f7ddea", "#fae7cf", "#dbe4ff", "#e3eccc"],
+        "radius": 12, "stroke": 2.3, "edge": 1.9, "arrow": 9, "left": True, "grid": "y",
+    },
+    "proof": {
+        "label": {"zh": "印刷校样", "en": "Proof"},
+        "bg": "#ffffff", "ink": "#13161a", "muted": "#414a52", "line": "#28343d", "panel": "#f6f7f8",
+        "strong": ["#00385e", "#9c3017", "#075b44", "#582b77", "#7d5007", "#474f5b"],
+        "soft": ["#e5eff6", "#f9e8e2", "#e1f1ec", "#eee7f5", "#f9efdb", "#edf0f4"],
+        "radius": 1, "stroke": 1.8, "edge": 2.4, "arrow": 10, "left": True,
+    },
 }
 
 DEFAULT_THEME = "ink"

@@ -392,13 +392,26 @@ IMAGE_STYLES = {
     "cutaway": "Scientific cutaway illustration. Expose internal structure with a single clean section plane, contrasting surface materials and a neutral background.",
     "collage": "Layered cut-paper scientific illustration. Use broad silhouettes, subtle paper grain, shallow shadows and a limited indigo, coral and cream palette.",
     "watercolor": "Delicate scientific watercolour illustration, light washes, white paper background.",
+    "exploded": "Exploded assembly illustration on white. Separate components along one common axis, preserve relative scale and orientation, and use faint dashed alignment guides.",
+    "molecular": "Ball-and-stick molecular schematic. Use matte colour-coded spheres, slim cylindrical bonds, clean silhouettes and an uncluttered white background. Follow the supplied connectivity.",
+    "contour": "Topographic diagram of a conceptual surface. Use a sequence of muted coloured bands, fine nested isolines and a plan view. Do not imply measured data.",
+    "fluorescence": "Stylised fluorescence illustration for a graphical abstract. Layer simplified luminous teal and magenta forms on charcoal with sparse highlights. Keep shapes plainly diagrammatic and omit scale bars.",
+    "wireframe": "Axonometric wireframe study. Describe curved surfaces with a clean mesh of fine indigo lines on pale paper. Omit hidden lines and keep the illustration conceptual.",
+    "silhouette": "Single-colour natural history silhouette. Define the subject by its outer contour, preserving diagnostic features and crisp negative space in black on white.",
 }
 # Image models cannot spell. Labels are added afterwards as real, editable text.
 NO_TEXT = "No text, no letters, no numbers, no labels, no captions, no watermark, no border."
 
 
-def image_prompt(prompt: str, style: str = "flat") -> str:
-    return f"{IMAGE_STYLES.get(style, IMAGE_STYLES['flat'])} {NO_TEXT}\n\nSubject: {prompt.strip()}"
+def image_prompt(prompt: str, style: str = "flat", *, redraw: bool = False) -> str:
+    """Build the image provider's text. An empty subject yields the preview prefix."""
+    instructions = (
+        "Redraw the attached picture, which is one region cut from a larger figure. "
+        "Keep its framing, perspective, lighting and colour palette so that it still "
+        "fits its surroundings, and change it as follows: "
+        if redraw else "Subject: "
+    )
+    return f"{IMAGE_STYLES.get(style, IMAGE_STYLES['flat'])} {NO_TEXT}\n\n{instructions}{prompt.strip()}"
 
 
 def image_scene(png: bytes, title: str = "", theme: str | None = None, max_width: float = 1000.0) -> dict:
@@ -478,11 +491,7 @@ def redraw_region(image: bytes, box: tuple[float, float, float, float], prompt: 
         # Ask for the supported size closest to the region's shape.
         ratio = (x1 - x0) / (y1 - y0)
         size = "1536x1024" if ratio > 1.3 else ("1024x1536" if ratio < 0.77 else "1024x1024")
-        ask = (
-            f"{IMAGE_STYLES.get(style, IMAGE_STYLES['flat'])} {NO_TEXT}\n\n"
-            "Redraw the attached picture, which is one region cut from a larger figure. Keep its framing, perspective, lighting and colour palette "
-            f"so that it still fits its surroundings, and change it as follows: {prompt}"
-        )
+        ask = image_prompt(prompt, style, redraw=True)
         patch = provider.generate_image(ask, size=size, reference=region)
         out = raster.paste_region(image, patch, (x0, y0, x1, y1), feather=max(2, min(12, (x1 - x0) // 24, (y1 - y0) // 24)))
         notes = ["only the selected region was replaced; every pixel outside it is unchanged"]
@@ -522,6 +531,15 @@ def suggest_plot(prompt: str, columns: list[dict], current: dict | None = None, 
                 user += "\n\nCurrent chart (change only what the request asks for, repeat everything else):\n" + json.dumps(keep, ensure_ascii=False)
             user += "\n\nRequest: " + ((prompt or "").strip() or "Choose the most informative chart for this table.")
             spec = _chat_json(provider, prompts.PLOT_SYSTEM, user, usage, notes, max_tokens=1200)
+            # Presentation settings are local. Restore omitted style fields
+            # without carrying old data mappings or statistics to a new chart.
+            if current and isinstance(spec, dict):
+                for key in ("width", "height", "font_size", "line_width", "marker_size",
+                            "grid", "line_style", "cmap", "palette", "colors"):
+                    if key in current:
+                        spec.setdefault(key, current[key])
+        if current and isinstance(spec, dict) and spec.get("palette", "theme") != current.get("palette", "theme"):
+            spec["colors"] = []
         return spec, {"provider": provider.id, "model": provider.model, "notes": notes, "usage": usage}
     finally:
         provider.close()
