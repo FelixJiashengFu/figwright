@@ -21,7 +21,7 @@ tests/parity/out/
 .env
 .figwright/
 config.json
-Figwright/
+/Figwright/
 
 # Editors and systems
 .idea/

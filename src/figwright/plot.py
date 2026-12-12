@@ -89,7 +89,7 @@ def load_table(filename: str, data: bytes, sheet: str | int | None = None):
         elif name.endswith(".json"):
             df = pd.read_json(io.BytesIO(data))
         else:
-            df = parse_text_table(decode_text(data))
+            return parse_text_table(decode_text(data))
     except PlotError:
         raise
     except Exception as exc:  # noqa: BLE001 - pandas raises many types for malformed files
@@ -115,6 +115,13 @@ def sheet_names(filename: str, data: bytes) -> list[str]:
 
 def table_csv(df) -> str:
     """The cleaned table as CSV text (what the browser keeps and sends back for each redraw)."""
+    # Keep a one-column heading with spaces or a literal Markdown-like prefix
+    # unambiguous during delimiter detection, without quoting a whole large table.
+    if len(df.columns) == 1 or str(df.columns[0]).lstrip().startswith("|") or any(
+        ";" in str(c) or "\t" in str(c) for c in df.columns
+    ):
+        header = df.head(0).to_csv(index=False, quoting=csv.QUOTE_ALL)
+        return header + df.to_csv(index=False, header=False)
     return df.to_csv(index=False)
 
 
@@ -150,7 +157,7 @@ def parse_text_table(text: str):
         width = len(rows[0])
         if any(len(row) != width for row in rows[1:]):
             raise PlotError("The Markdown table has a row with a different number of cells from its header.")
-        return pd.DataFrame(rows[1:], columns=rows[0])
+        return _clean(pd.DataFrame(rows[1:], columns=rows[0]))
     # Ignore separators inside quoted fields when finding the header delimiter.
     head = re.sub(r'"(?:[^"]|"")*"', '""', text).lstrip("\r\n").splitlines()[0]
     sep = max(("\t", ",", ";"), key=lambda s: head.count(s))
@@ -167,7 +174,11 @@ def parse_text_table(text: str):
                     raise PlotError(f"The table exceeds the {MAX_ROWS:,}-row limit.")
                 if len(row) > width:
                     raise PlotError(f"Data row {i} has {len(row)} cells but the header has {width}. Check the separator or quote text containing it.")
-        return pd.read_csv(io.StringIO(text), sep=sep, engine="python", index_col=False, nrows=MAX_ROWS + 1, keep_default_na=False, na_values=[""])
+        # A cleaned CSV must survive another load. Pandas would otherwise
+        # merge distinct labels like True and TRUE into the same boolean.
+        frame = pd.read_csv(io.StringIO(text), sep=sep, engine="python", index_col=False,
+                            nrows=MAX_ROWS + 1, keep_default_na=False, na_values=[""], dtype=object)
+        return _clean(frame)
     except PlotError:
         raise
     except Exception as exc:  # noqa: BLE001
@@ -344,9 +355,25 @@ def normalize_spec(spec: Any, df) -> dict:
     def num(key: str, default: float, lo: float, hi: float) -> float:
         try:
             v = float(spec.get(key, default))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             v = default
         return max(lo, min(hi, v)) if v == v else default
+
+    def optional_size(key: str, low: float, high: float) -> float | None:
+        try:
+            value = float(spec.get(key))
+        except (TypeError, ValueError, OverflowError):
+            return None
+        return max(low, min(high, value)) if math.isfinite(value) else None
+
+    colors = spec.get("colors", [])
+    if not isinstance(colors, list) or len(colors) > MAX_COLS or any(
+        c is not None and (not isinstance(c, str) or not re.fullmatch("#[0-9a-fA-F]{6}", c)) for c in colors
+    ):
+        raise PlotError(f"Colors must be a list of up to {MAX_COLS} #RRGGBB values or nulls.")
+    grid = spec.get("grid")
+    line_style = spec.get("line_style")
+    cmap = spec.get("cmap")
 
     # No "error" key: bars and lines get SEM. An explicit null / "none": no error bars.
     error = str(spec.get("error") or "none").lower() if "error" in spec else ("sem" if kind in ("bar", "line") else "none")
@@ -369,6 +396,13 @@ def normalize_spec(spec: Any, df) -> dict:
         "logx": bool(spec.get("logx")) and kind in ("scatter", "line", "hist") and x in numeric,
         "logy": bool(spec.get("logy")) and kind in ("scatter", "line", "bar", "box", "violin", "hist"),
         "palette": palette if palette in PALETTES else "theme",
+        "colors": [c.lower() if c else None for c in colors],
+        "font_size": optional_size("font_size", 5, 24),
+        "line_width": optional_size("line_width", 0.25, 6),
+        "marker_size": optional_size("marker_size", 2, 24),
+        "line_style": line_style if line_style in ("contrast", "solid") else "auto",
+        "grid": grid if grid in ("none", "y", "both") else "theme",
+        "cmap": cmap if cmap in ("viridis", "magma", "cividis", "RdBu_r", "PuOr") else "auto",
         "bins": int(num("bins", 0, 0, 200)),
         "zscore": bool(spec.get("zscore")),
         "fc_threshold": num("fc_threshold", 1.0, 0.0, 20.0),
@@ -514,6 +548,16 @@ def spread(values, kind: str | None) -> float:
 
 
 # ----------------------------------------------------------------------- aggregation
+def _levels(column, limit: int, unit: str = "groups") -> list[str]:
+    """Protect both renderers from clutter without silently dropping data."""
+    labels = column.dropna().astype(str).unique().tolist()
+    if not labels:
+        raise PlotError(f"No nonempty {unit} to plot.")
+    if len(labels) > limit:
+        raise PlotError(f"This chart supports up to {limit} {unit}. Found {len(labels)}. Filter or aggregate the table first.")
+    return labels
+
+
 def _bar_series(df, spec: dict) -> tuple[Any, str, list[tuple[str, str, str | None]], list[str]]:
     """Resolve what the bars are: ``(table, x column, [(legend label, y column, group value)], categories)``."""
     x = spec["x"]
@@ -524,11 +568,12 @@ def _bar_series(df, spec: dict) -> tuple[Any, str, list[tuple[str, str, str | No
     if spec["kind"] == "bar" and len(ys) > 1:
         series: list[tuple[str, str, str | None]] = [(y, y, None) for y in ys]
     elif spec["group"]:
-        gvals = [str(v) for v in dict.fromkeys(df[spec["group"]].dropna().astype(str))][:8]
+        df = df.dropna(subset=[spec["group"]])
+        gvals = _levels(df[spec["group"]], 8)
         series = [(g, ys[0], g) for g in gvals]
     else:
         series = [(ys[0], ys[0], None)]
-    cats = [str(v) for v in dict.fromkeys(df[x].dropna().astype(str))][:40]
+    cats = _levels(df[x], 40, "categories")
     return df, x, series, cats
 
 
@@ -581,6 +626,8 @@ def _pie_totals(df, spec: dict):
     x, ycol = spec["x"], spec["y"][0]
     sub = df[[x, ycol]].dropna()
     totals = sub.assign(**{x: sub[x].astype(str)}).groupby(x, sort=False)[ycol].sum()
+    if (totals < 0).any():
+        raise PlotError("Pie chart category totals cannot be negative.")
     totals = totals[totals > 0]
     if totals.empty:
         raise PlotError("A pie chart needs positive values.")
@@ -655,11 +702,12 @@ def chart_data(df, spec: dict, theme: str | None = None) -> dict | None:
     if kind == "scatter":
         x, ycol = spec["x"], spec["y"][0]
         sub = df[[c for c in (x, ycol, spec["group"]) if c]].dropna()
-        groups = [str(v) for v in dict.fromkeys(sub[spec["group"]].astype(str))][:10] if spec["group"] else [None]
+        if sub.empty:
+            raise PlotError("A scatter plot needs at least one complete data point.")
+        groups = _levels(sub[spec["group"]], 10) if spec["group"] else [None]
         rows = []
         for g in groups:
             part = sub if g is None else sub[sub[spec["group"]].astype(str) == g]
-            part = part.iloc[:4000]
             rows.append({"name": g if g is not None else ycol, "x": [float(v) for v in part[x]], "values": [float(v) for v in part[ycol]], "errors": None})
         base.update(categories=[], numeric_x=True, series=rows, colors=_colors(spec, theme, len(rows)), vary=False, fit=bool(spec["fit"]) and len(rows) == 1 and not spec["logx"] and not spec["logy"])
         base["xlabel"] = base["xlabel"] or x
@@ -673,6 +721,13 @@ def chart_data(df, spec: dict, theme: str | None = None) -> dict | None:
 
 
 # -------------------------------------------------------------------------- drawing
+def _override_colors(spec: dict, colors: list[str]) -> list[str]:
+    for i, color in enumerate(spec["colors"][:len(colors)]):
+        if color is not None:
+            colors[i] = color
+    return colors
+
+
 def _colors(spec: dict, theme: str | None, n: int) -> list[str]:
     dark = label_color(get_theme(theme)["bg"]) == "#ffffff"
     if spec["palette"] == "okabe":
@@ -685,35 +740,44 @@ def _colors(spec: dict, theme: str | None, n: int) -> list[str]:
 
         cm = colormaps["viridis"]
         start = 0.36 if dark else 0.08
-        return [to_hex(cm(start + (0.92 - start) * (i / max(1, n - 1)))) for i in range(max(1, n))]
+        base = [to_hex(cm(start + (0.92 - start) * (i / max(1, n - 1)))) for i in range(max(1, n))]
     else:
         base = get_theme(theme)["strong"]
-    return [base[i % len(base)] for i in range(max(1, n))]
+    return _override_colors(spec, [base[i % len(base)] for i in range(max(1, n))])
 
 
-def series_dash(index: int, theme: str | None, palette: str) -> str:
+def series_dash(index: int, theme: str | None, palette: str, mode: str = "auto") -> str:
     """Use redundant encodings in monochrome and on a second palette cycle."""
-    if theme == "mono" or palette == "mono":
+    if mode == "solid":
+        return "-"
+    if mode == "contrast" or theme == "mono" or palette == "mono":
         return ("-", "--", "-.", ":")[index % 4]
     return "-" if index < 6 else "--"
 
 
-def _style_axes(ax, theme: dict, kind: str) -> None:
+def chart_grid(spec: dict, theme: dict) -> str | None:
+    if spec["grid"] == "theme":
+        return theme.get("grid")
+    return None if spec["grid"] == "none" else spec["grid"]
+
+
+def _style_axes(ax, theme: dict, spec: dict, fs: float) -> None:
     ink = theme["ink"]
     ax.set_facecolor(theme["bg"])
-    if theme.get("grid") and kind not in ("pie", "heatmap"):
+    grid = chart_grid(spec, theme)
+    if grid and spec["kind"] not in ("pie", "heatmap"):
         ax.set_axisbelow(True)
-        ax.grid(axis=theme["grid"], color=theme["muted"], alpha=0.24, linewidth=0.6)
+        ax.grid(axis=grid, color=theme["muted"], alpha=0.24, linewidth=0.6)
     for side in ("top", "right"):
         ax.spines[side].set_visible(False)
     for side in ("left", "bottom"):
         ax.spines[side].set_linewidth(1.0)
         ax.spines[side].set_color(ink)
-    ax.tick_params(direction="out", length=4, width=1.0, colors=ink, labelsize=9)
+    ax.tick_params(direction="out", length=4, width=1.0, colors=ink, labelsize=fs - 1)
     ax.xaxis.label.set_color(ink)
     ax.yaxis.label.set_color(ink)
-    ax.xaxis.label.set_size(10)
-    ax.yaxis.label.set_size(10)
+    ax.xaxis.label.set_size(fs)
+    ax.yaxis.label.set_size(fs)
 
 
 def _jitter(n: int, width: float, seed: int):
@@ -722,7 +786,7 @@ def _jitter(n: int, width: float, seed: int):
     return (np.random.default_rng(seed).random(n) - 0.5) * width
 
 
-def _brackets(ax, positions: dict[str, float], tops: dict[str, float], comparisons: list[dict], ink: str, limit: int = 6) -> None:
+def _brackets(ax, positions: dict[str, float], tops: dict[str, float], comparisons: list[dict], ink: str, fs: float, limit: int = 6) -> None:
     """Significance brackets above groups, shortest spans first, stacked without overlap."""
     shown = [c for c in comparisons if c["stars"] not in ("ns", "n/a")] if len(comparisons) > 1 else list(comparisons)
     shown = [c for c in shown if c["a"] in positions and c["b"] in positions]
@@ -742,7 +806,7 @@ def _brackets(ax, positions: dict[str, float], tops: dict[str, float], compariso
                 base = ly + step
         levels.append((a, b, base))
         ax.plot([a, a, b, b], [base, base + step * 0.25, base + step * 0.25, base], color=ink, linewidth=1.0, clip_on=False)
-        ax.text((a + b) / 2, base + step * 0.28, c["stars"], ha="center", va="bottom", fontsize=10 if c["stars"] != "ns" else 9, color=ink)
+        ax.text((a + b) / 2, base + step * 0.28, c["stars"], ha="center", va="bottom", fontsize=fs if c["stars"] != "ns" else fs - 1, color=ink)
         top = max(top, base + step * 0.95)
     ax.set_ylim(y0, top)
 
@@ -754,7 +818,18 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
     ink = t["ink"]
     kind = spec["kind"]
     info: dict[str, Any] = {}
-    _style_axes(ax, t, kind)
+    fs = spec["font_size"] or 10
+    small = max(4, fs - 2)
+    lw, ms = spec["line_width"], spec["marker_size"]
+    contrast = spec["line_style"] == "contrast"
+    _style_axes(ax, t, spec, fs)
+
+    def series_colors(labels, defaults=None):
+        colors = _colors(spec, theme, len(labels)) if defaults is None else _override_colors(spec, defaults)
+        # Keep the colour editor in the exact order used by the renderer.
+        info["series_styles"] = [{"label": str(name)[:120], "color": color} for name, color in zip(labels, colors)]
+        return colors
+
     xlabel, ylabel = spec["xlabel"], spec["ylabel"]
 
     if kind in ("bar", "box", "violin"):
@@ -762,7 +837,7 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
         df, x, series, cats = _bar_series(df, spec)
         k = len(series)
         single = k == 1
-        colors = _colors(spec, theme, len(cats) if single else k)
+        colors = series_colors(cats if single else [row[0] for row in series])
         width = 0.72 / k
         positions: dict[str, float] = {}
         tops: dict[str, float] = {}
@@ -770,6 +845,7 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
             sub = df if gval is None else df[df[spec["group"]].astype(str) == gval]
             names, values = group_values(sub, x, ycol)
             lookup = dict(zip(names, values))
+            needs_label = not single
             for ci, cat in enumerate(cats):
                 v = lookup.get(cat, np.asarray([], dtype=float))
                 pos = ci + (si - (k - 1) / 2) * width
@@ -779,31 +855,34 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
                 if kind == "bar":
                     mean = float(np.mean(v))
                     err = spread(v, spec["error"])
-                    ax.bar(pos, mean, width=width * 0.92, color=color, alpha=0.86, edgecolor=ink, linewidth=0.8, label=lab if (not single and ci == 0) else None, zorder=2)
+                    hatch = ("", "//", "\\", "xx", "--", "||")[(ci if single else si) % 6] if contrast else None
+                    ax.bar(pos, mean, width=width * 0.92, color=color, alpha=0.86, edgecolor=ink, hatch=hatch,
+                           linewidth=lw or 0.8, label=lab if needs_label else None, zorder=2)
                     if err > 0:
-                        ax.errorbar(pos, mean, yerr=err, color=ink, capsize=3, linewidth=1.0, zorder=4)
+                        ax.errorbar(pos, mean, yerr=err, color=ink, capsize=3, linewidth=lw or 1.0, zorder=4)
                     hi = mean + err
                 elif kind == "box":
                     bp = ax.boxplot([v], positions=[pos], widths=width * 0.8, patch_artist=True, showfliers=False, zorder=2, manage_ticks=False)
                     for patch in bp["boxes"]:
-                        patch.set(facecolor=color, alpha=0.55, edgecolor=ink, linewidth=1.0)
+                        patch.set(facecolor=color, alpha=0.55, edgecolor=ink, linewidth=lw or 1.0)
                     for part in ("whiskers", "caps", "medians"):
                         for line in bp[part]:
-                            line.set(color=ink, linewidth=1.0)
-                    if not single and ci == 0:
+                            line.set(color=ink, linewidth=lw or 1.0)
+                    if needs_label:
                         ax.bar(pos, 0, color=color, alpha=0.55, edgecolor=ink, label=lab)
                     hi = float(np.max(v))
                 else:
                     if v.size >= 3 and np.ptp(v) > 0:
                         vp = ax.violinplot([v], positions=[pos], widths=width * 0.9, showextrema=False)
                         for body in vp["bodies"]:
-                            body.set(facecolor=color, alpha=0.5, edgecolor=ink, linewidth=1.0)
-                    ax.plot([pos - width * 0.18, pos + width * 0.18], [np.median(v)] * 2, color=ink, linewidth=1.6, zorder=4)
-                    if not single and ci == 0:
+                            body.set(facecolor=color, alpha=0.5, edgecolor=ink, linewidth=lw or 1.0)
+                    ax.plot([pos - width * 0.18, pos + width * 0.18], [np.median(v)] * 2, color=ink, linewidth=lw or 1.6, zorder=4)
+                    if needs_label:
                         ax.bar(pos, 0, color=color, alpha=0.5, edgecolor=ink, label=lab)
                     hi = float(np.max(v))
+                needs_label = False
                 if spec["points"] and v.size <= 60:
-                    ax.scatter(pos + _jitter(v.size, width * 0.45, ci * 31 + si), v, s=13, color=ink if kind == "bar" else color, alpha=0.7, edgecolors=ink if kind != "bar" else "none", linewidths=0.4, zorder=5)
+                    ax.scatter(pos + _jitter(v.size, width * 0.45, ci * 31 + si), v, s=ms**2 if ms else 13, color=ink if kind == "bar" else color, alpha=0.7, edgecolors=ink if kind != "bar" else "none", linewidths=0.4, zorder=5)
                     hi = max(hi, float(np.max(v)))
                 if single:
                     positions[cat] = pos
@@ -819,12 +898,12 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
         ax.set_xlabel(xlabel if xlabel else (x or ""))
         ax.set_ylabel(ylabel if ylabel else (ys[0] if len(ys) == 1 else ""))
         if not single:
-            ax.legend(frameon=False, fontsize=9)
+            ax.legend(frameon=False, fontsize=fs - 1)
         if spec["stats"] and single:
             names, values = group_values(df, x, ys[0])
             res = compare_groups(names, values, spec["test"])
             info["stats"] = res
-            _brackets(ax, positions, tops, res["comparisons"], ink)
+            _brackets(ax, positions, tops, res["comparisons"], ink, fs)
         elif spec["stats"]:
             info["stats"] = {"notes": ["Statistical brackets are drawn for a single series only; remove the grouping to compare categories."], "groups": [], "comparisons": [], "omnibus": None, "test": ""}
         if kind == "bar" and spec["error"]:
@@ -833,13 +912,13 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
     elif kind == "line":
         x, ys = spec["x"], spec["y"]
         numeric_x, order, lines = _line_series(df, spec)
-        colors = _colors(spec, theme, len(lines))
+        colors = series_colors([ln["name"] for ln in lines])
         for i, ln in enumerate(lines):
             xs, means, errs = ln["x"], ln["mean"], ln["err"]
             # Keep series distinguishable in print and when a palette cycles.
             marker = ("o", "s", "^", "D", "v", "P")[i % 6] if spec["points"] else None
-            dash = series_dash(i, theme, spec["palette"])
-            ax.plot(xs, means, marker=marker, linestyle=dash, markersize=4.5, linewidth=t.get("edge", 1.8),
+            dash = series_dash(i, theme, spec["palette"], spec["line_style"])
+            ax.plot(xs, means, marker=marker, linestyle=dash, markersize=ms or 4.5, linewidth=lw or t.get("edge", 1.8),
                     color=colors[i], label=ln["name"], zorder=3)
             if np.any(errs > 0):
                 ax.fill_between(xs, means - errs, means + errs, color=colors[i], alpha=0.18, linewidth=0, zorder=2)
@@ -853,18 +932,22 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
         ax.set_xlabel(xlabel if xlabel else x)
         ax.set_ylabel(ylabel if ylabel else (ys[0] if len(ys) == 1 else ""))
         if len(lines) > 1 or spec["group"]:
-            ax.legend(frameon=False, fontsize=9, title=spec["group"])
+            ax.legend(frameon=False, fontsize=fs - 1, title=spec["group"], title_fontsize=fs)
 
     elif kind == "scatter":
         from scipy import stats as st
 
         x, ycol = spec["x"], spec["y"][0]
         sub = df[[c for c in (x, ycol, spec["group"]) if c]].dropna()
-        groups = [str(v) for v in dict.fromkeys(sub[spec["group"]].astype(str))][:10] if spec["group"] else [None]
-        colors = _colors(spec, theme, len(groups))
+        if sub.empty:
+            raise PlotError("A scatter plot needs at least one complete data point.")
+        groups = _levels(sub[spec["group"]], 10) if spec["group"] else [None]
+        colors = series_colors(groups if spec["group"] else [ycol])
         for i, g in enumerate(groups):
             part = sub if g is None else sub[sub[spec["group"]].astype(str) == g]
-            ax.scatter(part[x], part[ycol], s=26, color=colors[i], alpha=0.8, edgecolors=t["bg"], linewidths=0.5, label=g, zorder=3)
+            marker = ("o", "s", "^", "D", "X", "P")[i % 6] if contrast else "o"
+            ax.scatter(part[x], part[ycol], s=ms**2 if ms else 26, marker=marker, color=colors[i],
+                       alpha=0.8, edgecolors=t["bg"], linewidths=0.5, label=g, zorder=3)
         visible = sub
         if spec["logx"]:
             visible = visible[visible[x] > 0]
@@ -876,22 +959,22 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
             lr = st.linregress(fit_x.astype(float), fit_y.astype(float))
             xs = np.linspace(float(fit_x.min()), float(fit_x.max()), 60)
             line = lr.intercept + lr.slope * xs
-            ax.plot(10**xs if spec["logx"] else xs, 10**line if spec["logy"] else line, color=ink, linewidth=1.4, linestyle="--", zorder=4)
+            ax.plot(10**xs if spec["logx"] else xs, 10**line if spec["logy"] else line, color=ink, linewidth=lw or 1.4, linestyle="--", zorder=4)
             ptxt = "p < 0.0001" if lr.pvalue < 1e-4 else f"p = {lr.pvalue:.3g}"
-            ax.text(0.03, 0.97, f"r = {lr.rvalue:.3f}, R² = {lr.rvalue**2:.3f}\n{ptxt}, n = {len(visible)}", transform=ax.transAxes, ha="left", va="top", fontsize=9, color=ink)
+            ax.text(0.03, 0.97, f"r = {lr.rvalue:.3f}, R² = {lr.rvalue**2:.3f}\n{ptxt}, n = {len(visible)}", transform=ax.transAxes, ha="left", va="top", fontsize=fs - 1, color=ink)
             info["fit"] = {"slope": float(lr.slope), "intercept": float(lr.intercept), "r": float(lr.rvalue), "r2": float(lr.rvalue**2), "p": float(lr.pvalue), "n": len(visible)}
         elif spec["fit"]:
             info.setdefault("notes", []).append("The fit needs at least three visible points and two distinct X values.")
         ax.set_xlabel(xlabel if xlabel else x)
         ax.set_ylabel(ylabel if ylabel else ycol)
         if spec["group"]:
-            ax.legend(frameon=False, fontsize=9, title=spec["group"], title_fontsize=9)
+            ax.legend(frameon=False, fontsize=fs - 1, title=spec["group"], title_fontsize=fs - 1)
 
     elif kind == "hist":
         x = spec["x"]
         sub = df[[c for c in (x, spec["group"]) if c]].dropna()
-        groups = [str(v) for v in dict.fromkeys(sub[spec["group"]].astype(str))][:6] if spec["group"] else [None]
-        colors = _colors(spec, theme, len(groups))
+        groups = _levels(sub[spec["group"]], 6) if spec["group"] else [None]
+        colors = series_colors(groups if spec["group"] else [x])
         allv = sub[x].to_numpy(dtype=float)
         if not allv.size:
             raise PlotError("No rows have a numeric value to include in the histogram.")
@@ -904,15 +987,17 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
         edges_all = np.histogram_bin_edges(allv, bins=bins)
         for i, g in enumerate(groups):
             part = sub if g is None else sub[sub[spec["group"]].astype(str) == g]
-            ax.hist(part[x].to_numpy(dtype=float), bins=edges_all, color=colors[i], alpha=0.8 if g is None else 0.55, edgecolor=t["bg"], linewidth=0.6, label=g, zorder=2)
+            ax.hist(part[x].to_numpy(dtype=float), bins=edges_all, color=colors[i], alpha=0.8 if g is None else 0.55, edgecolor=t["bg"], linewidth=lw or 0.6, label=g, zorder=2)
         ax.set_xlabel(xlabel if xlabel else x)
         ax.set_ylabel(ylabel if ylabel else "Count")
         if spec["group"]:
-            ax.legend(frameon=False, fontsize=9)
+            ax.legend(frameon=False, fontsize=fs - 1)
 
     elif kind == "heatmap":
         ys = spec["y"]
-        sub = df[ys + ([spec["x"]] if spec["x"] else [])].dropna(subset=ys, how="all").head(200)
+        sub = df[ys + ([spec["x"]] if spec["x"] else [])].dropna(subset=ys, how="all")
+        if len(sub) > 200:
+            raise PlotError(f"This chart supports up to 200 rows. Found {len(sub)}. Filter or aggregate the table first.")
         mat = sub[ys].to_numpy(dtype=float)
         if spec["zscore"]:
             mu = np.nanmean(mat, axis=1, keepdims=True)
@@ -921,13 +1006,15 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
         finite = mat[np.isfinite(mat)]
         diverging = finite.size > 0 and finite.min() < 0 < finite.max()
         vmax = float(np.nanmax(np.abs(finite))) if finite.size else 1.0
-        im = ax.imshow(mat, aspect="auto", cmap="RdBu_r" if diverging else "viridis", vmin=-vmax if diverging else None, vmax=vmax if diverging else None, interpolation="nearest")
+        cmap = spec["cmap"] if spec["cmap"] != "auto" else ("RdBu_r" if diverging else "viridis")
+        im = ax.imshow(mat, aspect="auto", cmap=cmap, vmin=-vmax if diverging else None,
+                       vmax=vmax if diverging else None, interpolation="nearest")
         ax.set_xticks(range(len(ys)))
         ax.set_xticklabels(ys, rotation=40, ha="right")
         rows = sub[spec["x"]].astype(str).tolist() if spec["x"] else [str(i + 1) for i in range(mat.shape[0])]
         if mat.shape[0] <= 45:
             ax.set_yticks(range(mat.shape[0]))
-            ax.set_yticklabels(rows, fontsize=8 if mat.shape[0] > 22 else 9)
+            ax.set_yticklabels(rows, fontsize=small if mat.shape[0] > 22 else fs - 1)
         else:
             ax.set_yticks([])
         for side in ("top", "right", "left", "bottom"):
@@ -941,19 +1028,19 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
                     v = mat[r, cidx]
                     if np.isfinite(v):
                         cell = to_hex(im.cmap(im.norm(v)))
-                        ax.text(cidx, r, f"{v:.2g}", ha="center", va="center", fontsize=8, color=label_color(cell))
+                        ax.text(cidx, r, f"{v:.2g}", ha="center", va="center", fontsize=small, color=label_color(cell))
         cbar = fig.colorbar(im, ax=ax, fraction=0.045, pad=0.03)
-        cbar.ax.tick_params(labelsize=8, length=2, colors=ink)
+        cbar.ax.tick_params(labelsize=small, length=2, colors=ink)
         cbar.outline.set_visible(False)
         if spec["zscore"]:
-            cbar.set_label("row z-score", fontsize=9, color=ink)
+            cbar.set_label("row z-score", fontsize=fs - 1, color=ink)
         ax.set_xlabel(xlabel)
         ax.set_ylabel(ylabel)
 
     elif kind == "pie":
         totals = _pie_totals(df, spec)
-        colors = _colors(spec, theme, len(totals))
-        _, _, percentages = ax.pie(totals.to_numpy(dtype=float), labels=list(totals.index), colors=colors, autopct=lambda p: f"{p:.1f}%" if p >= 3 else "", startangle=90, counterclock=False, pctdistance=0.78, wedgeprops={"width": 0.45, "edgecolor": t["bg"], "linewidth": 1.5}, textprops={"fontsize": 9, "color": ink})
+        colors = series_colors(totals.index)
+        _, _, percentages = ax.pie(totals.to_numpy(dtype=float), labels=list(totals.index), colors=colors, autopct=lambda p: f"{p:.1f}%" if p >= 3 else "", startangle=90, counterclock=False, pctdistance=0.78, wedgeprops={"width": 0.45, "edgecolor": t["bg"], "linewidth": lw or 1.5}, textprops={"fontsize": fs - 1, "color": ink})
         for label, fill in zip(percentages, colors):
             label.set_color(label_color(fill))
         ax.set_aspect("equal")
@@ -977,21 +1064,22 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
         down = sig & (fc < 0) & (fc <= -spec["fc_threshold"])
         ns = ~(up | down)
         c_up, c_down = ("#ff90ab", "#60d7f5") if label_color(t["bg"]) == "#ffffff" else ("#d1495b", "#2f6fb7")
-        ax.scatter(fc[ns], logp[ns], s=9, color="#b8bec9", alpha=0.7, linewidths=0, zorder=2, label=f"n.s. ({int(ns.sum())})")
-        ax.scatter(fc[down], logp[down], s=17, marker="v", color=c_down, alpha=0.85, linewidths=0, zorder=3, label=f"down ({int(down.sum())})")
-        ax.scatter(fc[up], logp[up], s=17, marker="^", color=c_up, alpha=0.85, linewidths=0, zorder=3, label=f"up ({int(up.sum())})")
-        ax.axhline(-math.log10(spec["p_threshold"]), color=ink, linewidth=0.8, linestyle=":", zorder=1)
+        c_ns, c_down, c_up = series_colors(["n.s.", "down", "up"], ["#b8bec9", c_down, c_up])
+        ax.scatter(fc[ns], logp[ns], s=ms**2 / 2 if ms else 9, color=c_ns, alpha=0.7, linewidths=0, zorder=2, label=f"n.s. ({int(ns.sum())})")
+        ax.scatter(fc[down], logp[down], s=ms**2 if ms else 17, marker="v", color=c_down, alpha=0.85, linewidths=0, zorder=3, label=f"down ({int(down.sum())})")
+        ax.scatter(fc[up], logp[up], s=ms**2 if ms else 17, marker="^", color=c_up, alpha=0.85, linewidths=0, zorder=3, label=f"up ({int(up.sum())})")
+        ax.axhline(-math.log10(spec["p_threshold"]), color=ink, linewidth=lw or 0.8, linestyle=":", zorder=1)
         if spec["fc_threshold"] > 0:
             for v in (-spec["fc_threshold"], spec["fc_threshold"]):
-                ax.axvline(v, color=ink, linewidth=0.8, linestyle=":", zorder=1)
+                ax.axvline(v, color=ink, linewidth=lw or 0.8, linestyle=":", zorder=1)
         if spec["label"] and spec["top_labels"]:
             labels = sub[spec["label"]].astype(str).to_numpy()[ok]
             hits = np.nonzero(up | down)[0]
             for i in hits[np.argsort(-logp[hits])][: spec["top_labels"]]:
-                ax.annotate(labels[i], (fc[i], logp[i]), xytext=(4, 3), textcoords="offset points", fontsize=8, color=ink)
+                ax.annotate(labels[i], (fc[i], logp[i]), xytext=(4, 3), textcoords="offset points", fontsize=small, color=ink)
         ax.set_xlabel(xlabel if xlabel else x)
         ax.set_ylabel(ylabel if ylabel else f"-log10({pcol})")
-        ax.legend(frameon=False, fontsize=8, loc="upper center", ncol=3, bbox_to_anchor=(0.5, 1.12))
+        ax.legend(frameon=False, fontsize=small, loc="upper center", ncol=3, bbox_to_anchor=(0.5, 1.12))
         info["counts"] = {"up": int(up.sum()), "down": int(down.sum()), "not_significant": int(ns.sum())}
 
     if spec["logx"] and kind in ("scatter", "line", "hist"):
@@ -1005,7 +1093,7 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
         for label in [legend.get_title(), *legend.get_texts()]:
             label.set_color(ink)
     if spec["title"]:
-        title = ax.set_title(spec["title"], fontsize=12, color=ink, loc="left" if t.get("left") else "center",
+        title = ax.set_title(spec["title"], fontsize=fs + 2, color=ink, loc="left" if t.get("left") else "center",
                              pad=22 if kind == "volcano" else 10, fontweight="bold")
         if "font" in t:
             title.set_family(["DejaVu Serif", *title.get_family()])
