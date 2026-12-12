@@ -2,11 +2,12 @@
 
 import { api, busy, el, fail, options, runJob, saveBlob, state, toast } from './app.js';
 import { chooseStyle, styleButton } from './styles.js';
+import { restoreChartProject, setupChartProject } from './chart-project.js';
 import { sayAll } from './notes.js';
 import { getLang, name } from './i18n.js';
 
 const plot = {
-  theme: null, table: null, lastFile: null, sheet: null, template: null,
+  theme: null, dpi: 600, table: null, lastFile: null, sheet: null, template: null,
   spec: {}, info: null, loadId: 0, renderId: 0,
 };
 
@@ -60,6 +61,7 @@ async function loadTable({ file, sheet, text, template }) {
     plot.template = template || null;
     plot.spec = { ...template?.spec, ...template?.labels?.[getLang()] };
     if (plot.theme) plot.spec.palette = 'theme';
+    restoreChartProject(plot);
     plot.info = null;
     showTable();
     drawSpec();
@@ -107,8 +109,121 @@ export async function render() {
   }
 }
 
+// The spec stores inches, matching Matplotlib and the CLI. Convert only at the UI boundary.
+const mm = (inches) => Number((inches * 25.4).toFixed(2));
+function publicationControls(spec, kind, row, set, open) {
+  const label = (cn, en) => zh() ? cn : en;
+  const size = { width: spec.width ?? 6.4, height: spec.height ?? 4.4 };
+  const panel = el('details', { class: 'inline-help', id: 'plot-print', open }, [
+    el('summary', { style: 'padding:6px 0;font-weight:600;color:var(--ink)',
+      text: label('出版设置', 'Publication') + ' · ' + mm(size.width) + ' × ' + mm(size.height) + ' mm' }),
+  ]);
+  const pick = (choices, value, change) => el('select', { onchange: (e) => change(e.target.value) },
+    choices.map(([key, text]) => el('option', { value: key, text, selected: key === value })));
+  const presets = [
+    [label('单栏', 'Single column'), 85, 64, 8, 1.2, 3],
+    [label('双栏', 'Double column'), 180, 120, 10, 1.6, 4.5],
+    [label('演示', 'Slides'), 254, 142.875, 14, 2.4, 7],
+  ];
+  const choices = presets.map(([name, w], i) => [String(i), name + ' · ' + w + ' mm']);
+  choices.unshift(['', label('选择版式…', 'Apply preset…')]);
+  choices.push(['reset', label('恢复默认尺寸与字号', 'Default sizing')]);
+  panel.append(row('preset', label('版式', 'Preset'), pick(choices, '', (value) => {
+    if (!value) return;
+    if (value === 'reset') {
+      set({ width: 6.4, height: 4.4, font_size: null, line_width: null, marker_size: null });
+      return;
+    }
+    const [, w, h, font_size, line_width, marker_size] = presets[Number(value)];
+    set({ width: w / 25.4, height: h / 25.4, font_size, line_width, marker_size });
+  })));
+  const number = (key, text, min, max, step) => {
+    const dimension = Object.hasOwn(size, key);
+    const value = dimension ? mm(size[key]) : spec[key] ?? '';
+    const input = el('input', { type: 'number', min, max, step, value, placeholder: label('自动', 'Auto') });
+    input.addEventListener('change', () => {
+      if (!dimension && input.value === '' && !input.validity.badInput) { set({ [key]: null }); return; }
+      if (!Number.isFinite(input.valueAsNumber) || input.valueAsNumber < min || input.valueAsNumber > max) {
+        input.value = value;
+        toast(text + ' · ' + min + '–' + max, true);
+        return;
+      }
+      set({ [key]: dimension ? input.valueAsNumber / 25.4 : input.valueAsNumber });
+    });
+    panel.append(row(key, text, input));
+  };
+  number('width', label('宽度 mm', 'Width mm'), 50.8, 508, 0.01);
+  number('height', label('高度 mm', 'Height mm'), 38.1, 508, 0.01);
+  number('font_size', label('字号 pt', 'Type pt'), 5, 24, 0.5);
+  if (kind !== 'heatmap' && (kind !== 'scatter' || spec.fit)) {
+    number('line_width', label('线宽 pt', 'Stroke pt'), 0.25, 6, 0.05);
+  }
+  if (['scatter', 'volcano'].includes(kind) || (['bar', 'line', 'box', 'violin'].includes(kind) && spec.points !== false)) {
+    number('marker_size', label('标记 pt', 'Marker pt'), 2, 24, 0.5);
+  }
+  if (!['pie', 'heatmap'].includes(kind)) {
+    panel.append(row('grid', label('网格', 'Grid'), pick([
+      ['theme', label('跟随主题', 'Theme')], ['none', label('无', 'None')],
+      ['y', label('水平', 'Horizontal')], ['both', label('水平与垂直', 'Both axes')],
+    ], spec.grid ?? 'theme', (grid) => set({ grid }))));
+  }
+  if (['line', 'bar', 'scatter'].includes(kind)) {
+    const styles = [['auto', label('自动', 'Auto')], ['contrast', {
+      line: label('交替线型', 'Alternate dashes'), bar: label('条纹填充', 'Hatched bars'),
+      scatter: label('不同点形', 'Distinct markers'),
+    }[kind]]];
+    if (kind === 'line') styles.push(['solid', label('实线', 'Solid')]);
+    panel.append(row('line_style', label('系列区分', 'Series'), pick(styles, spec.line_style,
+      (line_style) => set({ line_style }))));
+  }
+  const resolution = el('p', { class: 'note', role: 'status' });
+  const showPixels = () => {
+    const w = size.width * plot.dpi, h = size.height * plot.dpi;
+    const tooBig = w * h > 80000000 || Math.max(w, h) > 16000;
+    resolution.textContent = 'PNG · ' + Math.floor(w) + ' × ' + Math.floor(h) + ' px'
+      + (tooBig ? label(' · 超出限制，请降低分辨率或尺寸', ' · Lower the DPI or dimensions to export.') : '');
+    resolution.style.color = tooBig ? 'var(--danger)' : '';
+  };
+  panel.append(row('dpi', 'PNG DPI', pick([150, 300, 600, 1200].map((n) => [n, n]), plot.dpi,
+    (dpi) => { plot.dpi = Number(dpi); showPixels(); })), resolution);
+  showPixels();
+  return panel;
+}
+
+function colorControls(spec, series, row, set, open) {
+  const panel = el('details', { class: 'inline-help', id: 'plot-colors', open }, [
+    el('summary', { style: 'padding:6px 0;font-weight:600;color:var(--ink)', text: zh() ? '逐项调色' : 'Edit individual colors' }),
+    el('p', { class: 'note', text: zh() ? '颜色按绘制顺序应用。更换主题或配色会清除自定义色。'
+      : 'Colors follow drawing order. Choosing a theme or palette clears overrides.' }),
+  ]);
+  for (const [i, item] of series.entries()) {
+    const change = (e) => {
+      const value = e.target.value.trim();
+      if (value && !/^#?[0-9a-f]{6}$/i.test(value)) {
+        e.target.value = item.color;
+        toast(zh() ? '请输入六位色号，例如 #167564' : 'Enter six hex digits, e.g. #167564', true);
+        return;
+      }
+      const colors = [...(plot.spec.colors || [])];
+      colors[i] = value ? '#' + value.slice(-6) : null;
+      set({ colors });
+    };
+    const field = el('input', { type: 'color', value: item.color, title: item.label, onchange: change });
+    const group = row('color-' + i, item.label, field);
+    const hint = zh() ? '清空色号可还原此项' : 'Clear to reset this color';
+    group.append(el('input', { type: 'text', id: 'plot-hex-' + i, value: item.color, onchange: change,
+      title: hint, 'aria-label': item.label + ' HEX · ' + hint, spellcheck: 'false', style: 'flex:1;font-family:var(--mono)' }));
+    panel.append(group);
+  }
+  panel.append(el('button', { class: 'ghost', text: zh() ? '还原配色' : 'Reset colors',
+    disabled: !spec.colors?.some(Boolean), onclick: () => set({ colors: [] }) }));
+  return panel;
+}
+
 function drawSpec() {
   const box = document.getElementById('plot-spec');
+  const printOpen = document.getElementById('plot-print')?.open;
+  const colorsOpen = document.getElementById('plot-colors')?.open;
   const focus = box.contains(document.activeElement) ? document.activeElement.id : '';
   box.replaceChildren();
   if (!plot.table) {
@@ -168,7 +283,17 @@ function drawSpec() {
     pick.addEventListener('change', () => set({ test: pick.value }));
     box.append(row('test', zh() ? '检验方法' : 'Test method', pick));
   }
-  box.append(row('palette', zh() ? '配色' : 'Palette', select(state.meta.plot_palettes, spec.palette || 'theme', (v) => set({ palette: v }), 'palette')));
+  if (kind === 'heatmap') {
+    box.append(row('cmap', zh() ? '色阶' : 'Color map', select(['viridis', 'cividis', 'magma', 'RdBu_r', 'PuOr'],
+      spec.cmap === 'auto' ? '' : spec.cmap, (v) => set({ cmap: v || 'auto' }), null, blank)));
+  } else if (kind !== 'volcano') {
+    box.append(row('palette', zh() ? '配色' : 'Palette', select(state.meta.plot_palettes, spec.palette || 'theme',
+      (v) => set({ palette: v, colors: [] }), 'palette')));
+  }
+  box.append(publicationControls(spec, kind, row, set, printOpen));
+  if (plot.info?.series_styles?.length) {
+    box.append(colorControls(spec, plot.info.series_styles, row, set, colorsOpen));
+  }
 
   const checks = el('div');
   for (const [key, label, shown] of [
@@ -249,7 +374,7 @@ async function exportChart(format) {
   try {
     busy(format.toUpperCase());
     const out = await api.download('/api/plot/export', {
-      csv: plot.table.csv, spec: plot.spec, theme: chartTheme(), format, lang: getLang(), dpi: 600,
+      csv: plot.table.csv, spec: plot.spec, theme: chartTheme(), format, lang: getLang(), dpi: plot.dpi,
     });
     saveBlob(out.blob, out.filename);
     for (const n of out.notes) toast(n);
@@ -261,10 +386,11 @@ export function setupPlot() {
   const styles = document.getElementById('plot-styles');
   const syncStyle = () => styleButton(styles, chartTheme());
   styles.addEventListener('click', async () => {
-    const id = await chooseStyle(plot.theme, true);
+    const id = await chooseStyle(plot.theme, true, plot);
     if (id === undefined) return;
     plot.theme = id;
     plot.spec.palette = 'theme';
+    plot.spec.colors = [];
     syncStyle();
     render();
   });
@@ -278,6 +404,7 @@ export function setupPlot() {
   }
 
   const fileInput = document.getElementById('table-file');
+  setupChartProject(plot, chartTheme);
   fileInput.addEventListener('change', (e) => {
     const file = e.target.files[0];
     if (file) loadTable({ file });

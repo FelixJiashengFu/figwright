@@ -157,15 +157,15 @@ export class Editor {
     drawLayers(this);
   }
 
-  cvdFilter() {
-    if (!this.cvd) return '';
+  cvdFilter(mode = this.cvd, id = "fw-cvd") {
+    if (!mode) return '';
     // Brettel-style approximations, enough to spot a figure that only works in colour.
     const m = {
       deuteranopia: '0.625 0.375 0 0 0  0.7 0.3 0 0 0  0 0.3 0.7 0 0  0 0 0 1 0',
       protanopia: '0.567 0.433 0 0 0  0.558 0.442 0 0 0  0 0.242 0.758 0 0  0 0 0 1 0',
       tritanopia: '0.95 0.05 0 0 0  0 0.433 0.567 0 0  0 0.475 0.525 0 0  0 0 0 1 0',
-    }[this.cvd];
-    return `<defs><filter id="fw-cvd" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="${m}"/></filter></defs>`;
+    }[mode];
+    return `<defs><filter id="${id}" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="${m}"/></filter></defs>`;
   }
 
   /** Selection outlines, resize handles and connection ports, drawn in scene units. */

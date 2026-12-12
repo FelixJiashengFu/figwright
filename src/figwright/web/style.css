@@ -431,8 +431,87 @@ main { display: flex; flex: 1 1 auto; min-height: 0; }
 .style-button .style-strip i:nth-child(n+5) { display: none; }
 .style-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .style-heading h2 { margin: 0; }
-.dialog:has(.style-grid) { width: min(844px, 100%); padding: clamp(12px, 2vw, 24px); }
-.style-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 18px; }
+.dialog:has(.proof-body) {
+  width: min(1120px, 100%); padding: clamp(12px, 2vw, 22px); max-height: min(92dvh, 870px);
+}
+.proof-body {
+  display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(318px, 1fr);
+  gap: 22px; height: clamp(430px, 72dvh, 680px); margin-top: 16px;
+}
+.proof-review, .proof-catalog { display: flex; flex-direction: column; min-height: 0; }
+.proof-catalog { gap: 10px; }
+.proof-catalog input {
+  background: var(--field); color: var(--ink); border: 1px solid var(--line);
+  border-radius: 8px; padding: 7px 11px; min-height: 35px;
+}
+.proof-actions, .proof-controls { display: flex; align-items: center; gap: 8px; }
+.proof-controls strong { font-size: 17px; line-height: 1.15; margin-right: auto; }
+.proof-controls select { width: auto; max-width: 44%; font-size: 13px; }
+.proof-controls button { flex: none; font-size: 13px; }
+.proof-controls button[aria-pressed="true"], .follow-style[aria-pressed="true"] {
+  background: var(--accent-soft); border-color: var(--accent); color: var(--accent);
+}
+.proof-stage {
+  background: var(--canvas); border: 1px solid var(--line); border-radius: 12px;
+  display: flex; position: relative; min-height: 180px; flex: 1; margin: 12px 0;
+}
+.proof-images { position: absolute; inset: 0; display: flex; align-items: stretch; gap: 12px; padding: 16px; }
+.proof-images figure { margin: 0; min-width: 0; flex: 1; display: flex; flex-direction: column; }
+.proof-images:not(.compare) figure:first-child { display: none; }
+.proof-images img { flex: 1 1 0; width: 100%; min-height: 0; object-fit: contain; filter: drop-shadow(0 2px 4px #1627381c); }
+.proof-images img:not([src]) { visibility: hidden; }
+.proof-images figcaption { text-align: center; color: var(--ink-soft); font-size: 12px; margin-top: 6px; }
+.proof-images:not(.compare) figcaption, .proof-images img:not([src]) + figcaption { display: none; }
+.proof-status:not(:empty) {
+  position: absolute; inset: 50% auto auto 50%; transform: translate(-50%, -50%);
+  border-radius: 8px; padding: 8px 12px; background: var(--panel); box-shadow: var(--shadow); font-size: 13px;
+}
+.proof-sample { width: min(440px, 100%); margin: auto; }
+.proof-sample .style-sample { padding: 5%; }
+.proof-sample strong { font-size: 22px; }
+.proof-palette { display: grid; gap: 5px; grid-template-columns: repeat(6, minmax(0,1fr)); }
+.proof-palette span { text-align: center; font: 11px var(--mono); border-top: 12px solid; border-radius: 4px; padding-top: 5px; }
+.proof-actions { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.pinned-styles { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; flex: 1; color: var(--ink-soft); font-size: 13px; }
+.pinned-styles button { font-size: 12px; padding: 3px 6px; min-height: 28px; border-left-width: 5px; }
+#style-download { font-size: 13px; }
+.style-grid {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 4px;
+  overflow-y: auto; align-content: start; overscroll-behavior: contain;
+}
+.style-cell { position: relative; min-width: 0; }
+.style-grid .style-option { height: 100%; width: 100%; }
+.style-option .style-name { padding-right: 26px; min-height: 24px; align-items: center; }
+.style-pin {
+  position: absolute; bottom: 10px; right: 5px; color: var(--ink-soft); border: 0;
+  background: transparent; font-size: 18px; width: 32px; padding: 0; min-height: 32px;
+}
+.style-pin[aria-pressed="true"] { color: var(--warning); }
+@media (max-width: 780px) {
+  .dialog:has(.proof-body) { padding: 12px; }
+  .proof-body { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; height: min(78dvh, 760px); }
+  .proof-controls strong { font-size: 14px; overflow-wrap: anywhere; }
+  .proof-controls button, .proof-controls select { padding: 4px 6px; font-size: 12px; }
+  .proof-stage { min-height: 118px; height: clamp(118px, 23dvh, 198px); flex: none; margin: 8px 0; }
+  .proof-images { padding: 8px; gap: 6px; }
+  .proof-review { flex: none; }
+  .proof-actions { margin-top: 6px; padding-top: 0; border: 0; }
+  .proof-palette span { font-size: clamp(9px, 2.4vw, 11px); border-top-width: 8px; }
+  .proof-catalog { display: grid; gap: 6px; flex: 1; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto 1fr; }
+  .style-grid { grid-column: 1 / -1; min-height: 130px; grid-template-columns: repeat(auto-fill, minmax(min(128px, 45%), 1fr)); }
+  .proof-catalog input { width: 100%; font-size: 13px; }
+  .follow-style { font-size: 12px; }
+  .pinned-styles { flex-wrap: nowrap; overflow-x: auto; }
+  .pinned-styles button { white-space: nowrap; }
+  .style-heading h2 { font-size: 16px; }
+  .style-heading button { font-size: 13px; }
+}
+@media (max-height: 630px) {
+  .proof-body { height: auto; }
+  .style-grid { max-height: 340px; }
+  .style-heading { position: sticky; top: -12px; background: var(--panel); z-index: 3; padding-bottom: 6px; }
+}
+
 .style-option {
   display: flex; flex-direction: column; align-items: stretch; min-width: 0;
   padding: 5px; gap: 6px; text-align: left; border-radius: 10px; background: var(--field);
@@ -462,10 +541,8 @@ main { display: flex; flex: 1 1 auto; min-height: 0; }
 .stage-title { flex: 1 1 110px; }
 .stage-title h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 740px) {
-  .style-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
 }
 @media (max-width: 560px) {
-  .style-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .style-button { gap: 4px; padding-inline: 6px; }
   .style-button .style-strip { width: 20px; height: 12px; }
   .stage-title { flex-basis: 100%; }

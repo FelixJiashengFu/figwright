@@ -9,6 +9,7 @@ import { chooseStyle, styleButton, themeById, workflowSample } from './styles.js
 import { Editor } from './editor.js';
 import { setupPlot } from './plot.js';
 import { setupImageLab } from './imagelab.js';
+import { setupIllustrations } from './illustrations.js';
 import { setupSettings } from './settings.js';
 import { importFigure, setupProjects } from './projects.js';
 
@@ -425,6 +426,7 @@ async function boot() {
 
   state.editor = new Editor(document.getElementById('canvas'), document.getElementById('canvas-wrap'));
   setupDraw();
+  setupIllustrations();
   setupPlot();
   setupImageLab();
   setupSettings();

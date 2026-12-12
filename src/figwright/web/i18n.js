@@ -19,8 +19,8 @@ export const STRINGS = {
     'field.kind': '图的种类', 'field.quality': '生成质量', 'field.illStyle': '插画样式',
     'field.shape': '添加形状', 'field.icon': '添加图标', 'field.theme': '图稿风格',
     'styles.open': '风格', 'styles.follow': '跟随图稿风格', 'styles.plot': '数据图风格',
-    'styles.hint': '选择风格即可应用到画布。可撤销，文字和布局保持不变。',
-    'styles.plotHint': '选择后，数据系列将使用主题配色。可在图形设置中另选配色。',
+    'styles.hint': '预览不会改动原稿。应用后可撤销。',
+    'styles.plotHint': '应用后会使用主题配色并清除逐项调色。取消可保留当前配色。',
     'field.cvd': '色觉模拟', 'field.sheet': '工作表', 'field.tablePaste': '表格内容',
     'field.plotAsk': '图表修改指令', 'field.redraw': '重绘指令',
     'draw.prompt.ph': '描述你要的图，例如：样本采集 → DNA 提取 → 质检，如果合格则建库测序，否则重新提取 → 数据分析',
@@ -88,8 +88,8 @@ export const STRINGS = {
     'field.kind': 'Figure type', 'field.quality': 'Generation quality', 'field.illStyle': 'Illustration style',
     'field.shape': 'Add shape', 'field.icon': 'Add icon', 'field.theme': 'Figure style',
     'styles.open': 'Styles', 'styles.follow': 'Use figure style', 'styles.plot': 'Chart style',
-    'styles.hint': 'Apply a style without moving or rewriting your content. Undo to revert.',
-    'styles.plotHint': 'Choosing a style applies its series colours. You can override the palette in Chart settings.',
+    'styles.hint': 'Preview leaves the original untouched. Undo to revert.',
+    'styles.plotHint': 'Applying a style resets individual colours to the theme palette. Cancel to keep your overrides.',
     'field.cvd': 'Color vision simulation', 'field.sheet': 'Worksheet', 'field.tablePaste': 'Table data',
     'field.plotAsk': 'Chart edit instruction', 'field.redraw': 'Redraw instruction',
     'draw.prompt.ph': 'Describe the figure, e.g. collect samples -> extract DNA -> run QC, if it passes build the library, otherwise re-extract -> analyse',
@@ -180,8 +180,8 @@ export const NAMES = {
     en: { '': 'Normal vision', deuteranopia: 'Deuteranopia', protanopia: 'Protanopia', tritanopia: 'Tritanopia' },
   },
   style: {
-    zh: { flat: '扁平矢量', medical: '医学图谱', engraving: '铜版雕刻', blueprint: '技术蓝图', cutaway: '剖面透视', collage: '剪纸拼贴', watercolor: '水彩', line: '线稿', '3d': '三维渲染', isometric: '等轴测' },
-    en: { flat: 'Flat vector', medical: 'Medical atlas', engraving: 'Engraving', blueprint: 'Blueprint', cutaway: 'Cutaway', collage: 'Paper collage', watercolor: 'Watercolour', line: 'Line art', '3d': '3D render', isometric: 'Isometric' },
+    zh: { flat: '扁平矢量', medical: '医学图谱', engraving: '铜版雕刻', blueprint: '技术蓝图', cutaway: '剖面透视', collage: '剪纸拼贴', watercolor: '水彩', line: '线稿', '3d': '三维渲染', isometric: '等轴测', exploded: '分解图', molecular: '分子球棍', contour: '等高线', fluorescence: '荧光示意', wireframe: '轴测线框', silhouette: '剪影' },
+    en: { flat: 'Flat vector', medical: 'Medical atlas', engraving: 'Engraving', blueprint: 'Blueprint', cutaway: 'Cutaway', collage: 'Paper collage', watercolor: 'Watercolour', line: 'Line art', '3d': '3D render', isometric: 'Isometric', exploded: 'Exploded view', molecular: 'Ball and stick', contour: 'Contours', fluorescence: 'Fluorescence', wireframe: 'Wireframe', silhouette: 'Silhouette' },
   },
 };
 
