@@ -17,7 +17,7 @@
 
 <p align="center"><sub>同一份 Mauna Loa 工程 · 浅色截图使用「印刷校样」，深色截图使用「极光」 · 180 × 120 mm</sub></p>
 
-[绘图工作台](#workflows) · [风格对照](#styles) · [插画与重绘](#illustrations) · [示例与数据](#gallery) · [导出格式](#formats) · [统计方法](#statistics) · [模型与 MCP](#models) · [开发与测试](#development)
+[绘图工作台](#workflows) · [风格对照](#styles) · [插画与重绘](#illustrations) · [示例与数据](#gallery) · [导出格式](#formats) · [统计方法](#statistics) · [模型与 MCP](#models) · [开发与测试](#development) · [贡献者](#contributors)
 
 <a id="quickstart"></a>
 
@@ -446,6 +446,17 @@ figwright proofs mauna-loa.fwchart.json --themes proof aurora atlas -o co2-style
 Native PowerPoint charts are available for bars, lines, scatter plots and pies. Other plots are embedded as images. Illustration and redraw prompts can be previewed locally. To generate images, configure a provider in **Settings**.
 
 [Examples](examples/README.md) · [Project format](docs/chart-projects.md) · [Chart options](docs/charts.md) · [Illustrations](docs/illustrations.md) · [Model data flow](docs/providers.md) · [MCP](docs/mcp.md)
+
+<a id="contributors"></a>
+
+## 贡献者 · Contributors
+
+[Jiasheng Fu](https://github.com/FelixJiashengFu) 维护 Figwright，并使用两款 AI 编程助手参与开发。
+
+- [Codex](https://github.com/codex) 协助实现 [v0.3.0 的图表工程、出版设置与风格对照](https://github.com/FelixJiashengFu/figwright/pull/3)，补充回归测试和[工作台实拍教程](https://github.com/FelixJiashengFu/figwright/commit/aac6b8d8c55b4db84407570fe2e460cb80dbf5af)。
+- [Claude](https://github.com/claude) 参与[初版开发](https://github.com/FelixJiashengFu/figwright/commit/0121738d332cff375c6e258cf2a7592652bb7e89)，协助修复 Windows 测试和通路图文字换行问题。
+
+[查看 GitHub 贡献统计 · View contributions](https://github.com/FelixJiashengFu/figwright/graphs/contributors)
 
 ## License and references
 
