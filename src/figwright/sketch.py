@@ -96,7 +96,7 @@ def detect(data: bytes) -> dict[str, Any]:
             if area < min_area:
                 continue
             x, y, w, h = cv2.boundingRect(cnt)
-            if w < 24 or h < 18 or w > W * 0.985 and h > H * 0.985:
+            if w < 24 or h < 18 or (w > W * 0.985 and h > H * 0.985):
                 continue
             pad = stroke / 2.0
             shapes.append({"type": _classify(cnt, w, h), "x": round(x - pad, 1), "y": round(y - pad, 1), "w": round(w + 2 * pad, 1), "h": round(h + 2 * pad, 1), "_area": area})
@@ -110,7 +110,7 @@ def detect(data: bytes) -> dict[str, Any]:
 
     # ---- connectors: what is left after the shapes are erased ---------------------
     rest = ink.copy()
-    grow = int(round(stroke * 0.5)) + 2  # just past the outline, so arrowheads next to a shape survive
+    grow = round(stroke * 0.5) + 2  # just past the outline, so arrowheads next to a shape survive
     for s in shapes:
         x0, y0, x1, y1 = int(s["x"]), int(s["y"]), int(s["x"] + s["w"]), int(s["y"] + s["h"])
         if s["type"] == "frame":

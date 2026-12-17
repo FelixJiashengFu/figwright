@@ -19,7 +19,17 @@ from typing import Any
 from .geometry import edge_geometry, side_anchor
 from .icons import ICON_BOX, ICONS, icon_stroke_units, role_paint
 from .pathutil import parse_path
-from .render import LINE_HEIGHT, NOTE_FILL, NOTE_STROKE, bilayer_geometry, icon_layout, node_style, path_transform, shape_points, text_area, text_layout
+from .render import (
+    LINE_HEIGHT,
+    NOTE_FILL,
+    NOTE_STROKE,
+    bilayer_geometry,
+    icon_layout,
+    node_style,
+    path_transform,
+    text_area,
+    text_layout,
+)
 from .text import text_width, wrap_text
 
 EMU_PX = 9525.0
@@ -50,7 +60,7 @@ class _Ctx:
         self.notes: list[str] = []
 
     def emu(self, px: float) -> int:
-        return int(round(px * self.k))
+        return round(px * self.k)
 
     def note(self, text: str) -> None:
         if text not in self.notes:
@@ -89,7 +99,7 @@ def _fill(shape, color: Any, opacity: float | None = None) -> None:
     shape.fill.fore_color.rgb = rgb
     if opacity is not None and opacity < 1:
         clr = shape.fill._xPr.solidFill.srgbClr
-        clr.append(parse_xml(f'<a:alpha {nsdecls("a")} val="{int(round(max(0.0, opacity) * 100000))}"/>'))
+        clr.append(parse_xml(f'<a:alpha {nsdecls("a")} val="{round(max(0.0, opacity) * 100000)}"/>'))
 
 
 def _line(ctx: _Ctx, shape, color: Any, width_px: float, dash: bool = False, opacity: float | None = None) -> None:
@@ -105,7 +115,7 @@ def _line(ctx: _Ctx, shape, color: Any, width_px: float, dash: bool = False, opa
     shape.line.color.rgb = rgb
     shape.line.width = Emu(max(3175, ctx.emu(width_px)))
     if opacity is not None and opacity < 1:
-        shape.line.fill._xPr.solidFill.srgbClr.append(parse_xml(f'<a:alpha {nsdecls("a")} val="{int(round(max(0.0, opacity) * 100000))}"/>'))
+        shape.line.fill._xPr.solidFill.srgbClr.append(parse_xml(f'<a:alpha {nsdecls("a")} val="{round(max(0.0, opacity) * 100000)}"/>'))
     if dash:
         shape.line.dash_style = MSO_LINE.DASH
     ln = shape.line._get_or_add_ln()
@@ -174,7 +184,7 @@ def _custom_geometry(shape, subpaths: list[list[tuple]], w_px: float, h_px: floa
     from pptx.oxml.ns import nsdecls, qn
 
     def pt(x: float, y: float) -> str:
-        return f'<a:pt x="{int(round(x * UNIT))}" y="{int(round(y * UNIT))}"/>'
+        return f'<a:pt x="{round(x * UNIT)}" y="{round(y * UNIT)}"/>'
 
     body: list[str] = []
     for segs in subpaths:
@@ -193,7 +203,7 @@ def _custom_geometry(shape, subpaths: list[list[tuple]], w_px: float, h_px: floa
     fill = "" if filled else ' fill="none"'
     xml = (
         f'<a:custGeom {nsdecls("a")}><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l="0" t="0" r="r" b="b"/>'
-        f'<a:pathLst><a:path w="{max(1, int(round(w_px * UNIT)))}" h="{max(1, int(round(h_px * UNIT)))}"{fill}>{"".join(body)}</a:path></a:pathLst></a:custGeom>'
+        f'<a:pathLst><a:path w="{max(1, round(w_px * UNIT))}" h="{max(1, round(h_px * UNIT))}"{fill}>{"".join(body)}</a:path></a:pathLst></a:custGeom>'
     )
     sp_pr = shape._element.spPr
     sp_pr.replace(sp_pr.find(qn("a:prstGeom")), parse_xml(xml))
@@ -598,7 +608,7 @@ def _place_connector(ctx: _Ctx, conn, prst: str, place: dict) -> None:
     ext.set("cy", str(max(0, ctx.emu(place["h"]))))
     av = ""
     if place.get("adj") is not None:
-        av = f'<a:gd name="adj1" fmla="val {int(round(place["adj"] * 100000))}"/>'
+        av = f'<a:gd name="adj1" fmla="val {round(place["adj"] * 100000)}"/>'
     sp_pr.replace(sp_pr.find(qn("a:prstGeom")), parse_xml(f'<a:prstGeom {nsdecls("a")} prst="{prst}"><a:avLst>{av}</a:avLst></a:prstGeom>'))
 
 
@@ -731,7 +741,7 @@ def scene_to_pptx(scene: dict, include_notes: bool = False, disclosure: str = ""
     w, h = float(scene.get("width", 1200)), float(scene.get("height", 800))
     k = EMU_PX * min(1.0, MAX_SLIDE_PX / max(w, h))
     prs = Presentation()
-    prs.slide_width, prs.slide_height = Emu(int(round(w * k))), Emu(int(round(h * k)))
+    prs.slide_width, prs.slide_height = Emu(round(w * k)), Emu(round(h * k))
     slide = prs.slides.add_slide(prs.slide_layouts[6])
     ctx = _Ctx(scene, slide, k, pptx_font(scene.get("style") or {}))
     bg = _rgb(scene.get("background"))
@@ -896,7 +906,7 @@ def plot_to_pptx(df, spec: dict, theme: str | None = None, caption: str = "", di
             cd: Any = XyChartData()
             for row in series:
                 s = cd.add_series(row["name"])
-                for xv, yv in zip(row["x"], row["values"]):
+                for xv, yv in zip(row["x"], row["values"], strict=False):
                     if yv is not None:
                         s.add_data_point(xv, yv)
             ctype = XL_CHART_TYPE.XY_SCATTER if kind == "scatter" else (
@@ -1006,7 +1016,7 @@ def plot_to_pptx(df, spec: dict, theme: str | None = None, caption: str = "", di
                         ser.marker.style = XL_MARKER_STYLE.NONE
                 errs = row.get("errors")
                 if errs and any(e > 0 for e in errs):
-                    kept = [e for e, v in zip(errs, row["values"]) if v is not None] if xy else list(errs)
+                    kept = [e for e, v in zip(errs, row["values"], strict=False) if v is not None] if xy else list(errs)
                     _before_data(ser._element, _err_bars_xml(kept, t["ink"].lstrip("#").upper(), int(Pt(lw or 0.75))))
                 if kind == "scatter" and data.get("fit"):
                     _before_data(

@@ -278,7 +278,7 @@ class Handler(BaseHTTPRequestHandler):
     def _event(self, name: str, data: dict) -> None:
         self.wfile.write(f"event: {name}\ndata: {json.dumps(data)}\n\n".encode())
 
-    def do_POST(self) -> None:  # noqa: N802
+    def do_POST(self) -> None:
         length = int(self.headers.get("content-length") or 0)
         type(self).last = json.loads(self.rfile.read(length) or b"{}")
         # Which header carries the key is the SDK's business, so take either.
@@ -300,7 +300,7 @@ class Handler(BaseHTTPRequestHandler):
         self._event("message_delta", {"type": "message_delta", "delta": {"stop_reason": type(self).stop_reason, "stop_sequence": None}, "usage": {"output_tokens": 4}})
         self._event("message_stop", {"type": "message_stop"})
 
-    def do_GET(self) -> None:  # noqa: N802
+    def do_GET(self) -> None:
         self._json({"data": [{"id": "claude-test", "type": "model"}], "has_more": False})
 
     def log_message(self, *args) -> None:

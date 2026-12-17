@@ -63,7 +63,7 @@ def text_fit(node: dict, style: dict) -> tuple[float, float, float, float]:
         need_w = max((text_width(line, ns["fs"], ns["bold"]) for line in lines), default=0.0)
         need_h = len(lines) * ns["fs"] * LINE_HEIGHT + (40 if lines else 0)
         return need_w, need_h, node["w"], node["h"]
-    ax, ay, aw, ah, _a, _v = text_area(node, style)
+    _ax, _ay, aw, ah, _a, _v = text_area(node, style)
     lines = wrap_text(node.get("text") or "", aw, ns["fs"], ns["bold"])
     need_w = max((text_width(line, ns["fs"], ns["bold"]) for line in lines), default=0.0)
     return need_w, len(lines) * ns["fs"] * LINE_HEIGHT, aw, ah

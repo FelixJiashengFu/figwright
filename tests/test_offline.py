@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import pytest
 
-from figwright import offline, scene as S
+from figwright import offline
+from figwright import scene as S
 
 
 def texts(content):
@@ -253,7 +254,7 @@ def test_a_refine_op_round_trips_through_the_engine(tiny_scene):
     from figwright.ops import apply_ops
 
     ops = offline.refine_ops(tiny_scene, "字号改为 20")
-    out, applied, errors = apply_ops(tiny_scene, ops)
+    out, _applied, errors = apply_ops(tiny_scene, ops)
     assert not errors and out["style"]["fontSize"] == 20
 
 

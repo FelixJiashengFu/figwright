@@ -17,7 +17,7 @@ class JSONExtractError(ValueError):
     """No usable JSON value could be recovered from the text."""
 
 
-_FENCE = re.compile(r"```[a-zA-Z0-9_-]*\s*\n?(.*?)```", re.S)
+_FENCE = re.compile(r"```[a-zA-Z0-9_-]*\s*\n?(.*?)```", re.DOTALL)
 _OPEN = {"{": "}", "[": "]"}
 
 
@@ -179,8 +179,7 @@ def _close(candidate: str, stack: list[str], in_string: bool) -> str:
     for _ in range(6):
         before = s
         s = s.rstrip()
-        if s.endswith(","):
-            s = s[:-1]
+        s = s.removesuffix(",")
         if in_object:
             # `{"a": 1, "b` / `{"a": 1, "b":` -> the last member has no value yet.
             s = _DANGLING_KEY.sub(lambda m: m.group(1), s)

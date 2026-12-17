@@ -15,7 +15,6 @@ from pptx.util import Pt
 from figwright import cli, export_pptx, plot
 from figwright.server import create_app
 
-
 TABLE = "x,condition,y\n1,A,1\n1,A,5\n2,A,2\n1,B,2\n2,B,1\n"
 STYLE = {
     "x": "x", "y": ["y"], "group": "condition", "colors": [None, "#AB32EF"],

@@ -7,12 +7,12 @@ from __future__ import annotations
 
 import pytest
 
-from figwright import lint, offline, render, scene as S
+from conftest import FLOW_CONTENT
+from figwright import lint, offline, render
+from figwright import scene as S
 from figwright.builders import BUILDERS
 from figwright.builders.flowchart import build_flowchart
 from figwright.builders.prisma import build_prisma, prisma_check
-
-from conftest import FLOW_CONTENT
 
 SERIOUS = {"overlap", "text_overflow", "edge_crosses", "off_canvas"}
 

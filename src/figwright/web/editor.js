@@ -3,7 +3,7 @@
  * redraws, refreshes the panels and pushes an undo step.
  */
 
-import { api, fail, state, status } from './app.js';
+import { api, state, status } from './app.js';
 import { themeById } from './styles.js';
 import { getLang, t } from './i18n.js';
 import * as S from './scene.js';

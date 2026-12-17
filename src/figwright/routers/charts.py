@@ -1,0 +1,169 @@
+"""Data chart loading, rendering, suggestion, and export routes."""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable
+from typing import Annotated
+
+from fastapi import APIRouter, File, Form, Request, UploadFile
+from fastapi.responses import Response
+
+from .. import chart_project, generate, plot
+from .common import ApiError, _data_url, _file, _json, _lang, _table, _theme, _upload, call, get_jobs
+
+router = APIRouter()
+
+
+def table_payload(df, notes: list[str] | None = None, sheets: list[str] | None = None) -> dict:
+    preview = df.head(12)
+    return {
+        "csv": plot.table_csv(df),
+        "columns": plot.describe(df),
+        "rows": len(df),
+        "preview": {
+            "columns": [str(c) for c in preview.columns],
+            "rows": [
+                [
+                    ""
+                    if v is None or (isinstance(v, float) and math.isnan(v))
+                    else (round(v, 6) if isinstance(v, float) else str(v))
+                    for v in row
+                ]
+                for row in preview.itertuples(index=False, name=None)
+            ],
+        },
+        "sheets": sheets or [],
+        "notes": notes or [],
+    }
+
+
+@router.post("/api/plot/table")
+async def plot_table(
+    file: Annotated[UploadFile | None, File()] = None,
+    text: Annotated[str, Form()] = "",
+    sheet: Annotated[str, Form()] = "",
+) -> dict:
+    if file is not None and file.filename:
+        limit = chart_project.MAX_BYTES if file.filename.lower().endswith(".json") else plot.MAX_BYTES
+        name, data = await _upload(file, limit)
+    elif text.strip():
+        name, data = "pasted.txt", text.encode("utf-8")
+    else:
+        raise ApiError(400, "no_table", "Choose a file or paste a table.")
+
+    def work() -> dict:
+        if chart_project.is_project(name, data):
+            df, project = chart_project.loads(data)
+            return {
+                **table_payload(df),
+                "csv": project["csv"],
+                "project": {k: project[k] for k in ("theme", "spec", "source", "version")},
+            }
+        df = plot.load_table(name, data, sheet or None)
+        notes = []
+        if len(df) > 20000:
+            notes.append(f"the table has {len(df)} rows; charts stay fast up to roughly 20000")
+        return table_payload(df, notes, plot.sheet_names(name, data))
+
+    return await call(work)
+
+
+@router.post("/api/plot/render")
+async def plot_render(request: Request) -> dict:
+    b = await _json(request)
+    theme = _theme(b.get("theme"))
+    lang = _lang(b.get("lang"))
+
+    def work() -> dict:
+        df = _table(b)
+        spec = b.get("spec") if isinstance(b.get("spec"), dict) else {}
+        svg, info = plot.render_plot(df, spec, theme, "svg")
+        return {
+            "svg": svg.decode("utf-8"),
+            "spec": info["spec"],
+            "stats": info.get("stats"),
+            "fit": info.get("fit"),
+            "counts": info.get("counts"),
+            "notes": info.get("notes") or [],
+            "caption": {"zh": plot.caption(info, "zh"), "en": plot.caption(info, "en")},
+            "lang": lang,
+            "series_styles": info.get("series_styles", []),
+        }
+
+    return await call(work)
+
+
+@router.post("/api/plot/suggest")
+async def plot_suggest(request: Request) -> dict:
+    b = await _json(request)
+    prompt = str(b.get("prompt") or "")
+    current = b.get("spec") if isinstance(b.get("spec"), dict) and b.get("spec") else None
+    df = await call(_table, b)
+
+    def work(progress: Callable[[str], None]) -> dict:
+        spec, info = generate.suggest_plot(prompt, plot.describe(df), current, progress=progress)
+        return {"spec": plot.normalize_spec(spec, df), "info": info}
+
+    return {"job": get_jobs(request).start(work)}
+
+
+@router.post("/api/plot/export")
+async def plot_export(request: Request) -> Response:
+    b = await _json(request)
+    theme = _theme(b.get("theme"))
+    fmt = str(b.get("format") or "svg").lower()
+    lang = _lang(b.get("lang"))
+
+    def work() -> Response:
+        spec = b.get("spec") if isinstance(b.get("spec"), dict) else {}
+        name = str(spec.get("title") or "chart")
+        if fmt == "project":
+            data = chart_project.dumps(b.get("csv"), b.get("spec", {}), b.get("theme"), b.get("source"))
+            return _file(data, "application/json", name, "fwchart.json")
+        df = _table(b)
+        if fmt == "pptx":
+            from ..export_pptx import plot_to_pptx
+
+            _svg, info = plot.render_plot(df, spec, theme, "svg")
+            data, notes = plot_to_pptx(df, spec, theme, caption=plot.caption(info, lang))
+            return _file(
+                data,
+                "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                name,
+                "pptx",
+                notes,
+            )
+        if fmt not in ("svg", "png", "pdf"):
+            raise ApiError(400, "bad_format", f"Unknown chart format {fmt!r}.")
+        dpi = b.get("dpi")
+        data, _info = plot.render_plot(
+            df,
+            spec,
+            theme,
+            fmt,
+            dpi=int(max(72, min(1200, dpi))) if isinstance(dpi, (int, float)) else 300,
+        )
+        return _file(data, {"svg": "image/svg+xml", "png": "image/png", "pdf": "application/pdf"}[fmt], name, fmt)
+
+    return await call(work)
+
+
+@router.post("/api/plot/image")
+async def plot_image(request: Request) -> dict:
+    """The chart as a picture to drop onto the canvas (for multi-panel figures)."""
+    b = await _json(request)
+    theme = _theme(b.get("theme"))
+
+    def work() -> dict:
+        df = _table(b)
+        spec = b.get("spec") if isinstance(b.get("spec"), dict) else {}
+        png, info = plot.render_plot(df, spec, theme, "png", dpi=200)
+        return {
+            "image": _data_url(png),
+            "width": info["spec"]["width"] * 96,
+            "height": info["spec"]["height"] * 96,
+            "title": info["spec"]["title"],
+        }
+
+    return await call(work)

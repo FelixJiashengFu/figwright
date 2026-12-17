@@ -47,7 +47,7 @@ def _docx_text(data: bytes) -> str:
         for el in para.iter():
             if el.tag == f"{ns}t" and el.text:
                 chunks.append(el.text)
-            elif el.tag in (f"{ns}tab",):
+            elif el.tag == f"{ns}tab":
                 chunks.append("\t")
             elif el.tag in (f"{ns}br", f"{ns}cr"):
                 chunks.append("\n")
@@ -66,7 +66,7 @@ def _pdf_text(data: bytes, notes: list[str]) -> str:
         if reader.is_encrypted:
             try:
                 reader.decrypt("")
-            except Exception as exc:  # noqa: BLE001 - any failure means we cannot read it
+            except Exception as exc:
                 raise SourceError("The PDF is password-protected.") from exc
         pages = reader.pages
         total = len(pages)
@@ -80,7 +80,7 @@ def _pdf_text(data: bytes, notes: list[str]) -> str:
         raise SourceError(f"The PDF could not be read ({exc}).") from exc
     except SourceError:
         raise
-    except Exception as exc:  # noqa: BLE001 - pypdf raises many types on damaged files
+    except Exception as exc:
         raise SourceError(f"The PDF could not be read ({type(exc).__name__}).") from exc
     if total > MAX_PDF_PAGES:
         notes.append(f"The PDF has {total} pages; only the first {MAX_PDF_PAGES} were read.")

@@ -5,15 +5,13 @@ promise is that every shape is still a shape they can nudge.
 from __future__ import annotations
 
 import io
-import re
 import zipfile
 
-import pandas as pd
 import pytest
 from pptx import Presentation
-from pptx.util import Emu
 
-from figwright import export_pptx, export_share, plot, render, scene as S
+from figwright import export_pptx, export_share, plot, render
+from figwright import scene as S
 from figwright.generate import stamp
 
 

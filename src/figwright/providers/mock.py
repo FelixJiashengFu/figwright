@@ -48,7 +48,7 @@ class MockProvider(Provider):
             cx, cy = rnd() * w, rnd() * h
             r = (0.08 + rnd() * 0.2) * min(w, h)
             col = palette[int(rnd() * len(palette)) % len(palette)]
-            draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=col + (70,))
+            draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(*col, 70))
         img = img.filter(ImageFilter.GaussianBlur(radius=min(w, h) / 60))
         draw = ImageDraw.Draw(img, "RGBA")
         # A stylised cell: membrane ring, nucleus and a few organelles.
@@ -60,7 +60,7 @@ class MockProvider(Provider):
             ox, oy = cx + math.cos(a) * r * 0.62, cy + math.sin(a) * r * 0.5
             s = r * (0.06 + rnd() * 0.05)
             col = palette[(k + 1) % len(palette)]
-            draw.ellipse([ox - s * 1.6, oy - s, ox + s * 1.6, oy + s], fill=col + (230,))
+            draw.ellipse([ox - s * 1.6, oy - s, ox + s * 1.6, oy + s], fill=(*col, 230))
         buf = io.BytesIO()
         img.save(buf, "PNG")
         return buf.getvalue()

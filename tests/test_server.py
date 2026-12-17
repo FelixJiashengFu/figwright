@@ -8,8 +8,6 @@ much as the first.
 
 from __future__ import annotations
 
-import base64
-import io
 import json
 import threading
 import time
@@ -20,7 +18,6 @@ from fastapi.testclient import TestClient
 
 from figwright import scene as S
 from figwright.server import TOKEN_HEADER, ApiError, Jobs, create_app
-
 
 HOME_URL = "http://127.0.0.1:8765"  # the server only answers to a local address
 

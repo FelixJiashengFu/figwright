@@ -55,7 +55,7 @@ def test_numbers_that_arrive_as_strings_are_accepted():
 def test_nonsense_numbers_fall_back_to_a_usable_node():
     sc = S.normalize_scene({"nodes": [{"id": "a", "x": float("nan"), "w": -5, "h": "wide", "text": "x"}]})
     n = sc["nodes"][0]
-    assert all(isinstance(n[k], float) or isinstance(n[k], int) for k in "xywh")
+    assert all(isinstance(n[k], (float, int)) for k in "xywh")
     assert n["w"] > 0 and n["h"] > 0 and n["x"] == n["x"]  # not NaN
 
 
@@ -94,8 +94,9 @@ def test_pasted_scene_rewrites_node_ids_and_keeps_connectors():
 
 
 def test_malformed_model_fields_yield_a_valid_scene():
-    from figwright import render
     from xml.etree.ElementTree import fromstring
+
+    from figwright import render
 
     sc = S.normalize_scene({
         "title": "Wrong\x00 character",

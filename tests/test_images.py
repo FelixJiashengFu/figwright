@@ -10,7 +10,8 @@ import numpy as np
 import pytest
 from PIL import ExifTags, Image
 
-from figwright import raster, scene as S, sketch, vectorize
+from figwright import raster, sketch, vectorize
+from figwright import scene as S
 
 
 def open_png(data: bytes) -> Image.Image:

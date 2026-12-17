@@ -8,7 +8,8 @@ import json
 
 import pytest
 
-from figwright import scene as S, store
+from figwright import scene as S
+from figwright import store
 from figwright.config import projects_dir
 
 

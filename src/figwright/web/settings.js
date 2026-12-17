@@ -5,8 +5,6 @@ import { getLang, t } from './i18n.js';
 
 const zh = () => getLang() === 'zh';
 
-function providerById(id) { return (state.config.providers || []).find((p) => p.id === id); }
-
 async function save(patch) {
   state.config = await api.send('/api/config', patch, 'PUT');
   draw();

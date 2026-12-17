@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import math
 import re
+from itertools import pairwise
 from typing import Any
 
 from .builders.common import Canvas, has_cjk, pick_icon
@@ -51,16 +52,16 @@ _INSTRUCTION = re.compile(
     r"^\s*(?:请|帮我|麻烦)?\s*(?:(?:画|绘制|生成|做|制作|设计|draw|create|make|generate|design|plot|show)[^:：\n]{0,40}?|[^:：\n，,。.;；]{0,12}?)"
     + _FIGURE_WORDS
     + r"[^:：\n，,。.;；]{0,24}[:：]\s*",
-    re.I,
+    re.IGNORECASE,
 )
 _LEAD = re.compile(
     r"^\s*(?:(?:step|步骤)\s*\d+\s*[:：.．、)]?|第[一二三四五六七八九十\d]+步\s*[:：，,]?|\(?\d{1,2}\s*[.．、)）]|[①-⑳]|[-*•·]\s+|"
     r"#{1,6}\s+|>\s+|"  # Markdown headings and quotes: source files arrive full of them.
     r"(?:first(?:ly)?|second(?:ly)?|third(?:ly)?|next|then|after that|afterwards|finally|lastly|and then|and)\b[,，]?|"
     r"首先|其次|然后|接着|随后|之后|最后|再次|先|再)\s*",
-    re.I,
+    re.IGNORECASE,
 )
-_STRONG = re.compile(r"\s*(?:→|->|=>|➜|⟶|⇒|\n|;|；|。|(?<=[a-z\)])\.\s+(?=[A-Z])|\bthen\b|然后|接着|随后|最后|[，,]\s*(?:再|并且?|同时)(?!次))\s*", re.I)
+_STRONG = re.compile(r"\s*(?:→|->|=>|➜|⟶|⇒|\n|;|；|。|(?<=[a-z\)])\.\s+(?=[A-Z])|\bthen\b|然后|接着|随后|最后|[，,]\s*(?:再|并且?|同时)(?!次))\s*", re.IGNORECASE)
 _WEAK = re.compile(r"\s*(?:,\s+|，|、)\s*")
 _PAREN = re.compile(r"[（(][^（()）]*[)）]")
 _HIDE = {",": "\x01", "，": "\x02", "、": "\x03", ";": "\x04", "；": "\x05", ".": "\x06", "。": "\x07"}
@@ -152,30 +153,30 @@ def _short(s: str, limit: int) -> str:
 
 
 # --------------------------------------------------------------------- flowchart
-_QUESTION = re.compile(r"[?？]\s*$|^(?:是否|if\b|whether\b|判断|检查是否|is\s|are\s|does\s|do\s|can\s)|是否|合格吗|通过吗", re.I)
-_IO = re.compile(r"^(?:输入|输出|读取|读入|导入|导出|input|output|read|load|export|import|print)", re.I)
-_DATA = re.compile(r"数据库|database|存储|保存到|store|save to", re.I)
-_ELSE = re.compile(r"[,，;；]?\s*(?:否则|不然|若否|如果不是|otherwise|else|if not)[,，:：]?\s*(.+)$", re.I)
-_ELSE_START = re.compile(r"^(?:否则|不然|若否|如果不是|如果不合格|不合格则?|otherwise|or else|else|if not)[,，:：]?\s*(?:则|就)?\s*(.+)$", re.I)
+_QUESTION = re.compile(r"[?？]\s*$|^(?:是否|if\b|whether\b|判断|检查是否|is\s|are\s|does\s|do\s|can\s)|是否|合格吗|通过吗", re.IGNORECASE)
+_IO = re.compile(r"^(?:输入|输出|读取|读入|导入|导出|input|output|read|load|export|import|print)", re.IGNORECASE)
+_DATA = re.compile(r"数据库|database|存储|保存到|store|save to", re.IGNORECASE)
+_ELSE = re.compile(r"[,，;；]?\s*(?:否则|不然|若否|如果不是|otherwise|else|if not)[,，:：]?\s*(.+)$", re.IGNORECASE)
+_ELSE_START = re.compile(r"^(?:否则|不然|若否|如果不是|如果不合格|不合格则?|otherwise|or else|else|if not)[,，:：]?\s*(?:则|就)?\s*(.+)$", re.IGNORECASE)
 # "Is QC ok? If so, sequence" / "质检是否合格？如果合格则建库": the question, then what happens on "yes".
 _THEN_Q = re.compile(
     r"^(.*?[?？])\s*(?:(?:如果|若是?|假如|要是|是的话|如是)[^，,则就]{0,12}?(?:[，,]\s*|则|就|那么)+"
     r"|(?:if\s+(?:yes|so|ok|true|it\s+\w+|passed)|yes)\s*[,:：]?\s*(?:then\s+)?)(.+)$",
-    re.I,
+    re.IGNORECASE,
 )
 _IF_THEN_ZH = re.compile(r"^(?:如果|若|假如|要是)\s*(.{1,30}?)\s*(?:的话)?\s*(?:[，,]\s*(?:则|就|那么)?|则|就|那么)\s*(.+)$")
 # "合格的话就建库" — a condition with no "如果" in front of it.
 _IF_THEN_DEHUA = re.compile(r"^(.{1,30}?)的话\s*[，,]?\s*(?:则|就|那么)?\s*(.+)$")
-_IF_THEN_EN = re.compile(r"^(?:if|when|once)\s+(.{1,60}?)(?:[,:]\s*(?:then\s+)?|\s+then\s+)(.+)$", re.I)
+_IF_THEN_EN = re.compile(r"^(?:if|when|once)\s+(.{1,60}?)(?:[,:]\s*(?:then\s+)?|\s+then\s+)(.+)$", re.IGNORECASE)
 # "when the sample passes go to library prep": no comma, but the verb says where
 # the condition stops.
-_IF_THEN_EN2 = re.compile(r"^(?:if|when|once)\s+(.{1,60}?)\s+(?:go to|go on to|proceed to|proceed with|continue to|continue with|move on to)\s+(.+)$", re.I)
-_REDO = re.compile(r"重新|重做|重复|重试|返回|回到|再次|redo|repeat|retry|again|return to|go back|\bre-", re.I)
+_IF_THEN_EN2 = re.compile(r"^(?:if|when|once)\s+(.{1,60}?)\s+(?:go to|go on to|proceed to|proceed with|continue to|continue with|move on to)\s+(.+)$", re.IGNORECASE)
+_REDO = re.compile(r"重新|重做|重复|重试|返回|回到|再次|redo|repeat|retry|again|return to|go back|\bre-", re.IGNORECASE)
 
 
 # "QC, if it passes, sequence" / "QC: when it passes, sequence" — the step and
 # the condition arrived as one clause.
-_INNER_IF = re.compile(r"^(.{2,40}?)\s*[，,;；:：]\s*((?:如果|若是?|假如|要是|if\s|when\s|once\s).+)$", re.I)
+_INNER_IF = re.compile(r"^(.{2,40}?)\s*[，,;；:：]\s*((?:如果|若是?|假如|要是|if\s|when\s|once\s).+)$", re.IGNORECASE)
 
 
 def _conditional(text: str) -> bool:
@@ -210,7 +211,7 @@ def _clauses(steps: list[str]) -> list[tuple[str, str]]:
             if m:
                 cond = _tidy(m.group(1)).rstrip("?？")
                 # "if it is NOT ok, redo": ask the positive question and put the action on the "no" branch.
-                negative = re.match(r"^(?:不|未|没有?|非|unsuccessful|invalid)\s*(?=.)|^(?:not|no)\s+|\b(?:fails|failed|is\s+not|does\s*n[o']t)\b", cond, re.I)
+                negative = re.match(r"^(?:不|未|没有?|非|unsuccessful|invalid)\s*(?=.)|^(?:not|no)\s+|\b(?:fails|failed|is\s+not|does\s*n[o']t)\b", cond, re.IGNORECASE)
                 branch = "then"
                 if negative and not any(r == "else" for r, _t in out[-2:]) and not _ELSE_START.match(queue[0] if queue else ""):
                     positive = cond[negative.end() :].strip() if negative.start() == 0 else (cond[: negative.start()] + " " + cond[negative.end() :]).strip()
@@ -240,7 +241,7 @@ def flowchart_content(prompt: str) -> dict:
         nodes.append({"id": nid, "text": text, "kind": kind})
         return nid
 
-    starts_itself = bool(items) and re.match(r"^(开始|start|begin)", items[0][1], re.I)
+    starts_itself = bool(items) and re.match(r"^(开始|start|begin)", items[0][1], re.IGNORECASE)
     prev = None if starts_itself else add("开始" if zh else "Start", "start")
     prev_label = ""
     last_process: str | None = None  # where a "no, do it again" loops back to
@@ -271,11 +272,11 @@ def flowchart_content(prompt: str) -> dict:
             continue
         if i == 0 and starts_itself:
             kind = "start"
-        elif i == last_step and re.match(r"^(结束|end|finish|stop|done)", step, re.I):
+        elif i == last_step and re.match(r"^(结束|end|finish|stop|done)", step, re.IGNORECASE):
             kind = "end"
         elif _QUESTION.search(step):
             kind = "decision"
-            m = re.match(r"^(?:if|when|once|whether)\s+(.+?)[?.]?$", step, re.I)
+            m = re.match(r"^(?:if|when|once|whether)\s+(.+?)[?.]?$", step, re.IGNORECASE)
             if m:
                 step = m.group(1)[0].upper() + m.group(1)[1:] + "?"
         elif _IO.search(step):
@@ -435,8 +436,8 @@ def pathway_content(prompt: str) -> dict:
     verb_only = "|".join(pat for _t, pat in _VERBS)
     # A plain Chinese word counts as a name only next to a verb ("药物 抑制 MEK"), see below.
     word = rf"(?P<word>[一-鿿]{{1,8}}?(?=(?:{verb_only})|[^一-鿿]|$))"
-    token = re.compile(rf"{verb_alt}|(?P<name>{outcome_alt}|{_NAME_CJK}|{_NAME_PHRASE})|{word}|(?P<stop>[.。;；\n])", re.I)
-    verb_next = re.compile(rf"\s*(?:{verb_only})", re.I)
+    token = re.compile(rf"{verb_alt}|(?P<name>{outcome_alt}|{_NAME_CJK}|{_NAME_PHRASE})|{word}|(?P<stop>[.。;；\n])", re.IGNORECASE)
+    verb_next = re.compile(rf"\s*(?:{verb_only})", re.IGNORECASE)
 
     order: list[str] = []
     display: dict[str, str] = {}
@@ -459,10 +460,8 @@ def pathway_content(prompt: str) -> dict:
         if tok is None:
             tok = m.group("word")
             for filler in _CJK_FILLERS:
-                if tok.endswith(filler):
-                    tok = tok[: -len(filler)]
-                if tok.startswith(filler):
-                    tok = tok[len(filler) :]
+                tok = tok.removesuffix(filler)
+                tok = tok.removeprefix(filler)
             if tok in _PLACES:
                 continue  # "ERK 进入细胞核激活 MYC": the compartment is where, not who
             ok = len(tok) >= 2 and tok not in _CJK_FILLERS and (pending is not None or bool(verb_next.match(text, m.end())))
@@ -486,7 +485,7 @@ def pathway_content(prompt: str) -> dict:
         steps = split_steps(rest, limit=10)
         order = [f"s{i}" for i in range(len(steps))]
         display = {f"s{i}": _short(s, 36) for i, s in enumerate(steps)}
-        relations = [{"from": a, "to": b, "type": "activate"} for a, b in zip(order, order[1:])]
+        relations = [{"from": a, "to": b, "type": "activate"} for a, b in pairwise(order)]
     entities = [{"id": k, "name": display[k], "type": guess_entity_type(display[k])} for k in order]
     targets = {r["to"] for r in relations}
     for ent in entities:
@@ -563,7 +562,7 @@ def poster_content(prompt: str, source: str = "") -> dict:
     text = (source or "").strip() or strip_instruction(rest)
     zh = guess_lang(text) == "zh"
     lines = [ln.rstrip() for ln in text.replace("\r\n", "\n").split("\n")]
-    head_re = re.compile(r"^\s*(?:#{1,4}\s*)?(?:\d+[.、]?\s*)?(" + "|".join(re.escape(h) for h in sorted(_POSTER_HEADS, key=len, reverse=True)) + r")\s*[:：]?\s*(.*)$", re.I)
+    head_re = re.compile(r"^\s*(?:#{1,4}\s*)?(?:\d+[.、]?\s*)?(" + "|".join(re.escape(h) for h in sorted(_POSTER_HEADS, key=len, reverse=True)) + r")\s*[:：]?\s*(.*)$", re.IGNORECASE)
     md_re = re.compile(r"^\s*#{1,4}\s+(.+?)\s*$")
     sections: list[dict] = []
     preamble: list[str] = []
@@ -599,7 +598,7 @@ def poster_content(prompt: str, source: str = "") -> dict:
         sections = [{"heading": names[min(i, len(names) - 1)], "body": p} for i, p in enumerate(paras[:6])]
     for s in sections:
         s["body"] = s["body"][:1800]
-        if re.match(r"^(results?|结果|研究结果)$", s["heading"], re.I):
+        if re.match(r"^(results?|结果|研究结果)$", s["heading"], re.IGNORECASE):
             s["figure"] = True
     return {"title": title or ("未命名海报" if zh else "Untitled poster"), "authors": authors[:300], "affiliations": affiliations[:300], "sections": sections[:9]}
 
@@ -637,7 +636,7 @@ def prisma_content(prompt: str) -> dict:
     for key, pat in _PRISMA_KEYS:
         for rx in (rf"(?:{pat})[^\d\n。.;；,，]{{0,24}}?{_NUM}", rf"{_NUM}[^\d\n。.;；,，]{{0,14}}?(?:{pat})"):
             found = None
-            for m in re.finditer(rx, text, re.I):
+            for m in re.finditer(rx, text, re.IGNORECASE):
                 span = m.span(1)
                 if any(a < span[1] and span[0] < b for a, b in taken):
                     continue
@@ -648,7 +647,7 @@ def prisma_content(prompt: str) -> dict:
                 taken.append(found.span(1))
                 break
     # "full-text excluded 180 (wrong population 100, no control 60)"
-    m = re.search(r"(?:reports? excluded|full[- ]text[^\d\n]{0,20}excluded|全文排除|全文阅读后排除|复筛排除)[^\d\n(（]{0,16}" + _NUM + r"?[^\n(（]{0,10}[(（]([^)）]+)[)）]", text, re.I)
+    m = re.search(r"(?:reports? excluded|full[- ]text[^\d\n]{0,20}excluded|全文排除|全文阅读后排除|复筛排除)[^\d\n(（]{0,16}" + _NUM + r"?[^\n(（]{0,10}[(（]([^)）]+)[)）]", text, re.IGNORECASE)
     if m:
         reasons = []
         for part in re.split(r"[,，;；、]", m.group(2)):
@@ -693,7 +692,7 @@ def concept_map(prompt: str, theme: str | None = None) -> dict:
     for i, step in enumerate(steps):
         ang = -math.pi / 2 + 2 * math.pi * i / n
         px, py = cx + rx * math.cos(ang), cy + ry * math.sin(ang)
-        t, d = title_detail(step)
+        t, _d = title_detail(step)
         nid = c.add("icon", px - 85, py - 62, 170, 124, id=f"k{i + 1}", icon=pick_icon(None, step, default="lightbulb"), text=_short(t, 34), fill=c.soft(i + 1), accent=c.strong(i + 1), fontSize=14)
         c.edge(hub, nid, head="none", color=c.muted)
     if title:
@@ -797,7 +796,7 @@ def refine_ops(scene: dict, instruction: str) -> list[dict]:
     m = re.search(r"把\s*[\"“「]?(.+?)[\"”」]?\s*(?:改为|改成|换成|替换为|替换成|变成)\s*[\"“「]?(.+?)[\"”」]?\s*$", text) or re.search(
         r"(?i)\b(?:rename|replace|change|make)\s+[\"“]?(.+?)[\"”]?\s+(?:to|with|into)\s+[\"“]?(.+?)[\"”]?\s*$", text
     ) or re.search(r"(?i)\bmake\s+[\"“]?(.+?)[\"”]?\s+(red|blue|green|yellow|orange|purple|pink|gr[ae]y|black|white|teal|brown)\s*$", text)
-    if m and not re.match(r"^(标题|题目|背景|the title|title|the background|background)$", m.group(1).strip(), re.I):
+    if m and not re.match(r"^(标题|题目|背景|the title|title|the background|background)$", m.group(1).strip(), re.IGNORECASE):
         a, b = m.group(1).strip(), m.group(2).strip()
         colour = _colour(b)
         if colour:
@@ -977,7 +976,7 @@ def plot_edit(prompt: str, columns: list[dict], current: dict | None = None) -> 
         ("xlabel", r"(?:x\s*轴(?:标签|名称|标题)?|横轴(?:标签|名称|标题)?|x[- ]?(?:axis )?label)\s*(?:改成|改为|设为|换成|为|是|to|:|：|=)\s*[\"“「']?([^\"”」'，,。;；\n]{1,60})"),
         ("ylabel", r"(?:y\s*轴(?:标签|名称|标题)?|纵轴(?:标签|名称|标题)?|y[- ]?(?:axis )?label)\s*(?:改成|改为|设为|换成|为|是|to|:|：|=)\s*[\"“「']?([^\"”」'，,。;；\n]{1,60})"),
     ):
-        m = re.search(pat, prompt or "", re.I)
+        m = re.search(pat, prompt or "", re.IGNORECASE)
         if m:
             out[key] = m.group(1).strip()
     for key in ("x", "group", "label"):

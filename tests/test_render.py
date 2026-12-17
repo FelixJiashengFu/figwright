@@ -9,7 +9,8 @@ import xml.etree.ElementTree as ET
 
 import pytest
 
-from figwright import render, scene as S
+from figwright import render
+from figwright import scene as S
 from figwright.themes import THEMES, retheme
 
 
@@ -143,6 +144,7 @@ def test_local_gradient_survives_svg_cleaning():
 
 def test_svg_import_preserves_print_unit_aspect_ratio_within_the_requested_size():
     from io import BytesIO
+
     from PIL import Image
 
     svg = '<svg xmlns="http://www.w3.org/2000/svg" width="30mm" height="60mm" viewBox="0 0 20 40"><rect width="20" height="40"/></svg>'

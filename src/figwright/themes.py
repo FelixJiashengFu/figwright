@@ -174,7 +174,7 @@ def label_color(fill: str) -> str:
     """Choose the higher contrast of white and black on a solid RGB fill."""
     channels = [int(fill[i:i + 2], 16) / 255 for i in (1, 3, 5)]
     linear = [v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in channels]
-    luminance = sum(a * b for a, b in zip(linear, (0.2126, 0.7152, 0.0722)))
+    luminance = sum(a * b for a, b in zip(linear, (0.2126, 0.7152, 0.0722), strict=False))
     return "#ffffff" if 1.05 / (luminance + 0.05) >= (luminance + 0.05) / 0.05 else "#000000"
 
 
@@ -230,9 +230,8 @@ def retheme(scene: dict, new_theme: str) -> dict:
         ):
             if fill in old["strong"]:
                 on_accent = old["strong"].index(fill)
-        elif out.get("kind") == "poster" and node.get("id") in ("title", "authors", "affiliations"):
-            if poster_fill == old["strong"][0]:
-                on_accent = 0
+        elif out.get("kind") == "poster" and node.get("id") in ("title", "authors", "affiliations") and poster_fill == old["strong"][0]:
+            on_accent = 0
         for k in ("fill", "stroke", "color", "accent"):
             if k not in node:
                 continue

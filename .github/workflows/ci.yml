@@ -7,6 +7,32 @@ on:
   workflow_dispatch:
 
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install ruff
+        run: python -m pip install --upgrade "ruff>=0.11"
+
+      - name: Lint Python
+        run: ruff check src tests scripts
+
+      - name: Lint JavaScript
+        run: npx --yes eslint@10 src/figwright/web/*.js
+
+      - name: Check file sizes
+        run: python scripts/check_file_sizes.py
+
   pytest:
     runs-on: ${{ matrix.os }}
     strategy:

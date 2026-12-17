@@ -540,7 +540,7 @@ export function iconLayout(node, style) {
   return { ix: x + (w - size) / 2, iy: y, size, lines, ty: y + size + 5 };
 }
 
-export function textArea(node, style) {
+export function textArea(node, _style) {
   const { x, y, w, h } = node;
   const t = node.type;
   const al = node.align;

@@ -81,6 +81,7 @@ def test_archive_size_is_bounded(monkeypatch, flow):
 
 def test_release_example_reproduces_the_observations():
     from pathlib import Path
+
     from figwright import plot
 
     root = Path(__file__).resolve().parents[1]

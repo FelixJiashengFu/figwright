@@ -223,9 +223,11 @@ def share_html(scene: dict, lang: str = "en", include_notes: bool = True, record
         '<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer">',
         f"<title>{html.escape(title)}</title><style>{_PAGE_CSS}</style></head><body><main>",
         f'<h1>{html.escape(title)}</h1><div class="sub">{html.escape(t["made"])} {__version__}</div>',
-        f'<section class="card"><div class="fig">{svg}</div><div class="bar">'
-        f'<button id="dl-svg" type="button">{html.escape(t["dl_svg"])}</button><button id="dl-png" type="button">{html.escape(t["dl_png"])}</button>'
-        f'<button id="do-print" type="button">{html.escape(t["print"])}</button></div><p class="note">{html.escape(t["reopen"])}</p></section>',
+        (
+            f'<section class="card"><div class="fig">{svg}</div><div class="bar">'
+            f'<button id="dl-svg" type="button">{html.escape(t["dl_svg"])}</button><button id="dl-png" type="button">{html.escape(t["dl_png"])}</button>'
+            f'<button id="do-print" type="button">{html.escape(t["print"])}</button></div><p class="note">{html.escape(t["reopen"])}</p></section>'
+        ),
     ]
     if comments:
         items = "".join(f"<li>{('<b>' + html.escape(str(n.get('author'))) + '</b>: ') if n.get('author') else ''}{html.escape(str(n['text']))}</li>" for n in comments)
@@ -273,7 +275,7 @@ def raster_scale(scene: dict, dpi: float = 300.0, width_mm: float | None = None,
     else:
         k = float(dpi) / 96.0
     k = max(0.05, k)
-    pw, ph = int(round(w * k)), int(round(h * k))
+    pw, ph = round(w * k), round(h * k)
     if pw * ph > MAX_PIXELS or max(pw, ph) > 16000:
         raise ExportError(f"That would be {pw} x {ph} pixels, which is more than this export allows. Lower the dpi or the width.")
     return k, pw, ph
@@ -290,7 +292,7 @@ def export_raster(scene: dict, fmt: str = "png", dpi: float = 300.0, width_mm: f
     if fmt not in RASTER_FORMATS:
         raise ExportError(f"Unknown format {fmt!r}. Available: {', '.join(RASTER_FORMATS)}.")
     dpi = max(36.0, min(1200.0, float(dpi)))
-    k, pw, ph = raster_scale(scene, dpi, width_mm, scale)
+    k, _pw, _ph = raster_scale(scene, dpi, width_mm, scale)
     src = scene
     if transparent and fmt in ("png", "tiff", "webp"):
         src = dict(scene, background="none")

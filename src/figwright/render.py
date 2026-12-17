@@ -11,6 +11,7 @@ text stays real text, which is what "editable vector" means in practice.
 from __future__ import annotations
 
 import base64
+import contextlib
 import json
 import math
 import re
@@ -18,7 +19,7 @@ from xml.etree import ElementTree
 from xml.sax.saxutils import escape, quoteattr, unescape
 
 from . import __version__
-from .geometry import edge_geometry, fmt, shape_points  # noqa: F401  (shape_points is re-exported)
+from .geometry import edge_geometry, fmt, shape_points
 from .icons import ICONS, icon_svg
 from .pathutil import path_bbox
 from .scene import without_notes
@@ -373,8 +374,10 @@ def render_svg(scene: dict, include_notes: bool = False, embed_scene: bool = Tru
     style = scene.get("style") or {}
     family = style.get("fontFamily") or "Arial, sans-serif"
     out = [
-        '<svg xmlns="http://www.w3.org/2000/svg" '
-        f'width="{fmt(w * scale)}" height="{fmt(h * scale)}" viewBox="0 0 {fmt(w)} {fmt(h)}" font-family={quoteattr(family)}>'
+        (
+            '<svg xmlns="http://www.w3.org/2000/svg" '
+            f'width="{fmt(w * scale)}" height="{fmt(h * scale)}" viewBox="0 0 {fmt(w)} {fmt(h)}" font-family={quoteattr(family)}>'
+        )
     ]
     title = scene.get("title")
     if title:
@@ -428,14 +431,14 @@ def extract_scene_from_svg(svg_text: str) -> dict | None:
 
 def sanitize_foreign_svg(svg_text: str) -> str:
     """Make somebody else's SVG safe to rasterise: no DTD, no scripts, no references outside the file."""
-    if re.search(r"<!DOCTYPE|<!ENTITY", svg_text, re.I):
+    if re.search(r"<!DOCTYPE|<!ENTITY", svg_text, re.IGNORECASE):
         # Checked before the DTD is stripped: an entity can name a local file or
         # expand without end, and a file that uses one is not worth repairing.
-        if re.search(r"<!ENTITY", svg_text, re.I):
+        if re.search(r"<!ENTITY", svg_text, re.IGNORECASE):
             raise ValueError("This SVG declares XML entities, which are not accepted.")
-        svg_text = re.sub(r"<!DOCTYPE[^>\[]*(\[[^\]]*\])?[^>]*>", "", svg_text, flags=re.I | re.S)
-    svg_text = re.sub(r"<script\b.*?</script\s*>|<script\b[^>]*/>", "", svg_text, flags=re.I | re.S)
-    svg_text = re.sub(r"<foreignObject\b.*?</foreignObject\s*>", "", svg_text, flags=re.I | re.S)
+        svg_text = re.sub(r"<!DOCTYPE[^>\[]*(\[[^\]]*\])?[^>]*>", "", svg_text, flags=re.IGNORECASE | re.DOTALL)
+    svg_text = re.sub(r"<script\b.*?</script\s*>|<script\b[^>]*/>", "", svg_text, flags=re.IGNORECASE | re.DOTALL)
+    svg_text = re.sub(r"<foreignObject\b.*?</foreignObject\s*>", "", svg_text, flags=re.IGNORECASE | re.DOTALL)
 
     def keep_local(m: re.Match) -> str:
         value = m.group(2).strip()
@@ -445,8 +448,8 @@ def sanitize_foreign_svg(svg_text: str) -> str:
         value = next((group for group in m.groups() if group is not None), "")
         return m.group(0) if value.strip().startswith("#") else "none"
 
-    svg_text = re.sub(r"""((?:xlink:)?href)\s*=\s*["']([^"']*)["']""", keep_local, svg_text, flags=re.I)
-    svg_text = re.sub(r"""url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*))\s*\)""", keep_local_css, svg_text, flags=re.I)
+    svg_text = re.sub(r"""((?:xlink:)?href)\s*=\s*["']([^"']*)["']""", keep_local, svg_text, flags=re.IGNORECASE)
+    svg_text = re.sub(r"""url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*))\s*\)""", keep_local_css, svg_text, flags=re.IGNORECASE)
     return svg_text
 
 
@@ -468,10 +471,8 @@ def foreign_svg_to_png(svg_text: str, max_side: int = 2400) -> bytes:
     if len(dims) < 2:
         vb = re.split(r"[\s,]+", root.get("viewBox", "").strip())
         if len(vb) == 4:
-            try:
+            with contextlib.suppress(ValueError):
                 dims.extend(float(v) for v in vb[2:])
-            except ValueError:
-                pass
     side = max((v for v in dims if math.isfinite(v) and v > 0), default=float(max_side))
     fit = max(1, round(min(max_side, side * 4)))
     return svg_to_png(clean, fit=fit)
