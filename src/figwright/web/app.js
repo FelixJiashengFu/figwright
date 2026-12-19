@@ -175,6 +175,39 @@ export function el(tag, props = {}, children = []) {
   return node;
 }
 
+let nextControlId = 0;
+export function uid(prefix = 'fw') { return `${prefix}-${++nextControlId}`; }
+
+export function labeledField(labelText, control, opts = {}) {
+  const id = control.id || uid(opts.idPrefix || 'field');
+  if (!control.id) control.id = id;
+  if (opts.ariaLabel) control.setAttribute('aria-label', opts.ariaLabel);
+  const label = el('label', { for: id, text: labelText, style: opts.labelStyle || null });
+  return el('div', { class: opts.rowClass || 'prop' }, [label, control, ...[].concat(opts.extra || [])]);
+}
+
+export function fieldGroup(labelText, children, opts = {}) {
+  const labelId = uid(opts.idPrefix || 'group');
+  const label = el('label', { id: labelId, text: labelText, style: opts.labelStyle || null });
+  return el('div', { class: opts.rowClass || 'prop', role: 'group', 'aria-labelledby': labelId }, [label, ...[].concat(children || [])]);
+}
+
+export function iconButton(glyph, label, onClick, opts = {}) {
+  const { title, ...rest } = opts;
+  return el('button', {
+    type: 'button',
+    text: glyph ?? '',
+    'aria-label': label,
+    title: title ?? label,
+    onclick: onClick,
+    ...rest,
+  });
+}
+
+export function toggleButton(glyph, label, pressed, onClick, opts = {}) {
+  return iconButton(glyph, label, onClick, { ...opts, 'aria-pressed': String(Boolean(pressed)) });
+}
+
 export function options(select, values, group, current) {
   select.replaceChildren();
   for (const v of values) {
@@ -243,7 +276,7 @@ export function confirmBox(message, okLabel) {
 export function prompt(message, value) {
   return dialog((box, close) => {
     box.append(el('p', { text: message }));
-    const input = el('input', { type: 'text', value: value || '' });
+    const input = el('input', { type: 'text', value: value || '', 'aria-label': message });
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') close(input.value.trim()); });
     box.append(input);
     box.append(el('div', { class: 'actions' }, [
@@ -313,11 +346,11 @@ export async function exportDialog(scene) {
     }
     box.append(el('fieldset', {}, [el('legend', { text: t('export.format') }), fmtWrap]));
 
-    const sizeSel = el('select');
+    const sizeSel = el('select', { 'aria-label': t('export.size') });
     for (const s of sizes) sizeSel.append(el('option', { value: s.id, text: `${s.label} — ${s.mm} mm` }));
     sizeSel.value = pick.size;
     sizeSel.addEventListener('change', () => { pick.size = sizeSel.value; });
-    const dpiSel = el('select');
+    const dpiSel = el('select', { 'aria-label': t('export.dpi') });
     for (const d of [150, 300, 600, 1200]) dpiSel.append(el('option', { value: d, text: `${d} dpi`, selected: d === 300 }));
     dpiSel.addEventListener('change', () => { pick.dpi = Number(dpiSel.value); });
     const tr = el('input', { type: 'checkbox' });
@@ -729,7 +762,7 @@ function prismaDialog(tpl) {
     for (const f of fields) {
       const input = el('input', { type: 'number', min: '0', value: base[f.id] ?? '' });
       inputs[f.id] = input;
-      box.append(el('div', { class: 'prop' }, [el('label', { text: f.label[getLang()] || f.id, style: 'width:200px' }), input]));
+      box.append(labeledField(f.label[getLang()] || f.id, input, { labelStyle: 'width:200px', idPrefix: `prisma-${f.id}` }));
     }
     box.append(el('div', { class: 'actions' }, [
       el('button', { class: 'ghost', text: t('cancel'), onclick: () => close(undefined) }),

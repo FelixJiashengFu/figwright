@@ -1,6 +1,6 @@
 /* The image lab: clean up a photo or scan, trace it to vector, or redraw a region. */
 
-import { api, busy, el, fail, options, runJob, saveBlob, showTab, state, toast } from './app.js';
+import { api, busy, el, fail, labeledField, options, runJob, saveBlob, showTab, state, toast } from './app.js';
 import { sayAll } from './notes.js';
 import { getLang } from './i18n.js';
 
@@ -175,22 +175,40 @@ function readFile(file) {
 
 export function setupImageLab() {
   const box = document.getElementById('lab-controls');
+  const localizedLabels = [];
   for (const c of CONTROLS) {
     const id = `lab-${c.id}`;
     let input;
     if (c.kind === 'check') input = el('input', { type: 'checkbox', id });
     else if (c.kind === 'range') input = el('input', { type: 'range', id, min: c.min ?? 0, max: c.max ?? 1, step: c.step ?? 0.05, value: c.value ?? 0 });
     else input = el('input', { type: 'number', id, min: 0, placeholder: '—' });
-    if (c.kind === 'check') box.append(el('label', { class: 'check', style: 'display:flex;margin:4px 0' }, [input, el('span', { text: zh() ? c.zh : c.en })]));
-    else box.append(el('div', { class: 'prop' }, [el('label', { text: zh() ? c.zh : c.en, style: 'width:96px' }), input]));
+    if (c.kind === 'check') {
+      const text = el('span', { text: zh() ? c.zh : c.en });
+      localizedLabels.push([text, c.zh, c.en]);
+      box.append(el('label', { class: 'check', style: 'display:flex;margin:4px 0' }, [input, text]));
+    } else {
+      const row = labeledField(zh() ? c.zh : c.en, input, { labelStyle: 'width:96px' });
+      localizedLabels.push([row.querySelector('label'), c.zh, c.en]);
+      box.append(row);
+    }
   }
   const fmt = el('select', { id: 'lab-format' });
   options(fmt, ['png', 'jpeg', 'tiff', 'webp'], null, 'png');
-  box.append(el('div', { class: 'prop' }, [el('label', { text: zh() ? '保存为' : 'Save as', style: 'width:96px' }), fmt]));
+  const fmtRow = labeledField(zh() ? '保存为' : 'Save as', fmt, { labelStyle: 'width:96px' });
+  localizedLabels.push([fmtRow.querySelector('label'), '保存为', 'Save as']);
+  box.append(fmtRow);
   const cvd = el('select', { id: 'lab-cvd' });
   options(cvd, ['', ...state.meta.cvd_kinds], 'cvd', '');
-  box.append(el('div', { class: 'prop' }, [el('label', { text: zh() ? '色盲预览' : 'CVD preview', style: 'width:96px' }), cvd]));
-  options(document.getElementById('vec-detail'), state.meta.vector_details, 'detail', 'medium');
+  const cvdRow = labeledField(zh() ? '色盲预览' : 'CVD preview', cvd, { labelStyle: 'width:96px' });
+  localizedLabels.push([cvdRow.querySelector('label'), '色盲预览', 'CVD preview']);
+  box.append(cvdRow);
+  const vecDetail = document.getElementById('vec-detail');
+  options(vecDetail, state.meta.vector_details, 'detail', 'medium');
+  window.addEventListener('fw:lang', () => {
+    for (const [node, zhText, enText] of localizedLabels) node.textContent = zh() ? zhText : enText;
+    options(cvd, ['', ...state.meta.cvd_kinds], 'cvd', cvd.value);
+    options(vecDetail, state.meta.vector_details, 'detail', vecDetail.value);
+  });
 
   const colors = document.getElementById('vec-colors');
   colors.addEventListener('input', () => { document.getElementById('vec-colors-v').textContent = colors.value; });
