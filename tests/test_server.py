@@ -316,6 +316,53 @@ def test_a_big_table_warns_about_the_wait(client):
     assert any("rows" in n for n in out["notes"])
 
 
+def test_source_endpoint_accepts_valid_docx_and_rejects_forged_docx(client):
+    import struct
+    import zipfile
+
+    docx_mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    valid_buf = io.BytesIO()
+    with zipfile.ZipFile(valid_buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(
+            "word/document.xml",
+            b'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Methods summary</w:t></w:r></w:p></w:body></w:document>',
+        )
+    out = ok(client.post("/api/source", files={"file": ("paper.docx", valid_buf.getvalue(), docx_mime)}))
+    assert out["text"] == "Methods summary"
+
+    forged_buf = io.BytesIO()
+    with zipfile.ZipFile(forged_buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("word/document.xml", b"A" * (44 * 1024 * 1024))
+    raw = bytearray(forged_buf.getvalue())
+    cd_pos = raw.index(b"PK\x01\x02")
+    struct.pack_into("<I", raw, 22, 1024)
+    struct.pack_into("<I", raw, cd_pos + 24, 1024)
+
+    r = client.post("/api/source", files={"file": ("forged.docx", bytes(raw), docx_mime)})
+    assert r.status_code == 400
+    assert r.json()["error"]["code"] == "source"
+    assert r.json()["error"]["message"]
+
+
+def test_plot_table_endpoint_accepts_valid_xlsx_and_rejects_amplified_xlsx(client, tmp_path, table_csv):
+    import zipfile
+
+    import pandas as pd
+
+    xlsx_mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    path = tmp_path / "book.xlsx"
+    pd.read_csv(io.StringIO(table_csv)).to_excel(path, index=False)
+    out = ok(client.post("/api/plot/table", files={"file": ("book.xlsx", path.read_bytes(), xlsx_mime)}))
+    assert out["rows"] == 12
+
+    amp_buf = io.BytesIO()
+    with zipfile.ZipFile(amp_buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("xl/sharedStrings.xml", b"A" * (45 * 1024 * 1024))
+    r = client.post("/api/plot/table", files={"file": ("amplified.xlsx", amp_buf.getvalue(), xlsx_mime)})
+    assert r.status_code == 400
+    assert "too large after decompression" in r.json()["error"]["message"]
+
+
 def test_a_chart_renders_with_its_caption_and_statistics(client, table_csv):
     out = ok(client.post("/api/plot/render", json={"csv": table_csv, "spec": {"stats": True}}))
     assert out["svg"].startswith("<?xml") or out["svg"].startswith("<svg")

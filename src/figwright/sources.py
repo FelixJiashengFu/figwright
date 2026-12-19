@@ -5,11 +5,13 @@ from __future__ import annotations
 import io
 import re
 import zipfile
+import zlib
 from xml.etree import ElementTree as ET
 
 MAX_SOURCE_CHARS = 24000
 MAX_PDF_PAGES = 60
 MAX_UNZIPPED = 40 * 1024 * 1024
+_ZIP_CHUNK_BYTES = 64 * 1024
 
 TEXT_SUFFIXES = (".txt", ".md", ".markdown", ".tex", ".csv", ".tsv", ".json", ".rst", ".bib")
 
@@ -34,13 +36,29 @@ def _docx_text(data: bytes) -> str:
             info = zf.getinfo("word/document.xml")
             if info.file_size > MAX_UNZIPPED:
                 raise SourceError("The Word file is too large to read.")
-            xml = zf.read(info)
-    except (zipfile.BadZipFile, KeyError) as exc:
+            chunks: list[bytes] = []
+            total = 0
+            with zf.open(info) as stream:
+                while True:
+                    chunk = stream.read(min(_ZIP_CHUNK_BYTES, MAX_UNZIPPED + 1 - total))
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    if total > MAX_UNZIPPED:
+                        raise SourceError("The Word file is too large to read.")
+                    chunks.append(chunk)
+            xml = b"".join(chunks)
+    except SourceError:
+        raise
+    except (zipfile.BadZipFile, KeyError, zlib.error, EOFError, RuntimeError, NotImplementedError, OSError) as exc:
         raise SourceError("This does not look like a .docx file.") from exc
     if b"<!ENTITY" in xml:
         raise SourceError("The Word file contains XML entities and was not read.")
     ns = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
-    root = ET.fromstring(xml)
+    try:
+        root = ET.fromstring(xml)
+    except ET.ParseError as exc:
+        raise SourceError("The Word file could not be read.") from exc
     lines = []
     for para in root.iter(f"{ns}p"):
         chunks = []
