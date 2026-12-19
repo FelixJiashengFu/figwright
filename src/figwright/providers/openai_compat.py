@@ -12,16 +12,20 @@ adapts when a server objects: it drops ``response_format``, renames
 from __future__ import annotations
 
 import base64
+import ipaddress
 import json
+import socket
 import time
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 import httpx
 
 from .base import ChatResult, Provider, ProviderError, data_url, scrub, sniff_image_type
 
 MAX_IMAGE_BYTES = 40 * 1024 * 1024
+MAX_IMAGE_REDIRECTS = 5
+_REDIRECT_STATUS = (301, 302, 303, 307, 308)
 _RETRY_STATUS = (408, 409, 425, 429, 500, 502, 503, 504, 520, 522, 524, 529)
 
 
@@ -257,22 +261,81 @@ class OpenAICompatProvider(Provider):
         return ids
 
 
-def fetch_image(url: str) -> bytes:
-    """Download a generated image. No credentials are sent: the link may point at a CDN."""
+def _is_public_ip(raw_ip: str) -> bool:
+    """Return True only for globally routable unicast IP addresses."""
+    ip = ipaddress.ip_address(raw_ip.split("%", 1)[0])
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return ip.is_global and not (
+        ip.is_multicast
+        or ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_reserved
+        or ip.is_unspecified
+    )
+
+
+def _validate_image_url(url: str) -> None:
+    """Ensure an image URL uses https, has no credentials, and resolves only to public IPs."""
     parsed = urlparse(url)
     if parsed.scheme != "https":
         raise ProviderError("server", "The provider returned an image link that is not https; refusing to download it.")
+    if not parsed.hostname:
+        raise ProviderError("server", "The provider returned an invalid image link; refusing to download it.")
+    if parsed.username is not None or parsed.password is not None:
+        raise ProviderError("server", "The provider returned an image link with embedded credentials; refusing to download it.")
     try:
-        with httpx.stream("GET", url, timeout=120.0, follow_redirects=True, headers={"User-Agent": "figwright"}) as r:
-            if r.status_code >= 400:
-                raise ProviderError("server", f"Downloading the generated image failed (HTTP {r.status_code}).")
-            chunks: list[bytes] = []
-            size = 0
-            for chunk in r.iter_bytes():
-                size += len(chunk)
-                if size > MAX_IMAGE_BYTES:
-                    raise ProviderError("server", "The generated image is unreasonably large.")
-                chunks.append(chunk)
-    except httpx.HTTPError as exc:
+        port = parsed.port or 443
+    except ValueError as exc:
+        raise ProviderError("server", "The provider returned an invalid image link; refusing to download it.") from exc
+    try:
+        infos = socket.getaddrinfo(parsed.hostname, port, type=socket.SOCK_STREAM)
+    except OSError as exc:
         raise ProviderError("network", f"Downloading the generated image failed: {type(exc).__name__}.") from exc
-    return b"".join(chunks)
+    if not infos:
+        raise ProviderError("server", "The provider returned an image link whose host did not resolve; refusing to download it.")
+    for info in infos:
+        raw_ip = str(info[4][0])
+        try:
+            public = _is_public_ip(raw_ip)
+        except ValueError as exc:
+            raise ProviderError("server", "The provider returned an image link pointing to an invalid address; refusing to download it.") from exc
+        if not public:
+            raise ProviderError("server", "The provider returned an image link pointing to a non-public address; refusing to download it.")
+
+
+def fetch_image(url: str) -> bytes:
+    """Download a generated image. No credentials are sent: the link may point at a CDN."""
+    current_url = url
+    for hops in range(MAX_IMAGE_REDIRECTS + 1):
+        _validate_image_url(current_url)
+        try:
+            with httpx.stream(
+                "GET",
+                current_url,
+                timeout=120.0,
+                follow_redirects=False,
+                headers={"User-Agent": "figwright"},
+            ) as r:
+                if r.status_code in _REDIRECT_STATUS:
+                    location = (r.headers.get("location") or "").strip()
+                    if not location:
+                        raise ProviderError("server", f"Downloading the generated image failed (HTTP {r.status_code} without Location).")
+                    if hops >= MAX_IMAGE_REDIRECTS:
+                        raise ProviderError("server", "The provider returned too many redirects for the generated image.")
+                    current_url = urljoin(current_url, location)
+                    continue
+                if r.status_code >= 300:
+                    raise ProviderError("server", f"Downloading the generated image failed (HTTP {r.status_code}).")
+                chunks: list[bytes] = []
+                size = 0
+                for chunk in r.iter_bytes():
+                    size += len(chunk)
+                    if size > MAX_IMAGE_BYTES:
+                        raise ProviderError("server", "The generated image is unreasonably large.")
+                    chunks.append(chunk)
+                return b"".join(chunks)
+        except httpx.HTTPError as exc:
+            raise ProviderError("network", f"Downloading the generated image failed: {type(exc).__name__}.") from exc
+    raise ProviderError("server", "The provider returned too many redirects for the generated image.")

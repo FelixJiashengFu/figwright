@@ -10,7 +10,9 @@ from __future__ import annotations
 import base64
 import json
 import os
+import socket
 import threading
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import httpx
@@ -21,7 +23,7 @@ from figwright.providers import ProviderError, make_provider
 from figwright.providers.base import data_url, scrub, sniff_image_type
 from figwright.providers.gemini import GeminiProvider
 from figwright.providers.mock import MockProvider
-from figwright.providers.openai_compat import OpenAICompatProvider
+from figwright.providers.openai_compat import OpenAICompatProvider, fetch_image
 
 KEY = "test-not-a-real-key-0000"
 PNG = base64.b64decode(
@@ -460,3 +462,184 @@ def test_an_unknown_provider_in_the_settings_is_rejected():
     cfg = config.load_config()
     with pytest.raises(config.ConfigError):
         config.role_settings(config.update_config(cfg, {"roles": {"text": {"provider": "telepathy"}}}), "text")
+
+
+# ------------------------------------------------------------------ fetch_image SSRF / redirect guards
+
+
+def _patch_dns(monkeypatch, mapping: dict[str, list[str]]) -> None:
+    def fake_getaddrinfo(host, port, *args, **kwargs):
+        ips = mapping.get(host)
+        if ips is None:
+            ips = [host]
+        result = []
+        for ip in ips:
+            family = socket.AF_INET6 if ":" in ip else socket.AF_INET
+            sockaddr = (ip, port or 443, 0, 0) if family == socket.AF_INET6 else (ip, port or 443)
+            result.append((family, socket.SOCK_STREAM, 6, "", sockaddr))
+        return result
+
+    monkeypatch.setattr(socket, "getaddrinfo", fake_getaddrinfo)
+
+
+def _patch_stream(monkeypatch, handler, seen: list[str]) -> None:
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+
+    @contextmanager
+    def fake_stream(method, url, **kwargs):
+        assert kwargs.get("follow_redirects") is False
+        seen.append(str(url))
+        with client.stream(method, url, follow_redirects=False, headers=kwargs.get("headers")) as resp:
+            yield resp
+
+    monkeypatch.setattr(httpx, "stream", fake_stream)
+
+
+@pytest.mark.parametrize(
+    "bad_url",
+    [
+        "http://cdn.example.test/image.png",
+        "https://user:pass@cdn.example.test/image.png",
+        "https://@cdn.example.test/image.png",
+        "https:///image.png",
+    ],
+)
+def test_fetch_image_rejects_bad_scheme_credentials_or_host(monkeypatch, bad_url):
+    seen: list[str] = []
+    _patch_dns(monkeypatch, {"cdn.example.test": ["93.184.216.34"]})
+    _patch_stream(monkeypatch, lambda req: httpx.Response(200, content=PNG), seen)
+    with pytest.raises(ProviderError) as err:
+        fetch_image(bad_url)
+    assert err.value.code == "server"
+    assert seen == []
+
+
+@pytest.mark.parametrize(
+    "ip",
+    [
+        "127.0.0.1",
+        "10.0.0.5",
+        "172.16.0.1",
+        "192.168.1.10",
+        "169.254.169.254",
+        "224.0.0.1",
+        "0.0.0.0",
+        "::1",
+        "fe80::1",
+        "::ffff:127.0.0.1",
+        "::ffff:169.254.169.254",
+    ],
+)
+def test_fetch_image_rejects_non_public_initial_ip(monkeypatch, ip):
+    seen: list[str] = []
+    _patch_dns(monkeypatch, {"cdn.example.test": [ip]})
+    _patch_stream(monkeypatch, lambda req: httpx.Response(200, content=PNG), seen)
+    with pytest.raises(ProviderError) as err:
+        fetch_image("https://cdn.example.test/image.png")
+    assert err.value.code == "server"
+    assert seen == []
+
+
+def test_fetch_image_rejects_host_with_mixed_public_and_private_ips(monkeypatch):
+    seen: list[str] = []
+    _patch_dns(monkeypatch, {"dual.example.test": ["93.184.216.34", "127.0.0.1"]})
+    _patch_stream(monkeypatch, lambda req: httpx.Response(200, content=PNG), seen)
+    with pytest.raises(ProviderError) as err:
+        fetch_image("https://dual.example.test/image.png")
+    assert err.value.code == "server"
+    assert seen == []
+
+
+def test_fetch_image_rejects_https_to_http_redirect(monkeypatch):
+    seen: list[str] = []
+    _patch_dns(monkeypatch, {"cdn.example.test": ["93.184.216.34"]})
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(302, headers={"Location": "http://cdn.example.test/plain.png"})
+
+    _patch_stream(monkeypatch, handle, seen)
+    with pytest.raises(ProviderError) as err:
+        fetch_image("https://cdn.example.test/start.png")
+    assert err.value.code == "server"
+    assert seen == ["https://cdn.example.test/start.png"]
+
+
+@pytest.mark.parametrize(
+    "location",
+    [
+        "https://127.0.0.1/secret.png",
+        "https://169.254.169.254/latest/meta-data/",
+        "//127.0.0.1/secret.png",
+        "https://internal.example.test/secret.png",
+    ],
+)
+def test_fetch_image_rejects_redirect_to_non_public_ip(monkeypatch, location):
+    seen: list[str] = []
+    _patch_dns(
+        monkeypatch,
+        {
+            "cdn.example.test": ["93.184.216.34"],
+            "internal.example.test": ["169.254.169.254"],
+        },
+    )
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(302, headers={"Location": location})
+
+    _patch_stream(monkeypatch, handle, seen)
+    with pytest.raises(ProviderError) as err:
+        fetch_image("https://cdn.example.test/start.png")
+    assert err.value.code == "server"
+    assert seen == ["https://cdn.example.test/start.png"]
+
+
+def test_fetch_image_rejects_redirect_loop_exceeding_hop_cap(monkeypatch):
+    seen: list[str] = []
+    _patch_dns(monkeypatch, {"cdn.example.test": ["93.184.216.34"]})
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        step = int(request.url.path.rsplit("/", 1)[-1])
+        return httpx.Response(302, headers={"Location": f"/step/{step + 1}"})
+
+    _patch_stream(monkeypatch, handle, seen)
+    with pytest.raises(ProviderError) as err:
+        fetch_image("https://cdn.example.test/step/0")
+    assert err.value.code == "server"
+    assert len(seen) == 6  # initial request + 5 redirects
+
+
+def test_fetch_image_rejects_redirect_without_location(monkeypatch):
+    seen: list[str] = []
+    _patch_dns(monkeypatch, {"cdn.example.test": ["93.184.216.34"]})
+    _patch_stream(monkeypatch, lambda req: httpx.Response(302), seen)
+    with pytest.raises(ProviderError) as err:
+        fetch_image("https://cdn.example.test/start.png")
+    assert err.value.code == "server"
+    assert seen == ["https://cdn.example.test/start.png"]
+
+
+def test_fetch_image_allows_valid_public_https_redirects(monkeypatch):
+    seen: list[str] = []
+    _patch_dns(
+        monkeypatch,
+        {
+            "cdn.example.test": ["93.184.216.34"],
+            "assets.example.test": ["2606:2800:220:1:248:1893:25c8:1946"],
+        },
+    )
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/start.png":
+            return httpx.Response(302, headers={"Location": "/hop.png"})
+        if request.url.path == "/hop.png":
+            return httpx.Response(307, headers={"Location": "https://assets.example.test/final.png"})
+        return httpx.Response(200, content=PNG)
+
+    _patch_stream(monkeypatch, handle, seen)
+    data = fetch_image("https://cdn.example.test/start.png")
+    assert data == PNG
+    assert seen == [
+        "https://cdn.example.test/start.png",
+        "https://cdn.example.test/hop.png",
+        "https://assets.example.test/final.png",
+    ]
