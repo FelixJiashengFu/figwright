@@ -21,6 +21,7 @@ import re
 import secrets
 import threading
 import time
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -173,6 +174,70 @@ class Jobs:
         self._pool.shutdown(wait=False, cancel_futures=True)
 
 
+class TableStore:
+    """Bounded, thread-safe LRU cache of parsed plot DataFrames and their cleaned CSV text."""
+
+    MAX_ENTRIES = 16
+    MAX_BYTES = 256 * 1024 * 1024
+
+    def __init__(self, max_entries: int = MAX_ENTRIES, max_bytes: int = MAX_BYTES) -> None:
+        self._max_entries = max(1, int(max_entries))
+        self._max_bytes = max(1, int(max_bytes))
+        self._entries: OrderedDict[str, tuple[Any, str, int]] = OrderedDict()
+        self._total_bytes = 0
+        self._lock = threading.Lock()
+
+    @staticmethod
+    def _estimate_bytes(df, csv_text: str) -> int:
+        try:
+            df_bytes = int(df.memory_usage(index=True, deep=True).sum())
+        except Exception:  # noqa: BLE001
+            df_bytes = 0
+        return max(1, df_bytes + len(csv_text.encode("utf-8")))
+
+    def put(self, df, csv_text: str) -> str:
+        size = self._estimate_bytes(df, csv_text)
+        table_id = secrets.token_urlsafe(16)
+        with self._lock:
+            while self._entries and (len(self._entries) >= self._max_entries or self._total_bytes + size > self._max_bytes):
+                _old_id, (_old_df, _old_csv, old_size) = self._entries.popitem(last=False)
+                self._total_bytes -= old_size
+            self._entries[table_id] = (df, csv_text, size)
+            self._total_bytes += size
+        return table_id
+
+    def get(self, table_id: str) -> tuple[Any, str]:
+        with self._lock:
+            entry = self._entries.get(table_id)
+            if entry is None:
+                raise ApiError(410, "table_expired", "This table is no longer in server memory. Reload the table and try again.")
+            self._entries.move_to_end(table_id)
+            df, csv_text, _size = entry
+            return df.copy(deep=False), csv_text
+
+    def evict(self, table_id: str) -> bool:
+        with self._lock:
+            entry = self._entries.pop(table_id, None)
+            if entry is None:
+                return False
+            self._total_bytes -= entry[2]
+            return True
+
+    def clear(self) -> None:
+        with self._lock:
+            self._entries.clear()
+            self._total_bytes = 0
+
+    def __len__(self) -> int:
+        with self._lock:
+            return len(self._entries)
+
+    @property
+    def total_bytes(self) -> int:
+        with self._lock:
+            return self._total_bytes
+
+
 # ---------------------------------------------------------------------------------- helpers
 def _host_of(value: str) -> str:
     v = (value or "").strip().lower()
@@ -269,11 +334,31 @@ def _from_data_url(value: Any) -> bytes:
     return data
 
 
-def _table(body: dict):
+def _table(body: dict, tables: TableStore | None = None):
+    table_id = body.get("table_id")
+    if isinstance(table_id, str) and table_id.strip():
+        if tables is None:
+            raise ApiError(410, "table_expired", "This table is no longer in server memory. Reload the table and try again.")
+        df, _csv = tables.get(table_id)
+        return df
+    if table_id is not None and not isinstance(table_id, str):
+        raise ApiError(400, "bad_table_id", "Invalid table handle.")
     csv = body.get("csv")
     if not isinstance(csv, str) or not csv.strip():
         raise ApiError(400, "no_table", "Load a table first.")
     return plot.load_table("table.csv", csv.encode("utf-8"))
+
+
+def _table_csv(body: dict, tables: TableStore | None = None):
+    table_id = body.get("table_id")
+    if isinstance(table_id, str) and table_id.strip():
+        if tables is None:
+            raise ApiError(410, "table_expired", "This table is no longer in server memory. Reload the table and try again.")
+        _df, csv_text = tables.get(table_id)
+        return csv_text
+    if table_id is not None and not isinstance(table_id, str):
+        raise ApiError(400, "bad_table_id", "Invalid table handle.")
+    return body.get("csv")
 
 
 def meta_payload(cfg: dict) -> dict:
@@ -312,6 +397,7 @@ def create_app(token: str | None = None, allow_remote: bool = False) -> FastAPI:
     if allow_remote and not token:
         raise ValueError("Remote access needs an access token.")
     jobs = Jobs()
+    tables = TableStore()
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -319,9 +405,11 @@ def create_app(token: str | None = None, allow_remote: bool = False) -> FastAPI:
             yield
         finally:
             jobs.close()
+            tables.clear()
 
     app = FastAPI(title="Figwright", version=__version__, docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.jobs = jobs
+    app.state.tables = tables
 
     def token_matches(offered: str | None) -> bool:
         return bool(offered and token and secrets.compare_digest(offered.encode("utf-8"), token.encode("utf-8")))
@@ -601,11 +689,13 @@ def create_app(token: str | None = None, allow_remote: bool = False) -> FastAPI:
         b = await _json(request)
 
         def work() -> Response:
-            if "scene" in b and "csv" not in b:
+            has_table = "table_id" in b or "csv" in b
+            has_scene = "scene" in b
+            if has_scene and not has_table:
                 data = variants.svg_proofs(b.get("themes"), scene=_scene(b))
-            elif "csv" in b and "scene" not in b:
+            elif has_table and not has_scene:
                 spec = b.get("spec") if isinstance(b.get("spec"), dict) else {}
-                data = variants.svg_proofs(b.get("themes"), table=_table(b), spec=spec)
+                data = variants.svg_proofs(b.get("themes"), table=_table(b, tables), spec=spec)
             else:
                 raise ApiError(400, "bad_input", "Choose one figure or table for the proofs.")
             return _file(data, "application/zip", "figwright-styles", "zip")
@@ -703,10 +793,13 @@ def create_app(token: str | None = None, allow_remote: bool = False) -> FastAPI:
         return {"zh": export_share.disclosure(scene, "zh"), "en": export_share.disclosure(scene, "en"), "models": export_share.ai_models(scene), "steps": export_share.provenance(scene)}
 
     # ---- charts ------------------------------------------------------------------------
-    def table_payload(df, notes: list[str] | None = None, sheets: list[str] | None = None) -> dict:
+    def table_payload(df, notes: list[str] | None = None, sheets: list[str] | None = None, *, csv_text: str | None = None) -> dict:
+        csv_data = plot.table_csv(df) if csv_text is None else csv_text
+        table_id = tables.put(df, csv_data)
         preview = df.head(12)
         return {
-            "csv": plot.table_csv(df),
+            "table_id": table_id,
+            "csv": csv_data,
             "columns": plot.describe(df),
             "rows": int(len(df)),
             "preview": {"columns": [str(c) for c in preview.columns], "rows": [["" if v != v or v is None else (round(float(v), 6) if isinstance(v, float) else str(v)) for v in row] for row in preview.itertuples(index=False, name=None)]},
@@ -728,8 +821,7 @@ def create_app(token: str | None = None, allow_remote: bool = False) -> FastAPI:
             if chart_project.is_project(name, data):
                 df, project = chart_project.loads(data)
                 return {
-                    **table_payload(df),
-                    "csv": project["csv"],
+                    **table_payload(df, csv_text=project["csv"]),
                     "project": {k: project[k] for k in ("theme", "spec", "source", "version")},
                 }
             df = plot.load_table(name, data, sheet or None)
@@ -747,7 +839,7 @@ def create_app(token: str | None = None, allow_remote: bool = False) -> FastAPI:
         lang = _lang(b.get("lang"))
 
         def work() -> dict:
-            df = _table(b)
+            df = _table(b, tables)
             spec = b.get("spec") if isinstance(b.get("spec"), dict) else {}
             svg, info = plot.render_plot(df, spec, theme, "svg")
             return {
@@ -764,7 +856,7 @@ def create_app(token: str | None = None, allow_remote: bool = False) -> FastAPI:
         b = await _json(request)
         prompt = str(b.get("prompt") or "")
         current = b.get("spec") if isinstance(b.get("spec"), dict) and b.get("spec") else None
-        df = await call(_table, b)
+        df = await call(_table, b, tables)
 
         def work(progress: Callable[[str], None]) -> dict:
             spec, info = generate.suggest_plot(prompt, plot.describe(df), current, progress=progress)
@@ -783,9 +875,9 @@ def create_app(token: str | None = None, allow_remote: bool = False) -> FastAPI:
             spec = b.get("spec") if isinstance(b.get("spec"), dict) else {}
             name = str(spec.get("title") or "chart")
             if fmt == "project":
-                data = chart_project.dumps(b.get("csv"), b.get("spec", {}), b.get("theme"), b.get("source"))
+                data = chart_project.dumps(_table_csv(b, tables), b.get("spec", {}), b.get("theme"), b.get("source"))
                 return _file(data, "application/json", name, "fwchart.json")
-            df = _table(b)
+            df = _table(b, tables)
             if fmt == "pptx":
                 from .export_pptx import plot_to_pptx
 
@@ -807,7 +899,7 @@ def create_app(token: str | None = None, allow_remote: bool = False) -> FastAPI:
         theme = _theme(b.get("theme"))
 
         def work() -> dict:
-            df = _table(b)
+            df = _table(b, tables)
             spec = b.get("spec") if isinstance(b.get("spec"), dict) else {}
             png, info = plot.render_plot(df, spec, theme, "png", dpi=200)
             return {"image": _data_url(png), "width": info["spec"]["width"] * 96, "height": info["spec"]["height"] * 96, "title": info["spec"]["title"]}

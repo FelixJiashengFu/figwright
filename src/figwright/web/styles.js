@@ -1,5 +1,5 @@
 /* Local style proofs. A selection remains a preview until Apply is pressed. */
-import { api, dialog, el, saveBlob, state } from './app.js';
+import { api, dialog, el, saveBlob, state, withPlotTable } from './app.js';
 import { getLang, name, t } from './i18n.js';
 import { say } from './notes.js';
 import { iconSvg, renderSvg } from './scene.js';
@@ -180,8 +180,9 @@ export function chooseStyle(current, chart = false, plot = null) {
       running = true;
       try {
         const svg = chart
-          ? (await api.send('/api/plot/render', { csv: plot.table.csv, theme,
-            spec: { ...plot.spec, palette: 'theme', colors: [] }, lang: getLang() })).svg
+          ? (await withPlotTable(plot.table, (source) =>
+            api.send('/api/plot/render', { ...source, theme,
+              spec: { ...plot.spec, palette: 'theme', colors: [] }, lang: getLang() }))).svg
           : renderSvg((await api.send('/api/retheme', { scene: ed.scene, theme })).scene, ed.showNotes);
         if (stage.isConnected && choice === id) {
           after.show(svg, label);
@@ -235,8 +236,10 @@ export function chooseStyle(current, chart = false, plot = null) {
       updatePins();
       note.textContent = zh ? '正在打包…' : 'Building archive…';
       try {
-        const source = chart ? { csv: plot.table.csv, spec: plot.spec } : { scene: ed.scene };
-        const out = await api.download('/api/styles/proofs', { ...source, themes: [...pins] });
+        const out = chart
+          ? await withPlotTable(plot.table, (source) =>
+            api.download('/api/styles/proofs', { ...source, spec: plot.spec, themes: [...pins] }))
+          : await api.download('/api/styles/proofs', { scene: ed.scene, themes: [...pins] });
         saveBlob(out.blob, out.filename);
         downloading = false;
         updatePins();

@@ -18,8 +18,8 @@ from urllib.parse import unquote
 import pytest
 from fastapi.testclient import TestClient
 
-from figwright import scene as S
-from figwright.server import TOKEN_HEADER, ApiError, Jobs, create_app
+from figwright import chart_project, plot, scene as S
+from figwright.server import TOKEN_HEADER, ApiError, Jobs, TableStore, create_app
 
 
 HOME_URL = "http://127.0.0.1:8765"  # the server only answers to a local address
@@ -342,6 +342,111 @@ def test_a_chart_can_be_put_on_the_canvas(client, table_csv):
 def test_a_sentence_edits_the_chart_in_demo_mode(client, table_csv):
     out = finish(client, {"csv": table_csv, "prompt": "画成箱线图并做组间检验", "spec": {}}, "/api/plot/suggest")
     assert out["spec"]["kind"] == "box" and out["spec"]["stats"] is True
+
+
+def test_table_id_works_across_plot_and_proof_endpoints_without_csv(client, table_csv):
+    table = ok(client.post("/api/plot/table", files={"file": ("t.csv", table_csv.encode(), "text/csv")}))
+    table_id = table["table_id"]
+    assert isinstance(table_id, str) and table_id
+
+    rendered = ok(client.post("/api/plot/render", json={"table_id": table_id, "spec": {"stats": True}}))
+    assert rendered["svg"].startswith("<?xml") or rendered["svg"].startswith("<svg")
+    assert rendered["stats"]["comparisons"]
+
+    suggested = finish(client, {"table_id": table_id, "prompt": "画成箱线图并做组间检验", "spec": {}}, "/api/plot/suggest")
+    assert suggested["spec"]["kind"] == "box" and suggested["spec"]["stats"] is True
+
+    image = ok(client.post("/api/plot/image", json={"table_id": table_id, "spec": {}}))
+    assert image["image"].startswith("data:image/png;base64,") and image["width"] > 0
+
+    for fmt in ("svg", "png", "pdf", "pptx"):
+        r = client.post("/api/plot/export", json={"table_id": table_id, "spec": {}, "format": fmt, "dpi": 150})
+        assert r.status_code == 200 and len(r.content) > 500
+
+    proj = client.post("/api/plot/export", json={
+        "table_id": table_id, "format": "project", "spec": rendered["spec"], "theme": "ink", "source": "t.csv",
+    })
+    assert proj.status_code == 200, proj.text
+    df, loaded = chart_project.loads(proj.content)
+    assert len(df) == 12 and loaded["csv"] == table["csv"]
+
+    proofs = client.post("/api/styles/proofs", json={"table_id": table_id, "spec": {}, "themes": ["ink", "slate"]})
+    assert proofs.status_code == 200 and proofs.headers["content-type"] == "application/zip"
+    assert client.post("/api/styles/proofs", json={"table_id": table_id, "scene": {}, "themes": ["ink"]}).status_code == 400
+
+
+def test_repeat_renders_with_table_id_skip_load_table(client, table_csv, monkeypatch):
+    table = ok(client.post("/api/plot/table", files={"file": ("t.csv", table_csv.encode(), "text/csv")}))
+    table_id = table["table_id"]
+
+    calls = 0
+    real_load = plot.load_table
+
+    def counted_load(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        return real_load(*args, **kwargs)
+
+    monkeypatch.setattr(plot, "load_table", counted_load)
+    first = ok(client.post("/api/plot/render", json={"table_id": table_id, "spec": {"kind": "bar"}}))
+    second = ok(client.post("/api/plot/render", json={"table_id": table_id, "spec": {"kind": "box"}}))
+    assert first["svg"] and second["svg"]
+    assert calls == 0
+
+
+def test_evicted_table_id_returns_410_table_expired(table_csv):
+    app = create_app()
+    with TestClient(app, base_url=HOME_URL) as c:
+        table = ok(c.post("/api/plot/table", files={"file": ("t.csv", table_csv.encode(), "text/csv")}))
+        tid = table["table_id"]
+        assert app.state.tables.evict(tid) is True
+
+        for path, payload in (
+            ("/api/plot/render", {"table_id": tid, "spec": {}}),
+            ("/api/plot/suggest", {"table_id": tid, "prompt": "box", "spec": {}}),
+            ("/api/plot/image", {"table_id": tid, "spec": {}}),
+            ("/api/plot/export", {"table_id": tid, "spec": {}, "format": "svg"}),
+            ("/api/plot/export", {"table_id": tid, "spec": {}, "format": "project"}),
+            ("/api/styles/proofs", {"table_id": tid, "spec": {}, "themes": ["ink"]}),
+        ):
+            r = c.post(path, json=payload)
+            assert r.status_code == 410, (path, r.status_code, r.text)
+            assert r.json()["error"]["code"] == "table_expired"
+
+
+def test_table_store_lru_eviction_and_shallow_copy(table_csv):
+    df = plot.load_table("t.csv", table_csv.encode())
+    cleaned_csv = plot.table_csv(df)
+
+    store = TableStore(max_entries=2, max_bytes=10 * 1024 * 1024)
+    id1 = store.put(df, cleaned_csv)
+    id2 = store.put(df, cleaned_csv)
+    # Touch id1 so id2 becomes least recently used.
+    got_df, got_csv = store.get(id1)
+    assert got_csv == cleaned_csv
+    # Mutating returned DataFrame columns must not mutate the cached copy.
+    got_df["extra_col"] = 1
+    assert "extra_col" not in store.get(id1)[0].columns
+
+    id3 = store.put(df, cleaned_csv)
+    assert len(store) == 2
+    assert store.get(id1)[1] == cleaned_csv
+    assert store.get(id3)[1] == cleaned_csv
+    with pytest.raises(ApiError) as err:
+        store.get(id2)
+    assert err.value.status == 410 and err.value.code == "table_expired"
+
+    # Memory cap eviction.
+    one_size = TableStore._estimate_bytes(df, cleaned_csv)
+    mem_store = TableStore(max_entries=10, max_bytes=one_size + 1)
+    m1 = mem_store.put(df, cleaned_csv)
+    m2 = mem_store.put(df, cleaned_csv)
+    assert len(mem_store) == 1
+    assert mem_store.total_bytes == one_size
+    assert mem_store.get(m2)[1] == cleaned_csv
+    with pytest.raises(ApiError) as err2:
+        mem_store.get(m1)
+    assert err2.value.status == 410 and err2.value.code == "table_expired"
 
 
 # ------------------------------------------------------------------ pictures

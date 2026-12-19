@@ -1,5 +1,5 @@
 /* Portable chart projects contain all the rows. Nothing is stored between visits. */
-import { api, busy, el, fail, saveBlob } from './app.js';
+import { api, busy, el, fail, saveBlob, withPlotTable } from './app.js';
 import { getLang } from './i18n.js';
 import { styleButton } from './styles.js';
 
@@ -40,9 +40,10 @@ export function setupChartProject(plot, chartTheme) {
       if (!plot.info) return;
       try {
         busy(save.textContent);
-        const out = await api.download('/api/plot/export', {
-          format: 'project', csv: plot.table.csv, spec: plot.info.spec, theme: chartTheme(), source: source.value,
-        });
+        const out = await withPlotTable(plot.table, (tableSource) =>
+          api.download('/api/plot/export', {
+            format: 'project', ...tableSource, spec: plot.info.spec, theme: chartTheme(), source: source.value,
+          }));
         saveBlob(out.blob, out.filename);
       } catch (err) { fail(err); } finally { busy(null); }
     },
