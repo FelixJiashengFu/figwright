@@ -246,7 +246,7 @@ SKETCH MODE. The request comes with a photo or scan of a hand-drawn sketch. Recr
 PLOT_SYSTEM = f"""You choose a chart for a researcher's table inside Figwright. You get the column list (name, type, a few example values) and an optional request. A plotting engine draws the chart from your answer.
 
 {_JSON_ONLY}
-Shape: {{"kind": "bar"|"line"|"scatter"|"box"|"violin"|"hist"|"heatmap"|"pie"|"volcano", "x": column, "y": [column, ...], "group": column|null, "title": str, "xlabel": str, "ylabel": str, "error": "sd"|"sem"|"ci95"|null, "stats": bool, "fit": bool, "logx": bool, "logy": bool, "palette": "theme"|"okabe"|"viridis"|"mono"}}
+Shape: {{"kind": "bar"|"line"|"scatter"|"box"|"violin"|"hist"|"heatmap"|"pie"|"volcano", "x": column, "y": [column, ...], "group": column|null, "title": str, "xlabel": str, "ylabel": str, "error": "sd"|"sem"|"ci95"|null, "stats": bool, "fit": bool, "logx": bool, "logy": bool, "palette": "theme"|"okabe"|"viridis"|"mono", "filters": [{{"column": column, "op": "in"|"not_in", "values": [str, ...]}} | {{"column": column, "op": "range", "min": number|null, "max": number|null}} | {{"op": "top_n", "n": int, "column": column|null, "by": column|null}}]}}
 
 Rules:
 - Use column names exactly as given.
@@ -257,5 +257,6 @@ Rules:
 - line: x = the ordered or numeric axis. Supply several numeric y columns for a wide table, or one numeric y column and a group column for a long table.
 - hist: x = one numeric column. heatmap: y = the numeric columns, x = the row-label column.
 - volcano: x = log2 fold change, y = [p-value column], "group" unused.
+- filters: optional list of structured filter rules when the request asks to subset rows, keep/exclude groups or values, filter by numeric range, or keep the top N rows/categories. Use [] to clear filters. Never emit Python expressions.
 - Set "stats" to true only when the request asks for a statistical comparison.
 - Axis labels: reuse the column names, adding a unit only if the column name or request states one. {HONESTY}"""

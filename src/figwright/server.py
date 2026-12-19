@@ -708,6 +708,7 @@ def create_app(token: str | None = None, allow_remote: bool = False) -> FastAPI:
         return {
             "csv": plot.table_csv(df),
             "columns": plot.describe(df),
+            "filter_options": plot.filter_options(df),
             "rows": int(len(df)),
             "preview": {"columns": [str(c) for c in preview.columns], "rows": [["" if v != v or v is None else (round(float(v), 6) if isinstance(v, float) else str(v)) for v in row] for row in preview.itertuples(index=False, name=None)]},
             "sheets": sheets or [],
@@ -752,7 +753,8 @@ def create_app(token: str | None = None, allow_remote: bool = False) -> FastAPI:
             svg, info = plot.render_plot(df, spec, theme, "svg")
             return {
                 "svg": svg.decode("utf-8"), "spec": info["spec"], "stats": info.get("stats"),
-                "fit": info.get("fit"), "counts": info.get("counts"), "notes": info.get("notes") or [],
+                "fit": info.get("fit"), "counts": info.get("counts"), "filter": info.get("filter"),
+                "notes": info.get("notes") or [],
                 "caption": {"zh": plot.caption(info, "zh"), "en": plot.caption(info, "en")},
                 "lang": lang, "series_styles": info.get("series_styles", []),
             }

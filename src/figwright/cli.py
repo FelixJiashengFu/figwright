@@ -268,22 +268,33 @@ def cmd_lint(args: argparse.Namespace) -> int:
 
 
 # ---------------------------------------------------------------------------------- plots
+def _print_table_summary(df, columns: list[dict]) -> None:
+    print(f"{len(df):,} rows x {len(columns)} columns")
+    print(f"{'Column':<24} {'Type':<8} {'Unique':>8} {'Non-null':>10}  Examples")
+    print("-" * 76)
+    for c in columns:
+        ex = ", ".join(str(v) for v in (c.get("examples") or []))
+        print(f"{str(c['name'])[:24]:<24} {c['type']:<8} {c['unique']:>8} {c['rows']:>10}  {ex}")
+
+
 def cmd_plot(args: argparse.Namespace) -> int:
     from . import chart_project, plot
 
     p = Path(args.table).expanduser()
     if not p.is_file():
         raise CliError(f"No such file: {p}")
-    out = Path(args.output).expanduser()
+    if not args.output and not args.describe:
+        raise CliError("Provide -o/--output or --describe.")
+    out = Path(args.output).expanduser() if args.output else None
     project_path = Path(args.save_project).expanduser() if args.save_project else None
     if project_path and not project_path.name.lower().endswith(chart_project.SUFFIX):
         raise CliError(f"Use a {chart_project.SUFFIX} filename for --save-project.")
-    if chart_project.is_project(out.name):
+    if out and chart_project.is_project(out.name):
         raise CliError("Use -o for the rendered chart and --save-project for the .fwchart.json file.")
-    paths = [p, out] + ([project_path] if project_path else [])
+    paths = [p] + ([out] if out else []) + ([project_path] if project_path else [])
     if len({path.resolve() for path in paths}) != len(paths):
         raise CliError("Use separate files for the input, chart and saved project.")
-    fmt = _fmt_of(out, args.format, ("svg", "png", "pdf", "pptx"))
+    fmt = _fmt_of(out, args.format, ("svg", "png", "pdf", "pptx")) if out else None
     theme = args.theme
     limit = chart_project.MAX_BYTES if p.suffix.lower() == ".json" else plot.MAX_BYTES
     with p.open("rb") as f:
@@ -310,6 +321,10 @@ def cmd_plot(args: argparse.Namespace) -> int:
             # Draw from exactly the same cleaned CSV that will be reopened.
             csv = plot.table_csv(df)
             df = plot.load_table("chart.csv", csv.encode("utf-8"))
+    if args.describe:
+        _print_table_summary(df, plot.describe(df))
+        if not out:
+            return 0
     if args.source is not None:
         if not project_path:
             raise CliError("--source requires --save-project.")
@@ -327,6 +342,11 @@ def cmd_plot(args: argparse.Namespace) -> int:
 
         spec, info = suggest_plot(args.ask, plot.describe(df), spec or None)
         _report(info["notes"])
+    if args.filter:
+        existing = list(spec.get("filters") or [])
+        for expr in args.filter:
+            existing.append(plot.parse_filter_expr(expr))
+        spec["filters"] = existing
     for key in ("kind", "x", "group", "title", "xlabel", "ylabel", "error", "palette", "test"):
         if getattr(args, key, None) is not None:
             spec[key] = getattr(args, key)
@@ -581,7 +601,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("table", help="CSV, TSV, XLSX, JSON or a .fwchart.json chart project")
     p.add_argument("--save-project", metavar="FILE.fwchart.json", help="also save a portable chart project including the complete imported table")
     p.add_argument("--source", help="source label saved in the project, e.g. a DOI (defaults to the input filename)")
-    p.add_argument("-o", "--output", required=True, help=".svg, .png, .pdf or .pptx (a native, editable chart where PowerPoint has one)")
+    p.add_argument("-o", "--output", default=None, help=".svg, .png, .pdf or .pptx (required unless --describe is given)")
+    p.add_argument("--describe", action="store_true", help="print the column summary (type, unique count, non-null rows, examples)")
+    p.add_argument("--filter", action="append", default=None, metavar="RULE", help="repeat to filter rows: col=a,b, col!=a, col>=10, col<=50, col=10..50, top:20, col:top:6, or JSON")
     p.add_argument("--format", default=None, choices=("svg", "png", "pdf", "pptx"))
     p.add_argument("--sheet", default=None)
     p.add_argument("--kind", default=None, choices=PLOT_KINDS)
