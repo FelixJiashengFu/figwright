@@ -189,21 +189,38 @@ export class Editor {
       const node = (this.scene.nodes || []).find((n) => n.id === [...this.selection][0]);
       if (node && !node.locked && !node.hidden) {
         const r = 4 * k;
+        const hitSize = 24 * k;
+        const halfHit = 12 * k;
+        const inwardW = Math.min(halfHit, Math.max(r, node.w * 0.25));
+        const inwardH = Math.min(halfHit, Math.max(r, node.h * 0.25));
+        const rotX = node.x + node.w / 2;
+        const rotY = node.y - 22 * k;
         const rot = node.rotation ? ` transform="rotate(${node.rotation} ${node.x + node.w / 2} ${node.y + node.h / 2})"` : '';
         parts.push(`<g${rot}>`);
         for (const [kind, fx, fy] of HANDLES) {
+          const hx = node.x + node.w * fx;
+          const hy = node.y + node.h * fy;
+          const hitX = fx === 0 ? hx + inwardW - hitSize : (fx === 1 ? hx - inwardW : hx - halfHit);
+          const hitY = fy === 0 ? hy + inwardH - hitSize : (fy === 1 ? hy - inwardH : hy - halfHit);
+          parts.push(`<rect class="handle-hit ${kind}" data-handle="${kind}" x="${hitX}" y="${hitY}" width="${hitSize}" height="${hitSize}"/>`);
+        }
+        parts.push(`<circle class="handle-hit rot" data-handle="rotate" cx="${rotX}" cy="${rotY}" r="${halfHit}"/>`);
+        for (const [kind, fx, fy] of HANDLES) {
           parts.push(`<rect class="handle ${kind}" data-handle="${kind}" x="${node.x + node.w * fx - r}" y="${node.y + node.h * fy - r}" width="${2 * r}" height="${2 * r}" rx="${r * 0.4}" stroke-width="${1.5 * k}"/>`);
         }
-        parts.push(`<circle class="handle rot" data-handle="rotate" cx="${node.x + node.w / 2}" cy="${node.y - 22 * k}" r="${r}" stroke-width="${1.5 * k}"/>`);
+        parts.push(`<circle class="handle rot" data-handle="rotate" cx="${rotX}" cy="${rotY}" r="${r}" stroke-width="${1.5 * k}"/>`);
         parts.push('</g>');
       }
     }
     if (this.tool === 'connect' && this.hover) {
       const node = (this.scene.nodes || []).find((n) => n.id === this.hover);
       if (node) {
+        const portR = 5 * k;
+        const portHitR = 12 * k;
         for (const side of ['top', 'right', 'bottom', 'left']) {
           const [px, py] = S.sideAnchor(node, side, 0);
-          parts.push(`<circle class="port${this.drag && this.drag.side === side ? ' on' : ''}" data-port="${side}" data-node="${node.id}" cx="${px}" cy="${py}" r="${5 * k}" stroke-width="${1.5 * k}"/>`);
+          parts.push(`<circle class="port-hit" data-port="${side}" data-node="${node.id}" cx="${px}" cy="${py}" r="${portHitR}"/>`);
+          parts.push(`<circle class="port${this.drag && this.drag.side === side ? ' on' : ''}" data-port="${side}" data-node="${node.id}" cx="${px}" cy="${py}" r="${portR}" stroke-width="${1.5 * k}"/>`);
         }
       }
     }

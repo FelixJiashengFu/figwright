@@ -107,7 +107,7 @@ h1{font-size:22px;margin:0 0 4px}
 .fig{overflow:auto;text-align:center}
 .fig svg{max-width:100%;height:auto}
 .bar{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
-button{font:inherit;padding:7px 14px;border-radius:8px;border:1px solid #c9cfdd;background:#fff;color:#1f2a44;cursor:pointer}
+button{font:inherit;padding:7px 14px;border-radius:8px;border:1px solid #768096;background:#fff;color:#1f2a44;cursor:pointer}
 button:hover{background:#eef1f7}
 h2{font-size:15px;margin:0 0 10px}
 table{border-collapse:collapse;width:100%;font-size:13px}
