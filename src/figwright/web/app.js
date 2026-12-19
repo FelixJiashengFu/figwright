@@ -122,25 +122,123 @@ export async function runJob(start, label) {
 }
 
 /* ------------------------------------------------------------------- ui */
+const announceTimers = { polite: 0, assertive: 0 };
+export function announce(message, priority = 'polite') {
+  const key = priority === 'assertive' ? 'assertive' : 'polite';
+  const region = document.getElementById(key === 'assertive' ? 'sr-assertive' : 'sr-polite');
+  const text = say(message);
+  if (!region || !text) return;
+  clearTimeout(announceTimers[key]);
+  announceTimers[key] = 0;
+  if (region.textContent === text) {
+    region.textContent = '';
+    announceTimers[key] = setTimeout(() => {
+      announceTimers[key] = 0;
+      region.textContent = text;
+    }, 30);
+  } else {
+    region.textContent = text;
+  }
+}
+
 let busyCancel = null;
 export function busy(text, onCancel) {
   const box = document.getElementById('busy');
   busyCancel = onCancel || null;
   document.getElementById('busy-cancel').classList.toggle('hidden', !onCancel);
   if (!text) { box.classList.add('hidden'); return; }
-  busyText(text);
+  const wasHidden = box.classList.contains('hidden');
+  const prev = document.getElementById('busy-text').textContent;
   box.classList.remove('hidden');
+  if (wasHidden || prev !== text) busyText(text);
 }
-export function busyText(text) { document.getElementById('busy-text').textContent = text; }
+export function busyText(text) {
+  const label = say(text) || '';
+  document.getElementById('busy-text').textContent = label;
+  if (label) announce(label, 'polite');
+}
 
 let toastTimer = 0;
-export function toast(message, bad = false) {
-  const el = document.getElementById('toast');
-  el.textContent = say(message);
-  el.classList.toggle('bad', Boolean(bad));
-  el.classList.remove('hidden');
+let toastBad = false;
+let toastPaused = false;
+let toastWired = false;
+
+function dismissToast() {
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.add('hidden'), bad ? 6500 : 3200);
+  toastTimer = 0;
+  toastBad = false;
+  toastPaused = false;
+  const box = document.getElementById('toast');
+  if (!box) return;
+  box.classList.add('hidden');
+  box.classList.remove('bad');
+  box.removeAttribute('tabindex');
+  box.replaceChildren();
+}
+
+function scheduleToastHide() {
+  clearTimeout(toastTimer);
+  toastTimer = 0;
+  if (toastBad || toastPaused) return;
+  toastTimer = setTimeout(dismissToast, 3200);
+}
+
+function wireToast(box) {
+  if (toastWired || !box) return;
+  toastWired = true;
+  box.addEventListener('pointerenter', () => {
+    if (!toastBad) { toastPaused = true; clearTimeout(toastTimer); toastTimer = 0; }
+  });
+  box.addEventListener('pointerleave', () => {
+    if (!toastBad && !box.classList.contains('hidden')) { toastPaused = false; scheduleToastHide(); }
+  });
+  box.addEventListener('focusin', () => {
+    if (!toastBad) { toastPaused = true; clearTimeout(toastTimer); toastTimer = 0; }
+  });
+  box.addEventListener('focusout', (e) => {
+    if (!toastBad && !box.contains(e.relatedTarget) && !box.classList.contains('hidden')) {
+      toastPaused = false;
+      scheduleToastHide();
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || e.isComposing) return;
+    if (!toastBad || box.classList.contains('hidden')) return;
+    const overlay = document.getElementById('overlay');
+    if (overlay && !overlay.classList.contains('hidden')) return;
+    dismissToast();
+  });
+}
+
+export function toast(message, bad = false) {
+  const box = document.getElementById('toast');
+  wireToast(box);
+  const text = say(message);
+  toastBad = Boolean(bad);
+  toastPaused = false;
+  clearTimeout(toastTimer);
+  toastTimer = 0;
+  box.classList.toggle('bad', toastBad);
+  const msg = el('span', { class: 'toast-msg', text });
+  if (toastBad) {
+    box.removeAttribute('tabindex');
+    const closeBtn = el('button', {
+      type: 'button',
+      class: 'toast-close',
+      'data-i': 'close',
+      'data-i-label': 'toast.dismiss',
+      'aria-label': t('toast.dismiss'),
+      text: t('close'),
+      onclick: dismissToast,
+    });
+    box.replaceChildren(msg, closeBtn);
+  } else {
+    box.tabIndex = 0;
+    box.replaceChildren(msg);
+  }
+  box.classList.remove('hidden');
+  announce(text, toastBad ? 'assertive' : 'polite');
+  if (!toastBad) scheduleToastHide();
 }
 
 export function fail(err) {
@@ -523,7 +621,9 @@ function setupDraw() {
       source = out.text;
       sourceNote.classList.remove('hidden');
       sourceClear?.classList.remove('hidden');
-      sourceNote.textContent = `${out.name}: ${out.chars} ${getLang() === 'zh' ? '字' : 'characters'}${out.notes.length ? '  ·  ' + out.notes.map(say).join(' ') : ''}`;
+      const note = `${out.name}: ${out.chars} ${getLang() === 'zh' ? '字' : 'characters'}${out.notes.length ? '  ·  ' + out.notes.map(say).join(' ') : ''}`;
+      sourceNote.textContent = note;
+      announce(note, 'polite');
     } catch (err) { if (request === sourceRequest) fail(err); } finally { busy(null); }
   });
 

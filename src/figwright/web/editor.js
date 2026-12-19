@@ -3,7 +3,7 @@
  * redraws, refreshes the panels and pushes an undo step.
  */
 
-import { api, fail, state, status } from './app.js';
+import { announce, api, fail, state, status } from './app.js';
 import { themeById } from './styles.js';
 import { getLang, t } from './i18n.js';
 import * as S from './scene.js';
@@ -42,6 +42,8 @@ export class Editor {
     this.drag = null;
     this.svg = document.createElementNS(SVG_NS, 'svg');
     this.svg.setAttribute('xmlns', SVG_NS);
+    this.svg.setAttribute('role', 'img');
+    this.svg.setAttribute('aria-label', t('draw.canvas'));
     host.append(this.svg);
     this.bind();
   }
@@ -140,8 +142,15 @@ export class Editor {
       window.dispatchEvent(new CustomEvent('fw:theme', { detail: this.currentTheme }));
     }
     this.wrap.dataset.empty = !sc.nodes.length && !sc.edges.length;
+    const figureTitle = sc.title || t('untitled');
     const title = document.getElementById('canvas-title');
-    if (title) title.title = title.textContent = sc.title || t('untitled');
+    if (title) title.title = title.textContent = figureTitle;
+    const nodeCount = (sc.nodes || []).length;
+    const edgeCount = (sc.edges || []).length;
+    const svgLabel = getLang() === 'zh'
+      ? `${t('draw.canvas')}：${figureTitle}（${nodeCount} 个元素，${edgeCount} 条连线）`
+      : `${t('draw.canvas')}: ${figureTitle} (${nodeCount} elements, ${edgeCount} connectors)`;
+    this.svg.setAttribute('aria-label', svgLabel);
     this.svg.setAttribute('width', sc.width * this.zoom);
     this.svg.setAttribute('height', sc.height * this.zoom);
     this.svg.setAttribute('viewBox', `0 0 ${sc.width} ${sc.height}`);
@@ -488,8 +497,10 @@ export class Editor {
     const errors = this.issues.filter((i) => i.severity === 'error').length;
     box.classList.toggle('bad', errors > 0);
     if (!this.issues.length) { box.textContent = ''; box.title = ''; return; }
-    box.textContent = getLang() === 'zh' ? `版面提示 ${this.issues.length}` : `${this.issues.length} layout notes`;
+    const label = getLang() === 'zh' ? `版面提示 ${this.issues.length}` : `${this.issues.length} layout notes`;
+    box.textContent = label;
     box.title = this.issues.map((i) => say(i.message)).join('\n');
+    announce(label, 'polite');
   }
 
   /* --------------------------------------------------------------- events */

@@ -48,6 +48,13 @@ function readOptions() {
   return out;
 }
 
+function previewAlt() {
+  const fileName = lab.file?.name || '';
+  return fileName
+    ? (zh() ? `图片工坊预览：${fileName}` : `Image lab preview: ${fileName}`)
+    : (zh() ? '图片工坊预览' : 'Image lab preview');
+}
+
 function show(dataUrl) {
   lab.box = null;
   lab.natural = [0, 0];
@@ -55,7 +62,7 @@ function show(dataUrl) {
   const view = document.getElementById('lab-view');
   view.replaceChildren();
   if (!dataUrl) return;
-  const img = el('img', { src: dataUrl, alt: '' });
+  const img = el('img', { src: dataUrl, alt: previewAlt() });
   img.addEventListener('load', () => {
     if (lab.current === dataUrl) lab.natural = [img.naturalWidth, img.naturalHeight];
   });
@@ -290,4 +297,8 @@ export function setupImageLab() {
     drawBox();
   });
   new ResizeObserver(drawBox).observe(view);
+  window.addEventListener('fw:lang', () => {
+    const img = view.querySelector('img');
+    if (img) img.alt = previewAlt();
+  });
 }
