@@ -527,7 +527,7 @@ def suggest_plot(prompt: str, columns: list[dict], current: dict | None = None, 
             lines = [f"- {c['name']} ({c.get('type', '')}, {c.get('unique', '?')} distinct): {', '.join(str(v) for v in (c.get('examples') or [])[:4])}" for c in columns[:60]]
             user = "Columns:\n" + "\n".join(lines)
             if current:
-                keep = {k: v for k, v in current.items() if k in ("kind", "x", "y", "group", "label", "title", "xlabel", "ylabel", "error", "stats", "test", "fit", "points", "logx", "logy", "palette")}
+                keep = {k: v for k, v in current.items() if k in ("kind", "x", "y", "group", "label", "title", "xlabel", "ylabel", "error", "stats", "test", "fit", "points", "logx", "logy", "palette", "bins", "fc_threshold", "p_threshold", "top_labels")}
                 user += "\n\nCurrent chart (change only what the request asks for, repeat everything else):\n" + json.dumps(keep, ensure_ascii=False)
             user += "\n\nRequest: " + ((prompt or "").strip() or "Choose the most informative chart for this table.")
             spec = _chat_json(provider, prompts.PLOT_SYSTEM, user, usage, notes, max_tokens=1200)
@@ -535,7 +535,8 @@ def suggest_plot(prompt: str, columns: list[dict], current: dict | None = None, 
             # without carrying old data mappings or statistics to a new chart.
             if current and isinstance(spec, dict):
                 for key in ("width", "height", "font_size", "line_width", "marker_size",
-                            "grid", "line_style", "cmap", "palette", "colors"):
+                            "grid", "line_style", "cmap", "palette", "colors",
+                            "bins", "fc_threshold", "p_threshold", "top_labels"):
                     if key in current:
                         spec.setdefault(key, current[key])
         if current and isinstance(spec, dict) and spec.get("palette", "theme") != current.get("palette", "theme"):

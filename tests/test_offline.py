@@ -279,3 +279,75 @@ def test_content_for_always_returns_something_buildable(kind):
 def test_an_unknown_kind_falls_back_to_a_concept_map():
     sc = offline.concept_map("光合作用包括光反应和暗反应")
     assert S.normalize_scene(sc)["nodes"]
+
+
+# ------------------------------------------------------------------ plot_spec & plot_edit
+
+
+VOLCANO_COLS = [
+    {"name": "gene", "type": "text", "unique": 10, "rows": 10},
+    {"name": "symbol", "type": "text", "unique": 10, "rows": 10},
+    {"name": "log2FC", "type": "number", "unique": 10, "rows": 10},
+    {"name": "padj", "type": "number", "unique": 10, "rows": 10},
+]
+
+HIST_COLS = [
+    {"name": "value", "type": "number", "unique": 50, "rows": 50},
+    {"name": "group", "type": "text", "unique": 2, "rows": 50},
+]
+
+
+def test_plot_spec_parses_volcano_cutoffs_labels_and_top_labels_en():
+    spec = offline.plot_spec(
+        "volcano plot with fc >= 2, p < 0.01, label top 5, label by symbol",
+        VOLCANO_COLS,
+    )
+    assert spec["kind"] == "volcano"
+    assert spec["fc_threshold"] == 2.0
+    assert spec["p_threshold"] == 0.01
+    assert spec["top_labels"] == 5
+    assert spec["label"] == "symbol"
+
+
+def test_plot_spec_parses_volcano_cutoffs_and_labels_zh():
+    spec = offline.plot_spec(
+        "火山图，FC阈值 1.5，P值阈值 1e-3，标注前 12 个，用 symbol 作为标签",
+        VOLCANO_COLS,
+    )
+    assert spec["kind"] == "volcano"
+    assert spec["fc_threshold"] == 1.5
+    assert spec["p_threshold"] == pytest.approx(1e-3)
+    assert spec["top_labels"] == 12
+    assert spec["label"] == "symbol"
+
+
+def test_plot_edit_updates_volcano_params_and_preserves_zero_top_labels():
+    current = {
+        "kind": "volcano", "x": "log2FC", "y": ["padj"], "label": "gene",
+        "fc_threshold": 1.0, "p_threshold": 0.05, "top_labels": 8,
+    }
+    edited = offline.plot_edit("set fc threshold 2.5 and padj < 0.001, hide labels", VOLCANO_COLS, current)
+    assert edited["fc_threshold"] == 2.5
+    assert edited["p_threshold"] == 0.001
+    assert edited["top_labels"] == 0
+    assert edited["x"] == "log2FC" and edited["y"] == ["padj"]
+
+    relabeled = offline.plot_edit("标签列改为 symbol，标注数量 6", VOLCANO_COLS, edited)
+    assert relabeled["label"] == "symbol"
+    assert relabeled["top_labels"] == 6
+    assert relabeled["x"] == "log2FC" and relabeled["y"] == ["padj"]
+
+
+def test_plot_spec_and_edit_parse_histogram_bins_en_and_zh():
+    spec = offline.plot_spec("histogram with 25 bins", HIST_COLS)
+    assert spec["kind"] == "hist" and spec["bins"] == 25
+
+    zh_spec = offline.plot_spec("直方图，分箱数 15", HIST_COLS)
+    assert zh_spec["kind"] == "hist" and zh_spec["bins"] == 15
+
+    auto = offline.plot_edit("auto bins", HIST_COLS, spec)
+    assert auto["bins"] == 0
+
+    zh_auto = offline.plot_edit("改成自动分箱", HIST_COLS, zh_spec)
+    assert zh_auto["bins"] == 0
+

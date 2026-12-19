@@ -9,7 +9,7 @@ together. The Charts panel, CLI and MCP share the plotting engine.
 | Input | Use |
 | --- | --- |
 | CSV / TSV | Use one header row. Quote fields that contain the delimiter. Figwright also accepts semicolon-delimited text and recognizes a pasted Markdown table. |
-| XLSX / XLSM | Select a worksheet in the Charts panel or pass its name with `--sheet`. The first worksheet is the default. |
+| XLSX / XLSM | Select a worksheet in the Charts panel, pass `--sheet` on the CLI, or pass `sheet` to the MCP `describe_table` and `plot_table` tools. The first worksheet is the default. |
 | JSON | A list of records with consistent field names is a straightforward input shape. |
 
 For text files, the decoder tries UTF-8 and GB18030, with UTF-16 support for
@@ -45,7 +45,10 @@ grouped line mode supports up to 12 groups. For example, the Mauna Loa chart
 uses `month` for X, `co2_ppm` for Y and `year` for group. The bundled series
 retains NOAA's monthly precision. [Observed example](../examples/README.md#charts)
 
-Use `--spec` for options that have no dedicated command-line flag. The following
+In the Charts panel, volcano plots expose interactive controls for **Label**,
+**FC threshold**, **P threshold**, and **Top labels**, and histograms expose a
+**Bins** control (leave blank or `0` for automatic binning). On the CLI, use
+`--spec` for options that have no dedicated command-line flag. The following
 example treats `gene`, `log2FC` and `adjusted_p` as your input headings.
 
 ```bash

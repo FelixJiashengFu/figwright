@@ -229,6 +229,55 @@ def test_a_chart_format_that_makes_no_sense_is_refused(server, tmp_path, table_c
     assert "svg" in failure(server, "plot_table", table_file=str(csv), format="docx")
 
 
+def _make_multisheet_xlsx(path: Path) -> Path:
+    import openpyxl
+
+    wb = openpyxl.Workbook()
+    ws1 = wb.active
+    ws1.title = "Summary"
+    ws1.append(["group", "score"])
+    ws1.append(["ctrl", 10.0])
+    ws1.append(["treat", 18.0])
+
+    ws2 = wb.create_sheet("Volcano")
+    ws2.append(["gene", "log2FC", "padj"])
+    ws2.append(["TP53", 2.4, 0.0002])
+    ws2.append(["BRCA1", -1.8, 0.001])
+    ws2.append(["GAPDH", 0.1, 0.85])
+    wb.save(path)
+    return path
+
+
+def test_excel_sheets_can_be_described_and_plotted_by_name(server, tmp_path):
+    book = _make_multisheet_xlsx(tmp_path / "study.xlsx")
+    first = json.loads(text_of(call(server, "describe_table", table_file=str(book))))
+    assert first["sheets"] == ["Summary", "Volcano"]
+    assert {c["name"] for c in first["columns"]} == {"group", "score"}
+
+    second = json.loads(text_of(call(server, "describe_table", table_file=str(book), sheet="Volcano")))
+    assert second["sheets"] == ["Summary", "Volcano"]
+    assert second["rows"] == 3
+    assert {c["name"] for c in second["columns"]} == {"gene", "log2FC", "padj"}
+
+    out = call(server, "plot_table", table_file=str(book), sheet="Volcano", spec={"kind": "volcano", "fc_threshold": 1.5, "p_threshold": 0.01})
+    rep = report(out)
+    assert rep["spec"]["kind"] == "volcano"
+    assert rep["spec"]["x"] == "log2FC"
+    assert rep["spec"]["y"] == ["padj"]
+    assert rep["spec"]["label"] == "gene"
+    assert rep["spec"]["fc_threshold"] == 1.5
+    assert rep["spec"]["p_threshold"] == 0.01
+    assert images(out)
+
+
+def test_unknown_excel_sheet_is_reported_clearly(server, tmp_path):
+    book = _make_multisheet_xlsx(tmp_path / "study.xlsx")
+    err_desc = failure(server, "describe_table", table_file=str(book), sheet="NoSuchSheet")
+    assert "NoSuchSheet" in err_desc
+    err_plot = failure(server, "plot_table", table_file=str(book), sheet="NoSuchSheet")
+    assert "NoSuchSheet" in err_plot
+
+
 def test_a_picture_is_traced_into_shapes(server, tmp_path, shapes_png):
     src = tmp_path / "s.png"
     src.write_bytes(shapes_png)

@@ -269,9 +269,42 @@ function drawSpec() {
       box.append(row('y', yLabel, select(yNames, spec.y?.[0], (v) => set({ y: v ? [v] : [] }), null, blank)));
     }
   }
+  const number = (key, label, value, { min, max, step, integer = false, strictMin = false, emptyValue } = {}) => {
+    const shown = emptyValue !== undefined && value === emptyValue ? '' : (value ?? '');
+    const input = el('input', {
+      type: 'number', min, max, step, value: shown,
+      ...(emptyValue !== undefined ? { placeholder: zh() ? '自动' : 'Auto' } : {}),
+    });
+    input.addEventListener('change', () => {
+      if (emptyValue !== undefined && input.value === '' && !input.validity.badInput) {
+        set({ [key]: emptyValue });
+        return;
+      }
+      const n = input.valueAsNumber;
+      const outOfRange = strictMin ? (n <= min || n > max) : (n < min || n > max);
+      if (!Number.isFinite(n) || outOfRange || (integer && !Number.isInteger(n))) {
+        input.value = shown;
+        toast(label + ' · ' + (strictMin ? `(${min}, ${max}]` : `${min}–${max}`), true);
+        return;
+      }
+      set({ [key]: n });
+    });
+    box.append(row(key, label, input));
+  };
+
   if (hasGroups) {
     const groups = names.filter((n) => n !== spec.x && (!['scatter', 'hist'].includes(kind) || !(spec.y || []).includes(n)));
     box.append(row('group', zh() ? '分组' : 'Group', select(groups, spec.group, (v) => set({ group: v || null }), null, zh() ? '不分组' : 'none')));
+  }
+  if (kind === 'hist') {
+    number('bins', zh() ? '分箱数' : 'Bins', spec.bins ?? 0, { min: 0, max: 200, step: 1, integer: true, emptyValue: 0 });
+  }
+  if (kind === 'volcano') {
+    const labelNames = names.filter((n) => n !== spec.x && !(spec.y || []).includes(n));
+    box.append(row('label', zh() ? '标签' : 'Label', select(labelNames, spec.label, (v) => set({ label: v || null }), null, blank)));
+    number('fc_threshold', zh() ? 'FC 阈值' : 'FC threshold', spec.fc_threshold ?? 1.0, { min: 0, max: 20, step: 0.1 });
+    number('p_threshold', zh() ? 'P 值阈值' : 'P threshold', spec.p_threshold ?? 0.05, { min: 0, max: 1, step: 0.01, strictMin: true });
+    number('top_labels', zh() ? '标注数量' : 'Top labels', spec.top_labels ?? 8, { min: 0, max: 40, step: 1, integer: true });
   }
   if (hasErrors) box.append(row('error', zh() ? '误差线' : 'Error', select([...state.meta.plot_errors, 'none'], spec.error || 'none', (v) => set({ error: v === 'none' ? null : v }), 'plotError')));
   if (hasStats && spec.stats) {
