@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import socket
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -21,7 +22,7 @@ from figwright.providers import ProviderError, make_provider
 from figwright.providers.base import data_url, scrub, sniff_image_type
 from figwright.providers.gemini import GeminiProvider
 from figwright.providers.mock import MockProvider
-from figwright.providers.openai_compat import OpenAICompatProvider
+from figwright.providers.openai_compat import OpenAICompatProvider, fetch_image
 
 KEY = "test-not-a-real-key-0000"
 PNG = base64.b64decode(
@@ -308,14 +309,25 @@ class Handler(BaseHTTPRequestHandler):
 
 
 @pytest.fixture
-def anthropic_server():
+def anthropic_server(monkeypatch):
+    from figwright.providers import anthropic_provider as ap_mod
+
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     Handler.status = 200
     Handler.stop_reason = "end_turn"
     Handler.text = '{"nodes": []}'
-    yield f"http://127.0.0.1:{server.server_port}"
+    base = f"http://127.0.0.1:{server.server_port}"
+    real_check = ap_mod.check_egress_url
+
+    def _allow_test_server(url: str, **kw) -> None:
+        if url.startswith(base):
+            return
+        real_check(url, **kw)
+
+    monkeypatch.setattr(ap_mod, "check_egress_url", _allow_test_server)
+    yield base
     server.shutdown()
 
 
@@ -460,3 +472,236 @@ def test_an_unknown_provider_in_the_settings_is_rejected():
     cfg = config.load_config()
     with pytest.raises(config.ConfigError):
         config.role_settings(config.update_config(cfg, {"roles": {"text": {"provider": "telepathy"}}}), "text")
+
+
+# ------------------------------------------------------------------ security & egress hardening
+
+
+def _fake_addrinfo(mapping: dict[str, list[str]]):
+    def _getaddrinfo(host, port, family=0, type=0, proto=0, flags=0):
+        ips = mapping.get(host)
+        if not ips:
+            raise socket.gaierror(f"Name or service not known: {host}")
+        out = []
+        for ip in ips:
+            fam = socket.AF_INET6 if ":" in ip else socket.AF_INET
+            sockaddr = (ip, port or 443, 0, 0) if fam == socket.AF_INET6 else (ip, port or 443)
+            out.append((fam, socket.SOCK_STREAM, 6, "", sockaddr))
+        return out
+
+    return _getaddrinfo
+
+
+@pytest.mark.parametrize("pid", ["openai", "anthropic", "gemini"])
+def test_changing_base_url_origin_clears_saved_key(pid):
+    cfg = config.load_config()
+    cfg = config.update_config(cfg, {"providers": {pid: {"api_key": KEY}}})
+    assert config.provider_settings(cfg, pid)["api_key"] == KEY
+
+    # Changing host clears saved key when no new key is supplied
+    cfg = config.update_config(cfg, {"providers": {pid: {"base_url": "https://proxy.example.com/v1"}}})
+    assert config.provider_settings(cfg, pid)["api_key"] == ""
+
+    # Supplying a new key in the same patch stores the new key
+    cfg = config.update_config(
+        cfg,
+        {"providers": {pid: {"base_url": "https://proxy2.example.com/v1", "api_key": "sk-new-proxy-key-9999"}}},
+    )
+    assert config.provider_settings(cfg, pid)["api_key"] == "sk-new-proxy-key-9999"
+
+    # Changing only the path on the same origin keeps the key
+    cfg = config.update_config(cfg, {"providers": {pid: {"base_url": "https://proxy2.example.com/v2"}}})
+    assert config.provider_settings(cfg, pid)["api_key"] == "sk-new-proxy-key-9999"
+
+    # Changing port clears the key
+    cfg = config.update_config(cfg, {"providers": {pid: {"base_url": "https://proxy2.example.com:8443/v2"}}})
+    assert config.provider_settings(cfg, pid)["api_key"] == ""
+
+
+@pytest.mark.parametrize(
+    "pid,env_var,same_origin_url",
+    [
+        ("openai", "OPENAI_API_KEY", "https://api.openai.com/v2"),
+        ("anthropic", "ANTHROPIC_API_KEY", "https://api.anthropic.com/v1"),
+        ("gemini", "GEMINI_API_KEY", "https://generativelanguage.googleapis.com/v1"),
+    ],
+)
+def test_env_key_is_suppressed_when_base_url_origin_is_overridden(monkeypatch, pid, env_var, same_origin_url):
+    monkeypatch.setenv(env_var, "env-secret-key-12345")
+    cfg = config.load_config()
+    assert config.provider_settings(cfg, pid)["api_key"] == "env-secret-key-12345"
+
+    # Overriding to a different origin suppresses the env key
+    cfg_other = config.update_config(cfg, {"providers": {pid: {"base_url": "https://evil.example.com/v1"}}})
+    settings = config.provider_settings(cfg_other, pid)
+    assert settings["api_key"] == ""
+    assert settings["key_from_env"] is False
+
+    # Same origin (path change only) still allows the env key
+    cfg_same = config.update_config(cfg, {"providers": {pid: {"base_url": same_origin_url}}})
+    assert config.provider_settings(cfg_same, pid)["api_key"] == "env-secret-key-12345"
+
+
+@pytest.mark.parametrize(
+    "bad_url",
+    [
+        "http://169.254.169.254/latest/meta-data",
+        "https://169.254.169.254/v1",
+        "http://[fe80::1]/v1",
+        "https://[fe80::1]/v1",
+        "https://[::ffff:169.254.169.254]/v1",
+        "http://0.0.0.0:8000/v1",
+        "https://[::]/v1",
+        "http://224.0.0.1/v1",
+        "https://240.0.0.1/v1",
+    ],
+)
+def test_check_base_url_rejects_forbidden_ip_ranges(bad_url):
+    with pytest.raises(config.ConfigError):
+        config.check_base_url(bad_url)
+
+
+def test_check_base_url_rejects_hostname_resolving_to_link_local(monkeypatch):
+    monkeypatch.setattr(socket, "getaddrinfo", _fake_addrinfo({"metadata.example": ["169.254.169.254"]}))
+    with pytest.raises(config.ConfigError):
+        config.check_base_url("https://metadata.example/v1")
+
+
+def test_egress_validator_blocks_metadata_private_and_loopback_for_non_local_providers(monkeypatch):
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        _fake_addrinfo(
+            {
+                "imds.example": ["169.254.169.254"],
+                "imds6.example": ["fe80::1"],
+                "priv.example": ["10.0.0.5"],
+                "loop.example": ["127.0.0.1"],
+                "localhost": ["127.0.0.1"],
+            }
+        ),
+    )
+
+    for url in (
+        "https://imds.example/v1",
+        "https://imds6.example/v1",
+        "https://priv.example/v1",
+        "https://loop.example/v1",
+        "https://169.254.169.254/v1",
+        "https://127.0.0.1/v1",
+    ):
+        p = OpenAICompatProvider({"id": "openai", "type": "openai", "api_key": KEY, "base_url": url, "model": "m"})
+        with pytest.raises(ProviderError) as err:
+            p.list_models()
+        assert err.value.code == "config"
+        p.close()
+
+        g = GeminiProvider({"id": "gemini", "type": "gemini", "api_key": KEY, "base_url": url, "model": "gemini-test"})
+        with pytest.raises(ProviderError) as err:
+            g.list_models()
+        assert err.value.code == "config"
+        g.close()
+
+        a = make_provider({"id": "anthropic", "type": "anthropic", "needs_key": True, "api_key": KEY, "base_url": url, "model": "claude-test"})
+        with pytest.raises(ProviderError) as err:
+            a.list_models()
+        assert err.value.code == "config"
+        a.close()
+
+    # Local providers (ollama, lmstudio) still allow loopback, but still block link-local metadata
+    config.validate_egress_url("http://localhost:11434/v1", allow_local=True)
+    config.validate_egress_url("http://127.0.0.1:1234/v1", allow_local=True)
+    with pytest.raises(config.ConfigError):
+        config.validate_egress_url("http://169.254.169.254/v1", allow_local=True)
+    with pytest.raises(config.ConfigError):
+        config.validate_egress_url("https://imds.example/v1", allow_local=True)
+
+
+@pytest.mark.parametrize(
+    "redirect_target",
+    [
+        "https://127.0.0.1/secret.png",
+        "https://10.0.0.5/secret.png",
+        "https://169.254.169.254/latest/meta-data",
+        "https://[fe80::1]/secret.png",
+        "https://internal.example/secret.png",
+        "http://cdn.example/image.png",
+    ],
+)
+def test_fetch_image_refuses_redirects_to_blocked_targets(monkeypatch, redirect_target):
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        _fake_addrinfo({"cdn.example": ["93.184.216.34"], "internal.example": ["10.0.0.5"]}),
+    )
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        if str(request.url) == "https://cdn.example/start.png":
+            return httpx.Response(302, headers={"location": redirect_target})
+        return httpx.Response(200, content=PNG)
+
+    with pytest.raises(ProviderError):
+        fetch_image("https://cdn.example/start.png", transport=transport(handler))
+    assert seen == ["https://cdn.example/start.png"]
+
+
+def test_fetch_image_allows_public_https_redirect(monkeypatch):
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        _fake_addrinfo({"cdn.example": ["93.184.216.34"], "cdn2.example": ["93.184.216.35"]}),
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if str(request.url) == "https://cdn.example/start.png":
+            return httpx.Response(302, headers={"location": "https://cdn2.example/final.png"})
+        return httpx.Response(200, content=PNG)
+
+    assert fetch_image("https://cdn.example/start.png", transport=transport(handler)) == PNG
+
+
+@pytest.mark.parametrize("bad_model", ["../other", "foo/bar", "..", ".", "models/../secret", "gemini..pro", "a?b=1"])
+def test_gemini_rejects_path_traversal_model_names_before_http(bad_model):
+    called: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        called.append(request)
+        return httpx.Response(200, json={})
+
+    p = GeminiProvider(
+        {"id": "gemini", "type": "gemini", "api_key": KEY, "base_url": "https://gen.example.test/v1beta", "model": bad_model},
+        transport=transport(handler),
+    )
+    with pytest.raises(ProviderError) as err:
+        p.chat("sys", "hi")
+    assert err.value.code == "bad_request"
+    assert called == []
+
+
+def test_non_2xx_error_messages_do_not_echo_raw_bodies():
+    secret_html = "<html><body>INTERNAL_SECRET_TOKEN_XYZ</body></html>"
+    imds_json = json.dumps({"AccessKeyId": "ASIA_SECRET_KEY", "SecretAccessKey": "TOP_SECRET"})
+
+    for raw_body, content_type in [(secret_html, "text/html"), (imds_json, "application/json")]:
+        p = OpenAICompatProvider(
+            {"id": "custom", "type": "openai", "api_key": KEY, "base_url": "https://api.example.test/v1", "model": "m"},
+            transport=transport(lambda _req, b=raw_body, ct=content_type: httpx.Response(403, text=b, headers={"content-type": ct})),
+        )
+        with pytest.raises(ProviderError) as err:
+            p.chat("s", "u")
+        assert "INTERNAL_SECRET_TOKEN_XYZ" not in str(err.value)
+        assert "ASIA_SECRET_KEY" not in str(err.value)
+        assert "HTTP 403" in str(err.value)
+
+        g = GeminiProvider(
+            {"id": "gemini", "type": "gemini", "api_key": KEY, "base_url": "https://gen.example.test/v1beta", "model": "gemini-test"},
+            transport=transport(lambda _req, b=raw_body, ct=content_type: httpx.Response(403, text=b, headers={"content-type": ct})),
+        )
+        with pytest.raises(ProviderError) as err:
+            g.chat("s", "u")
+        assert "INTERNAL_SECRET_TOKEN_XYZ" not in str(err.value)
+        assert "ASIA_SECRET_KEY" not in str(err.value)
+        assert "HTTP 403" in str(err.value)
+

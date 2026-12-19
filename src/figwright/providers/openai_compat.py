@@ -19,7 +19,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from .base import ChatResult, Provider, ProviderError, data_url, scrub, sniff_image_type
+from .base import ChatResult, Provider, ProviderError, check_egress_url, data_url, is_local_provider, scrub, sniff_image_type
 
 MAX_IMAGE_BYTES = 40 * 1024 * 1024
 _RETRY_STATUS = (408, 409, 425, 429, 500, 502, 503, 504, 520, 522, 524, 529)
@@ -47,27 +47,39 @@ def _error_message(text: str) -> str:
     try:
         data = json.loads(text)
     except ValueError:
-        return text.strip()[:400]
+        return ""
     if isinstance(data, dict):
         err = data.get("error", data)
         if isinstance(err, dict):
-            msg = err.get("message") or err.get("msg") or err.get("detail") or err.get("code")
-            if msg:
-                return str(msg)[:400]
-        if isinstance(err, str):
-            return err[:400]
-    return text.strip()[:400]
+            for field in ("message", "msg", "detail", "code"):
+                msg = err.get(field)
+                if isinstance(msg, (str, int, float)) and str(msg).strip():
+                    return str(msg).strip()[:400]
+        if isinstance(err, str) and err.strip():
+            return err.strip()[:400]
+    return ""
 
 
 class OpenAICompatProvider(Provider):
     def __init__(self, settings: dict, transport: httpx.BaseTransport | None = None) -> None:
         super().__init__(settings)
+        self._allow_local = is_local_provider(self.id)
         headers = {"Accept": "application/json, text/event-stream", "User-Agent": "figwright"}
         if self._key:
             headers["Authorization"] = f"Bearer {self._key}"
-        self._client = httpx.Client(headers=headers, timeout=httpx.Timeout(connect=20.0, read=300.0, write=120.0, pool=20.0), transport=transport)
+        hooks = {"request": [self._check_request]} if transport is None else None
+        self._client = httpx.Client(
+            headers=headers,
+            timeout=httpx.Timeout(connect=20.0, read=300.0, write=120.0, pool=20.0),
+            transport=transport,
+            follow_redirects=False,
+            event_hooks=hooks,
+        )
         self.max_retries = 2
         self.retry_wait = 1.5
+
+    def _check_request(self, request: httpx.Request) -> None:
+        check_egress_url(str(request.url), allow_local=self._allow_local)
 
     def close(self) -> None:
         self._client.close()
@@ -96,6 +108,8 @@ class OpenAICompatProvider(Provider):
             except httpx.HTTPError as exc:
                 last = ProviderError("network", scrub(f"Could not reach {urlparse(self.base_url).netloc}: {type(exc).__name__}: {exc}", self._key))
             else:
+                if 300 <= r.status_code < 400:
+                    raise ProviderError("network", f"The provider responded with an unexpected redirect (HTTP {r.status_code}).", r.status_code)
                 if r.status_code < 400:
                     return r
                 last = self._fail(r.status_code, r.text, r.headers)
@@ -156,6 +170,8 @@ class OpenAICompatProvider(Provider):
         url = self.base_url + "/chat/completions"
         try:
             with self._client.stream("POST", url, json=body) as r:
+                if 300 <= r.status_code < 400:
+                    raise ProviderError("network", f"The provider responded with an unexpected redirect (HTTP {r.status_code}).", r.status_code)
                 if r.status_code >= 400:
                     raise self._fail(r.status_code, r.read().decode("utf-8", "replace"), r.headers)
                 if "text/event-stream" not in r.headers.get("content-type", ""):
@@ -188,7 +204,7 @@ class OpenAICompatProvider(Provider):
 
     def _from_json(self, data: dict) -> ChatResult:
         if isinstance(data.get("error"), (dict, str)):
-            raise ProviderError("server", scrub(_error_message(json.dumps(data)), self._key))
+            raise ProviderError("server", scrub(_error_message(json.dumps(data)), self._key) or "The provider returned an error.")
         choice = (data.get("choices") or [{}])[0]
         text = self._piece((choice.get("message") or {}).get("content"))
         return self._finish(text, choice.get("finish_reason"), data.get("model", ""), data.get("usage") or {})
@@ -211,7 +227,7 @@ class OpenAICompatProvider(Provider):
             if not isinstance(evt, dict):
                 continue
             if evt.get("error"):
-                raise ProviderError("server", scrub(_error_message(json.dumps(evt)), self._key))
+                raise ProviderError("server", scrub(_error_message(json.dumps(evt)), self._key) or "The provider returned an error.")
             model = evt.get("model") or model
             if isinstance(evt.get("usage"), dict):
                 usage = evt["usage"]
@@ -257,22 +273,36 @@ class OpenAICompatProvider(Provider):
         return ids
 
 
-def fetch_image(url: str) -> bytes:
+def fetch_image(url: str, *, transport: httpx.BaseTransport | None = None) -> bytes:
     """Download a generated image. No credentials are sent: the link may point at a CDN."""
     parsed = urlparse(url)
     if parsed.scheme != "https":
         raise ProviderError("server", "The provider returned an image link that is not https; refusing to download it.")
+
+    def _check_hop(request: httpx.Request) -> None:
+        if request.url.scheme != "https":
+            raise ProviderError("server", "The provider returned an image link that is not https; refusing to download it.")
+        check_egress_url(str(request.url), allow_local=False, require_https=True)
+
     try:
-        with httpx.stream("GET", url, timeout=120.0, follow_redirects=True, headers={"User-Agent": "figwright"}) as r:
-            if r.status_code >= 400:
-                raise ProviderError("server", f"Downloading the generated image failed (HTTP {r.status_code}).")
-            chunks: list[bytes] = []
-            size = 0
-            for chunk in r.iter_bytes():
-                size += len(chunk)
-                if size > MAX_IMAGE_BYTES:
-                    raise ProviderError("server", "The generated image is unreasonably large.")
-                chunks.append(chunk)
+        with httpx.Client(
+            timeout=120.0,
+            follow_redirects=True,
+            max_redirects=5,
+            headers={"User-Agent": "figwright"},
+            event_hooks={"request": [_check_hop]},
+            transport=transport,
+        ) as client:
+            with client.stream("GET", url) as r:
+                if r.status_code >= 400:
+                    raise ProviderError("server", f"Downloading the generated image failed (HTTP {r.status_code}).")
+                chunks: list[bytes] = []
+                size = 0
+                for chunk in r.iter_bytes():
+                    size += len(chunk)
+                    if size > MAX_IMAGE_BYTES:
+                        raise ProviderError("server", "The generated image is unreasonably large.")
+                    chunks.append(chunk)
     except httpx.HTTPError as exc:
         raise ProviderError("network", f"Downloading the generated image failed: {type(exc).__name__}.") from exc
     return b"".join(chunks)
