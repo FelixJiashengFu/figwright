@@ -2,7 +2,7 @@
 
 import { api, busy, el, fail, options, runJob, saveBlob, showTab, state, toast } from './app.js';
 import { sayAll } from './notes.js';
-import { getLang } from './i18n.js';
+import { getLang, t } from './i18n.js';
 
 const lab = {
   file: null,      // the current source for repeatable enhancement
@@ -48,16 +48,106 @@ function readOptions() {
   return out;
 }
 
+const MIN_REGION = 8;
+
+function regionControls() {
+  return {
+    x: document.getElementById('redraw-x'),
+    y: document.getElementById('redraw-y'),
+    w: document.getElementById('redraw-w'),
+    h: document.getElementById('redraw-h'),
+    full: document.getElementById('redraw-full'),
+    center: document.getElementById('redraw-center'),
+    clear: document.getElementById('redraw-clear'),
+  };
+}
+
+function syncRegionInputs() {
+  const c = regionControls();
+  if (!c.x) return;
+  const [natW, natH] = lab.natural;
+  const hasImage = natW > 0 && natH > 0;
+  for (const el of [c.x, c.y, c.w, c.h, c.full, c.center, c.clear]) {
+    if (el) el.disabled = !hasImage;
+  }
+  if (hasImage) {
+    c.x.max = String(Math.max(0, natW - MIN_REGION));
+    c.y.max = String(Math.max(0, natH - MIN_REGION));
+    c.w.max = String(natW);
+    c.h.max = String(natH);
+  }
+  if (hasImage && lab.box) {
+    const [x0, y0, x1, y1] = lab.box;
+    c.x.value = String(x0);
+    c.y.value = String(y0);
+    c.w.value = String(x1 - x0);
+    c.h.value = String(y1 - y0);
+  } else {
+    c.x.value = '';
+    c.y.value = '';
+    c.w.value = '';
+    c.h.value = '';
+  }
+}
+
+function clampBox(box) {
+  const [natW, natH] = lab.natural;
+  if (!box || natW < MIN_REGION || natH < MIN_REGION) return null;
+  let [x0, y0, x1, y1] = box.map((v) => Math.round(Number(v)));
+  if (![x0, y0, x1, y1].every(Number.isFinite)) return null;
+  x0 = Math.max(0, Math.min(natW - MIN_REGION, x0));
+  y0 = Math.max(0, Math.min(natH - MIN_REGION, y0));
+  x1 = Math.max(x0 + MIN_REGION, Math.min(natW, x1));
+  y1 = Math.max(y0 + MIN_REGION, Math.min(natH, y1));
+  if (x1 - x0 < MIN_REGION || y1 - y0 < MIN_REGION) return null;
+  return [x0, y0, x1, y1];
+}
+
+function setBox(box, { sync = true } = {}) {
+  lab.box = clampBox(box);
+  drawBox();
+  if (sync) syncRegionInputs();
+}
+
+function applyRegionInputs(commit = false) {
+  const c = regionControls();
+  const [natW, natH] = lab.natural;
+  if (!c.x || natW < MIN_REGION || natH < MIN_REGION) return;
+  const raw = [c.x.value, c.y.value, c.w.value, c.h.value];
+  if (raw.every((v) => v === '')) {
+    setBox(null, { sync: commit });
+    return;
+  }
+  const rx = c.x.value === '' ? 0 : Number(c.x.value);
+  const ry = c.y.value === '' ? 0 : Number(c.y.value);
+  const rw = Number(c.w.value);
+  const rh = Number(c.h.value);
+  if (!Number.isFinite(rx) || !Number.isFinite(ry) || !Number.isFinite(rw) || !Number.isFinite(rh)) {
+    if (commit) syncRegionInputs();
+    return;
+  }
+  if (!commit && (c.w.value === '' || c.h.value === '' || rw < MIN_REGION || rh < MIN_REGION)) return;
+  const x0 = Math.max(0, Math.min(natW - MIN_REGION, Math.round(rx)));
+  const y0 = Math.max(0, Math.min(natH - MIN_REGION, Math.round(ry)));
+  const w = Math.max(MIN_REGION, Math.min(natW - x0, Math.round(rw)));
+  const h = Math.max(MIN_REGION, Math.min(natH - y0, Math.round(rh)));
+  setBox([x0, y0, x0 + w, y0 + h], { sync: commit });
+}
+
 function show(dataUrl) {
   lab.box = null;
   lab.natural = [0, 0];
   lab.current = dataUrl;
+  syncRegionInputs();
   const view = document.getElementById('lab-view');
   view.replaceChildren();
   if (!dataUrl) return;
   const img = el('img', { src: dataUrl, alt: '' });
   img.addEventListener('load', () => {
-    if (lab.current === dataUrl) lab.natural = [img.naturalWidth, img.naturalHeight];
+    if (lab.current === dataUrl) {
+      lab.natural = [img.naturalWidth, img.naturalHeight];
+      syncRegionInputs();
+    }
   });
   img.addEventListener('error', () => {
     if (lab.current === dataUrl) toast(zh() ? '无法预览此图片' : 'This image could not be previewed', true);
@@ -128,7 +218,7 @@ async function trace() {
 
 async function redraw() {
   if (!lab.current) { toast(zh() ? '先打开一张图片' : 'Open a picture first', true); return; }
-  if (!lab.box) { toast(zh() ? '先在图上拖一个框' : 'Drag a box on the picture first', true); return; }
+  if (!lab.box) { toast(t('image.region.need'), true); return; }
   const prompt = document.getElementById('redraw-prompt').value.trim();
   if (!prompt) return;
   const revision = lab.revision;
@@ -247,6 +337,29 @@ export function setupImageLab() {
     showTab('draw');
   });
 
+  // Structured region controls and presets for local redraw.
+  const rc = regionControls();
+  for (const input of [rc.x, rc.y, rc.w, rc.h]) {
+    if (!input) continue;
+    input.addEventListener('input', () => applyRegionInputs(false));
+    input.addEventListener('change', () => applyRegionInputs(true));
+  }
+  rc.full?.addEventListener('click', () => {
+    if (!lab.natural[0]) return;
+    setBox([0, 0, lab.natural[0], lab.natural[1]]);
+  });
+  rc.center?.addEventListener('click', () => {
+    const [w, h] = lab.natural;
+    if (!w || !h) return;
+    const bw = Math.max(MIN_REGION, Math.round(w * 0.5));
+    const bh = Math.max(MIN_REGION, Math.round(h * 0.5));
+    const x0 = Math.round((w - bw) / 2);
+    const y0 = Math.round((h - bh) / 2);
+    setBox([x0, y0, x0 + bw, y0 + bh]);
+  });
+  rc.clear?.addEventListener('click', () => setBox(null));
+  syncRegionInputs();
+
   // Drag a region for the local redraw.
   const view = document.getElementById('lab-view');
   let start = null;
@@ -265,6 +378,7 @@ export function setupImageLab() {
     start = { point, id: e.pointerId, revision: lab.revision };
     lab.box = null;
     drawBox();
+    syncRegionInputs();
     view.setPointerCapture(e.pointerId);
     e.preventDefault();
   });
@@ -275,19 +389,44 @@ export function setupImageLab() {
     const [x, y] = start.point;
     lab.box = [Math.min(x, now[0]), Math.min(y, now[1]), Math.max(x, now[0]), Math.max(y, now[1])].map(Math.round);
     drawBox();
+    syncRegionInputs();
   }
   view.addEventListener('pointermove', selectRegion);
   view.addEventListener('pointerup', (e) => {
     if (!start || e.pointerId !== start.id) return;
     selectRegion(e);
     start = null;
-    if (lab.box && (lab.box[2] - lab.box[0] < 8 || lab.box[3] - lab.box[1] < 8)) { lab.box = null; drawBox(); }
+    if (lab.box && (lab.box[2] - lab.box[0] < MIN_REGION || lab.box[3] - lab.box[1] < MIN_REGION)) {
+      lab.box = null;
+      drawBox();
+    }
+    syncRegionInputs();
   });
   view.addEventListener('lostpointercapture', () => {
     if (!start) return;
     start = null;
     lab.box = null;
     drawBox();
+    syncRegionInputs();
+  });
+  view.addEventListener('keydown', (e) => {
+    if (!lab.natural[0] || !lab.natural[1]) return;
+    if (e.key === 'Escape' && lab.box) {
+      e.preventDefault();
+      setBox(null);
+      return;
+    }
+    if (!e.key.startsWith('Arrow') || !lab.box) return;
+    e.preventDefault();
+    const step = e.shiftKey ? 10 : 1;
+    const dx = (e.key === 'ArrowRight' ? step : 0) - (e.key === 'ArrowLeft' ? step : 0);
+    const dy = (e.key === 'ArrowDown' ? step : 0) - (e.key === 'ArrowUp' ? step : 0);
+    const [x0, y0, x1, y1] = lab.box;
+    const bw = x1 - x0;
+    const bh = y1 - y0;
+    const nx0 = Math.max(0, Math.min(lab.natural[0] - bw, x0 + dx));
+    const ny0 = Math.max(0, Math.min(lab.natural[1] - bh, y0 + dy));
+    setBox([nx0, ny0, nx0 + bw, ny0 + bh]);
   });
   new ResizeObserver(drawBox).observe(view);
 }

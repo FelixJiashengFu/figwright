@@ -146,6 +146,14 @@
       <div class="pane-head"><h2><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#layers"></use></svg><span data-i="draw.layers">图层</span></h2></div>
       <div id="layers" class="layers"></div>
     </div>
+    <div class="pane" id="connect-pane">
+      <div class="pane-head"><h2><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#connect"></use></svg><span data-i="draw.connect">连接节点</span></h2></div>
+      <div class="prop"><label for="connect-from" data-i="connect.from">起点</label><select id="connect-from"></select></div>
+      <div class="prop"><label for="connect-to" data-i="connect.to">终点</label><select id="connect-to"></select></div>
+      <div class="prop"><label for="connect-from-side" data-i="connect.fromSide">起点边</label><select id="connect-from-side"></select></div>
+      <div class="prop"><label for="connect-to-side" data-i="connect.toSide">终点边</label><select id="connect-to-side"></select></div>
+      <div class="row"><button type="button" id="connect-go" class="primary grow" data-i="connect.go">连接</button></div>
+    </div>
     <div class="pane">
       <div class="pane-head"><h2><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#settings"></use></svg><span data-i="draw.appearance">画布选项</span></h2></div>
       <div class="prop"><label for="theme" data-i="field.theme">图稿风格</label><select id="theme" aria-label="图稿风格" data-i-label="field.theme"></select></div>
@@ -229,7 +237,21 @@
     </div>
     <div class="pane">
       <div class="pane-head"><h2><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#sketch"></use></svg><span data-i="image.redraw">局部重绘</span></h2></div>
-      <p class="note" data-i="image.redraw.hint">在图上拖一个框，写一句要改成什么。</p>
+      <p class="note" data-i="image.redraw.hint">在图上拖一个框，或使用下方坐标与预设，写一句要改成什么。</p>
+      <fieldset id="redraw-region" class="region-controls">
+        <legend data-i="image.region">重绘区域（像素）</legend>
+        <div class="region-grid">
+          <div class="region-field"><label for="redraw-x" data-i="image.region.x">X</label><input type="number" id="redraw-x" min="0" step="1" disabled></div>
+          <div class="region-field"><label for="redraw-y" data-i="image.region.y">Y</label><input type="number" id="redraw-y" min="0" step="1" disabled></div>
+          <div class="region-field"><label for="redraw-w" data-i="image.region.w">宽</label><input type="number" id="redraw-w" min="8" step="1" disabled></div>
+          <div class="region-field"><label for="redraw-h" data-i="image.region.h">高</label><input type="number" id="redraw-h" min="8" step="1" disabled></div>
+        </div>
+        <div class="row region-presets">
+          <button type="button" id="redraw-full" class="ghost" data-i="image.region.full" disabled>整张图</button>
+          <button type="button" id="redraw-center" class="ghost" data-i="image.region.center" disabled>居中 50%</button>
+          <button type="button" id="redraw-clear" class="ghost" data-i="image.region.clear" disabled>清除区域</button>
+        </div>
+      </fieldset>
       <textarea id="redraw-prompt" data-i-label="field.redraw" aria-label="重绘指令" rows="2" data-i-ph="image.redraw.ph" placeholder="例如：把这块背景换成浅灰"></textarea>
       <div class="row"><select id="redraw-style" data-i-label="field.illStyle" aria-label="插画样式"></select></div>
       <div class="row"><button id="redraw-go" class="primary grow" data-i="image.redraw.go">重绘选中区域</button></div>
@@ -243,7 +265,7 @@
         <button id="lab-download" class="action primary" data-i-ctrl="image.download"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/docc-icons.svg#export"></use></svg><span data-i="image.download">下载</span></button>
       </div>
     </div>
-    <div class="canvas-wrap plain" id="lab-wrap"><div id="lab-view" class="lab-view"></div>
+    <div class="canvas-wrap plain" id="lab-wrap"><div id="lab-view" class="lab-view" tabindex="0" data-i-label="image.preview" aria-label="图片预览，可用方向键微调重绘区域"></div>
       <div class="empty-state">
         <span class="empty-icon" aria-hidden="true"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#image"></use></svg></span>
         <h2 data-i="image.empty">打开要处理的图片</h2>
@@ -292,7 +314,7 @@
 </main>
 
 <div id="toast" class="toast hidden" role="status"></div>
-<div id="overlay" class="overlay hidden"><div class="dialog" id="dialog" role="dialog" aria-modal="true" aria-label="Figwright" tabindex="-1"></div></div>
+<dialog class="dialog" id="dialog" aria-label="Figwright" tabindex="-1"></dialog>
 <div id="busy" class="busy hidden"><div class="spinner"></div><span id="busy-text" role="status"></span><button id="busy-cancel" class="ghost" data-i="busy.cancel">取消</button></div>
 <div id="print-root" aria-hidden="true"></div>
 

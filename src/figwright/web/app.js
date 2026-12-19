@@ -187,34 +187,62 @@ export function options(select, values, group, current) {
 
 /** A modal dialog. `build(close)` fills the body; resolves with whatever close() was given. */
 export function dialog(build) {
-  const overlay = document.getElementById('overlay');
   const box = document.getElementById('dialog');
-  if (!overlay.classList.contains('hidden')) return Promise.resolve(undefined);
+  if (box.open) return Promise.resolve(undefined);
   const focused = document.activeElement;
-  const main = document.getElementById('main');
   return new Promise((resolve) => {
-    const close = (value) => {
-      overlay.classList.add('hidden');
-      if (main) main.inert = false;
+    let settled = false;
+    const cleanup = () => {
+      box.removeEventListener('cancel', onCancel);
+      box.removeEventListener('close', onClose);
+      box.removeEventListener('mousedown', onBackdrop);
+      box.removeEventListener('keydown', onKey);
       box.replaceChildren();
-      document.removeEventListener('keydown', onKey);
-      overlay.removeEventListener('mousedown', onBackdrop);
       if (focused instanceof HTMLElement && focused.isConnected) focused.focus();
+    };
+    const close = (value) => {
+      if (settled) return;
+      settled = true;
+      if (box.open) box.close();
+      cleanup();
       resolve(value);
     };
-    const focusable = () => [...box.querySelectorAll('button, input, select, textarea, a[href]')]
-      .filter((item) => !item.disabled && item.tabIndex >= 0 && item.getClientRects().length);
+    const focusable = () => [...box.querySelectorAll(
+      'button, input, select, textarea, a[href], summary, [tabindex]:not([tabindex="-1"])',
+    )].filter((item) => !item.disabled && item.tabIndex >= 0 && item.getClientRects().length);
+    const onCancel = (e) => {
+      e.preventDefault();
+      close(undefined);
+    };
+    const onClose = () => close(undefined);
     const onKey = (e) => {
-      if (e.key === 'Escape' && !e.isComposing) { e.stopPropagation(); close(undefined); }
+      if (e.key === 'Escape' && !e.isComposing) {
+        e.preventDefault();
+        e.stopPropagation();
+        close(undefined);
+        return;
+      }
       if (e.key !== 'Tab') return;
       const items = focusable();
+      if (!items.length) {
+        e.preventDefault();
+        box.focus();
+        return;
+      }
       const edge = e.shiftKey ? items[0] : items.at(-1);
       if (document.activeElement === edge || !items.includes(document.activeElement)) {
         e.preventDefault();
-        (e.shiftKey ? items.at(-1) || box : items[0] || box).focus();
+        (e.shiftKey ? items.at(-1) : items[0]).focus();
       }
     };
-    const onBackdrop = (e) => { if (e.target === overlay) close(undefined); };
+    const onBackdrop = (e) => {
+      if (e.target !== box) return;
+      const r = box.getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) {
+        e.preventDefault();
+        close(undefined);
+      }
+    };
     box.replaceChildren();
     build(box, close);
     const heading = box.querySelector('h2, p');
@@ -222,10 +250,11 @@ export function dialog(build) {
       heading.id = 'dialog-heading';
       box.setAttribute('aria-labelledby', heading.id);
     } else box.removeAttribute('aria-labelledby');
-    overlay.classList.remove('hidden');
-    if (main) main.inert = true;
-    document.addEventListener('keydown', onKey);
-    overlay.addEventListener('mousedown', onBackdrop);
+    box.addEventListener('cancel', onCancel);
+    box.addEventListener('close', onClose);
+    box.addEventListener('mousedown', onBackdrop);
+    box.addEventListener('keydown', onKey);
+    box.showModal();
     (focusable()[0] || box).focus();
   });
 }
