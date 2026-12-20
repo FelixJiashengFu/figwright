@@ -1,6 +1,9 @@
 /* Saved figures and their version history. The editor owns its unsaved scene. */
 
-import { api, busy, confirmBox, dialog, el, fail, prompt, showTab, state, status, toast } from './app.js';
+import { api } from './core/api.js';
+import { busy, confirmBox, dialog, el, fail, prompt, showTab, status, toast } from './core/dom.js';
+import { EVENTS, on } from './core/events.js';
+import { state } from './core/state.js';
 import { getLang, t } from './i18n.js';
 
 const zh = () => getLang() === 'zh';
@@ -210,8 +213,8 @@ export function setupProjects() {
     state.editor.blank();
     status('');
   }));
-  window.addEventListener('fw:tab', (e) => { if (e.detail === 'projects') { refresh(); versions(); } });
-  window.addEventListener('fw:lang', () => {
+  on(EVENTS.TAB, (e) => { if (e.detail === 'projects') { refresh(); versions(); } });
+  on(EVENTS.LANG, () => {
     if (document.body.dataset.tab === 'projects') { refresh(); versions(); }
   });
 }

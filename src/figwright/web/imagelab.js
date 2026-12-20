@@ -1,6 +1,9 @@
 /* The image lab: clean up a photo or scan, trace it to vector, or redraw a region. */
 
-import { api, busy, el, fail, options, runJob, saveBlob, showTab, state, toast } from './app.js';
+import { api, runJob } from './core/api.js';
+import { busy, el, fail, options, saveBlob, showTab, toast } from './core/dom.js';
+import { EVENTS, emit } from './core/events.js';
+import { state } from './core/state.js';
 import { sayAll } from './notes.js';
 import { getLang } from './i18n.js';
 
@@ -211,7 +214,7 @@ export function setupImageLab() {
       if (revision !== lab.revision) return;
       lab.original = { file, full, preview };
       setOriginal(lab.original);
-      window.dispatchEvent(new Event('fw:image-loaded'));
+      emit(EVENTS.IMAGE_LOADED);
     } catch (err) { if (revision === lab.revision) fail(err); }
   });
 

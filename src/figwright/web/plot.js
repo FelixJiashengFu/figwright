@@ -1,6 +1,9 @@
 /* The chart tab: load a table, pick a chart, get the statistics a paper needs. */
 
-import { api, busy, el, fail, options, runJob, saveBlob, state, toast } from './app.js';
+import { api, runJob } from './core/api.js';
+import { busy, el, fail, options, saveBlob, toast } from './core/dom.js';
+import { EVENTS, emit, on } from './core/events.js';
+import { state } from './core/state.js';
 import { chooseStyle, styleButton } from './styles.js';
 import { restoreChartProject, setupChartProject } from './chart-project.js';
 import { sayAll } from './notes.js';
@@ -69,7 +72,7 @@ async function loadTable({ file, sheet, text, template }) {
     document.getElementById('plot-caption').textContent = '';
     document.getElementById('plot-stats').replaceChildren();
     await render();
-    if (id === plot.loadId && plot.info) window.dispatchEvent(new Event('fw:chart-loaded'));
+    if (id === plot.loadId && plot.info) emit(EVENTS.CHART_LOADED);
   } catch (err) {
     if (id === plot.loadId) {
       if (plot.table) showTable();
@@ -394,10 +397,10 @@ export function setupPlot() {
     syncStyle();
     render();
   });
-  window.addEventListener('fw:theme', () => {
+  on(EVENTS.THEME, () => {
     if (!plot.theme) { syncStyle(); render(); }
   });
-  window.addEventListener('fw:lang', syncStyle);
+  on(EVENTS.LANG, syncStyle);
   syncStyle();
   for (const fmt of ['svg', 'png', 'pdf', 'pptx']) {
     bar.append(el('button', { text: fmt.toUpperCase(), class: fmt === 'pptx' ? 'primary' : '', 'data-chart-action': '', disabled: true, onclick: () => exportChart(fmt) }));
@@ -457,10 +460,10 @@ export function setupPlot() {
     } catch (err) { fail(err); }
   });
 
-  window.addEventListener('fw:template-plot', (e) => {
+  on(EVENTS.TEMPLATE_PLOT, (e) => {
     loadTable({ text: e.detail.csv, template: e.detail });
   });
-  window.addEventListener('fw:lang', () => {
+  on(EVENTS.LANG, () => {
     sample.textContent = zh() ? '实测示例' : 'Sample data';
     if (example) sample.title = example.desc[getLang()];
     pasteApply.textContent = zh() ? '加载粘贴的数据' : 'Load pasted data';

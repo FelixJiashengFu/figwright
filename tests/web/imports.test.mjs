@@ -1,0 +1,41 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+const NON_LAUNCHER_MODULES = [
+  '../../src/figwright/web/core/state.js',
+  '../../src/figwright/web/core/events.js',
+  '../../src/figwright/web/core/dom.js',
+  '../../src/figwright/web/core/api.js',
+  '../../src/figwright/web/i18n.js',
+  '../../src/figwright/web/notes.js',
+  '../../src/figwright/web/scene.js',
+  '../../src/figwright/web/styles.js',
+  '../../src/figwright/web/panels.js',
+  '../../src/figwright/web/projects.js',
+  '../../src/figwright/web/settings.js',
+  '../../src/figwright/web/imagelab.js',
+  '../../src/figwright/web/illustrations.js',
+  '../../src/figwright/web/chart-project.js',
+  '../../src/figwright/web/editor.js',
+  '../../src/figwright/web/plot.js',
+  '../../src/figwright/web/boot.js',
+];
+
+test('every non-launcher web module imports cleanly in Node.js without browser globals', async () => {
+  assert.equal(typeof globalThis.document, 'undefined');
+  assert.equal(typeof globalThis.window, 'undefined');
+
+  for (const specifier of NON_LAUNCHER_MODULES) {
+    const mod = await import(specifier);
+    assert.ok(mod && typeof mod === 'object', `expected module exports from ${specifier}`);
+  }
+});
+
+test('boot.js exports boot and setup helpers without executing on import', async () => {
+  const bootMod = await import('../../src/figwright/web/boot.js');
+  assert.equal(typeof bootMod.boot, 'function');
+  assert.equal(typeof bootMod.setupDraw, 'function');
+  assert.equal(typeof bootMod.setupPanels, 'function');
+  assert.equal(typeof bootMod.exportDialog, 'function');
+  assert.equal(typeof bootMod.printVector, 'function');
+});
