@@ -138,6 +138,7 @@ _T = {
         "notice": "Review the figure and verify the disclosure against your complete workflow and your journal's policy before submission.",
         "reopen": "To keep editing, download the SVG and open it in Figwright: the editable scene travels inside the file.",
         "record_title": "Provenance record",
+        "figure_preview": "Figure preview",
         "local": "local, no model",
     },
     "zh": {
@@ -157,6 +158,7 @@ _T = {
         "notice": "投稿前，请核查图件，并根据完整的制作流程和目标期刊的政策核对这份声明。",
         "reopen": "想继续编辑：下载 SVG 后在 Figwright 里打开，可编辑的场景数据就在文件里。",
         "record_title": "制作记录",
+        "figure_preview": "图稿预览",
         "local": "本地，未调用模型",
     },
 }
@@ -245,6 +247,7 @@ def record_html(scene: dict, lang: str = "en") -> str:
     title = str(scene.get("title") or t["shared"])
     thumb = base64.b64encode(svg_to_png(render_svg(scene, embed_scene=False), scale=min(2.0, 900.0 / max(1.0, float(scene.get("width", 1200)))))).decode("ascii")
     report = html.escape(json.dumps(provenance_report(scene), ensure_ascii=False, indent=2))
+    alt_text = html.escape(f"{t['figure_preview']}: {title}", quote=True)
     return "".join(
         [
             "<!doctype html>",
@@ -252,7 +255,7 @@ def record_html(scene: dict, lang: str = "en") -> str:
             f'<meta http-equiv="Content-Security-Policy" content="{_csp()}"><meta name="viewport" content="width=device-width, initial-scale=1">',
             f"<title>{html.escape(t['record_title'])}: {html.escape(title)}</title><style>{_PAGE_CSS}</style></head><body><main>",
             f'<h1>{html.escape(t["record_title"])}</h1><div class="sub">{html.escape(title)} · Figwright {__version__} · {datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")}</div>',
-            f'<section class="card"><div class="fig"><img alt="" style="max-width:100%;max-height:420px" src="data:image/png;base64,{thumb}"></div></section>',
+            f'<section class="card"><div class="fig"><img alt="{alt_text}" style="max-width:100%;max-height:420px" src="data:image/png;base64,{thumb}"></div></section>',
             _record_card(scene, lang),
             f'<section class="card"><h2>JSON</h2><pre style="white-space:pre-wrap;font-size:12px;margin:0"><code>{report}</code></pre></section>',
             "</main></body></html>",
@@ -321,15 +324,16 @@ def export_raster(scene: dict, fmt: str = "png", dpi: float = 300.0, width_mm: f
     return buf.getvalue(), info
 
 
-def print_html(scene: dict) -> str:
+def print_html(scene: dict, lang: str = "en") -> str:
     """A page that prints the figure as vectors on a sheet of exactly the figure's size."""
+    html_lang = "zh-CN" if lang == "zh" else "en"
     w, h = float(scene.get("width", 1200)), float(scene.get("height", 800))
     wmm, hmm = w / 96.0 * 25.4, h / 96.0 * 25.4
     svg = render_svg(scene, include_notes=False, embed_scene=False)
     js = "window.addEventListener('load',function(){setTimeout(function(){window.print();},250);});"
     css = f"@page{{size:{wmm:.2f}mm {hmm:.2f}mm;margin:0}}html,body{{margin:0;padding:0;background:#fff}}svg{{display:block;width:{wmm:.2f}mm;height:{hmm:.2f}mm}}"
     return (
-        f'<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="{_csp(js)}">'
+        f'<!doctype html><html lang="{html_lang}"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="{_csp(js)}">'
         f"<title>{html.escape(str(scene.get('title') or 'Figure'))}</title><style>{css}</style></head><body>{svg}<script>{js}</script></body></html>"
     )
 

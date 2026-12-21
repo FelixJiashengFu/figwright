@@ -3,7 +3,7 @@
  */
 
 import { api, runJob } from './core/api.js';
-import { busy, cancelBusy, dialog, el, fail, fillIconSelect, labeledField, options, saveBlob, showTab, status, toast } from './core/dom.js';
+import { announce, busy, cancelBusy, dialog, el, fail, fillIconSelect, labeledField, options, saveBlob, showTab, status, toast } from './core/dom.js';
 import { EVENTS, emit, on } from './core/events.js';
 import { state } from './core/state.js';
 import { getLang, setLang, t } from './i18n.js';
@@ -277,7 +277,9 @@ export function setupDraw() {
       source = out.text;
       sourceNote.classList.remove('hidden');
       sourceClear?.classList.remove('hidden');
-      sourceNote.textContent = `${out.name}: ${out.chars} ${getLang() === 'zh' ? '字' : 'characters'}${out.notes.length ? '  ·  ' + out.notes.map(say).join(' ') : ''}`;
+      const note = `${out.name}: ${out.chars} ${getLang() === 'zh' ? '字' : 'characters'}${out.notes.length ? '  ·  ' + out.notes.map(say).join(' ') : ''}`;
+      sourceNote.textContent = note;
+      announce(note, 'polite');
     } catch (err) { if (request === sourceRequest) fail(err); } finally { busy(null); }
   });
 

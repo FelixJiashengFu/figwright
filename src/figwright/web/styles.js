@@ -1,6 +1,6 @@
 /* Local style proofs. A selection remains a preview until Apply is pressed. */
 import { api, withPlotTable } from './core/api.js';
-import { dialog, el, saveBlob } from './core/dom.js';
+import { announce, dialog, el, saveBlob } from './core/dom.js';
 import { state } from './core/state.js';
 import { getLang, name, t } from './i18n.js';
 import { say } from './notes.js';
@@ -273,7 +273,10 @@ export function chooseStyle(current, chart = false, plot = null) {
     search.oninput = () => {
       const query = search.value.trim().toLowerCase();
       for (const card of cards) if (card.cell) card.cell.classList.toggle('hidden', !card.keywords.includes(query));
-      empty.classList.toggle('hidden', !!gallery.querySelector('.style-cell:not(.hidden)'));
+      const hasMatches = !!gallery.querySelector('.style-cell:not(.hidden)');
+      const wasEmpty = !empty.classList.contains('hidden');
+      empty.classList.toggle('hidden', hasMatches);
+      if (!hasMatches && !wasEmpty) announce(empty.textContent, 'polite');
     };
     box.append(heading, el('div', { class: 'proof-body' }, [review, catalog]));
     updatePins();

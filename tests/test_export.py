@@ -219,7 +219,22 @@ def test_the_record_page_is_a_plain_page(flow):
     assert "<html" in html and "offline" in html
 
 
+def test_the_record_page_thumbnail_has_descriptive_alt(flow):
+    titled = dict(flow, title='DNA <Extraction> & "QC"')
+    en_html = export_share.record_html(titled, "en")
+    zh_html = export_share.record_html(titled, "zh")
+    assert 'alt=""' not in en_html
+    assert 'alt="Figure preview: DNA &lt;Extraction&gt; &amp; &quot;QC&quot;"' in en_html
+    assert 'alt="图稿预览: DNA &lt;Extraction&gt; &amp; &quot;QC&quot;"' in zh_html
+
+
 def test_the_print_page_asks_for_vector_output(flow):
     html = export_share.print_html(flow)
     assert "@page" in html and "<svg" in html
     assert "window.print" in html
+
+
+def test_the_print_page_declares_document_language(flow):
+    assert '<html lang="en">' in export_share.print_html(flow)
+    assert '<html lang="en">' in export_share.print_html(flow, lang="en")
+    assert '<html lang="zh-CN">' in export_share.print_html(flow, lang="zh")

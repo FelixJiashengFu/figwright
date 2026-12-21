@@ -39,7 +39,7 @@
     <button type="button" data-panel="tools" aria-pressed="false"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/docc-icons.svg#sidebar"></use></svg><span data-i="panel.tools">工具</span></button>
     <button type="button" data-panel="inspect" aria-pressed="false"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#tune"></use></svg><span data-i="panel.inspect">检查器</span></button>
   </div>
-  <aside class="side left">
+  <aside class="side left" data-i-label="aside.drawTools" aria-label="画图工具">
     <div class="pane">
       <div class="pane-head"><h2><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#spark"></use></svg><span data-i="draw.make">生成</span></h2></div>
       <textarea id="prompt" data-i-label="field.prompt" aria-label="图稿描述" rows="5" data-i-ph="draw.prompt.ph" placeholder="描述你要的图，例如：样本采集 → DNA 提取 → 质检，如果合格则建库测序，否则重新提取 → 数据分析"></textarea>
@@ -131,7 +131,7 @@
     </div>
   </div>
 
-  <aside class="side right">
+  <aside class="side right" data-i-label="aside.drawInspect" aria-label="画图属性与图层">
     <div class="pane">
       <div class="pane-head"><h2><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#chat"></use></svg><span data-i="draw.chat">对话修改</span></h2></div>
       <textarea id="instruct" data-i-label="field.instruction" aria-label="修改指令" rows="2" data-i-ph="draw.chat.ph" placeholder="例如：把质检那个框改成橙色；在测序后面加一步 比对"></textarea>
@@ -163,7 +163,7 @@
     <button type="button" data-panel="tools" aria-pressed="false"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/docc-icons.svg#sidebar"></use></svg><span data-i="panel.tools">工具</span></button>
     <button type="button" data-panel="inspect" aria-pressed="false"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#tune"></use></svg><span data-i="panel.inspect">检查器</span></button>
   </div>
-  <aside class="side left">
+  <aside class="side left" data-i-label="aside.plotData" aria-label="图表数据">
     <div class="pane">
       <div class="pane-head"><h2><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#charts"></use></svg><span data-i="plot.data">数据</span></h2></div>
       <div class="row">
@@ -197,7 +197,7 @@
     </div>
     <div class="statusbar"><span id="plot-caption" class="grow" role="status"></span></div>
   </div>
-  <aside class="side right">
+  <aside class="side right" data-i-label="aside.plotInspect" aria-label="图表设置与统计">
     <div class="pane"><div class="pane-head"><h2><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#tune"></use></svg><span data-i="plot.spec">图形设置</span></h2></div><div id="plot-spec"></div></div>
     <div class="pane"><div class="pane-head"><h2><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#charts"></use></svg><span data-i="plot.stats">统计</span></h2></div><div id="plot-stats" class="stats"></div></div>
   </aside>
@@ -209,7 +209,7 @@
     <button type="button" data-panel="canvas" aria-pressed="true"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#canvas"></use></svg><span data-i="panel.canvas">工作区</span></button>
     <button type="button" data-panel="tools" aria-pressed="false"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/docc-icons.svg#sidebar"></use></svg><span data-i="panel.tools">工具</span></button>
   </div>
-  <aside class="side left">
+  <aside class="side left" data-i-label="aside.imageTools" aria-label="图片处理工具">
     <div class="pane">
       <div class="pane-head"><h2><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#image"></use></svg><span data-i="image.open">打开图片</span></h2></div>
       <label class="file ghost block"><input type="file" id="lab-file" accept="image/*"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#upload"></use></svg><span data-i="image.choose">选择照片、扫描件或截图</span></label>
@@ -258,6 +258,9 @@
 <!-- -------------------------------------------------------------- projects -->
 <section id="tab-projects" class="tab" data-i-label="tab.projects" aria-label="项目">
   <div class="wide">
+    <div class="wide-heading">
+      <div class="stage-title"><span class="heading-mark" aria-hidden="true"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#projects"></use></svg></span><h1 data-i="tab.projects">项目</h1></div>
+    </div>
     <div class="pane">
       <div class="pane-head"><h2><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#projects"></use></svg><span data-i="proj.title">项目</span></h2><button id="proj-refresh" class="ghost" data-i="proj.refresh">刷新</button></div>
       <div id="project-list" class="cards"></div>
@@ -272,6 +275,9 @@
 <!-- -------------------------------------------------------------- settings -->
 <section id="tab-settings" class="tab" data-i-label="tab.settings" aria-label="设置">
   <div class="wide">
+    <div class="wide-heading">
+      <div class="stage-title"><span class="heading-mark" aria-hidden="true"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#settings"></use></svg></span><h1 data-i="tab.settings">设置</h1></div>
+    </div>
     <div class="pane">
       <div class="pane-head"><h2><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#tune"></use></svg><span data-i="set.roles">模型分工</span></h2></div>
       <p class="note" data-i="set.roles.hint">不填也能用：离线模式用内置规则排版，只是不会动脑子。</p>
@@ -291,9 +297,11 @@
 </section>
 </main>
 
-<div id="toast" class="toast hidden" role="status"></div>
+<div id="toast" class="toast hidden"></div>
 <div id="overlay" class="overlay hidden"><div class="dialog" id="dialog" role="dialog" aria-modal="true" aria-label="Figwright" tabindex="-1"></div></div>
-<div id="busy" class="busy hidden"><div class="spinner"></div><span id="busy-text" role="status"></span><button id="busy-cancel" class="ghost" data-i="busy.cancel">取消</button></div>
+<div id="busy" class="busy hidden"><div class="spinner"></div><span id="busy-text"></span><button id="busy-cancel" class="ghost" data-i="busy.cancel">取消</button></div>
+<div id="sr-polite" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+<div id="sr-assertive" class="sr-only" role="alert" aria-live="assertive" aria-atomic="true"></div>
 <div id="print-root" aria-hidden="true"></div>
 
 <script type="module" src="/static/app.js"></script>

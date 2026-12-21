@@ -226,6 +226,18 @@ function showChartError(err) {
   chart.replaceChildren(card);
 }
 
+function labelChartSvg(out) {
+  const svg = document.querySelector('#chart svg');
+  if (!svg) return;
+  svg.setAttribute('role', 'img');
+  const caption = out?.caption?.[getLang()] || '';
+  const title = out?.spec?.title || '';
+  const kind = name('plotKind', out?.spec?.kind || 'bar');
+  const label = [title, caption].filter(Boolean).join(' — ')
+    || (zh() ? `数据图：${kind}` : `Chart: ${kind}`);
+  svg.setAttribute('aria-label', label);
+}
+
 export async function render() {
   if (!plot.table) return;
   const id = ++plot.renderId;
@@ -242,6 +254,7 @@ export async function render() {
     }
     plot.lastError = null;
     document.getElementById('chart').innerHTML = out.svg;
+    labelChartSvg(out);
     document.getElementById('plot-caption').textContent = out.caption[getLang()] || '';
     drawSpec();
     drawStats(out);
@@ -707,18 +720,46 @@ function drawStats(out) {
   const pval = (v) => (typeof v === 'number' && Number.isFinite(v) ? (v < 0.0001 ? v.toExponential(1) : v.toFixed(4)) : '—');
   const omnibus = st.omnibus ? ` · ${st.omnibus.test} p = ${pval(st.omnibus.p)}` : '';
   if (st.test) box.append(el('p', { text: `${st.test}${omnibus}` }));
-  const table = el('table');
-  for (const g of st.groups || []) {
-    table.append(el('tr', {}, [el('td', { text: g.name }), el('td', { text: `n = ${g.n}` }), el('td', { text: `${n(g.mean)} ± ${n(g.sd, 3)}` })]));
+  const groups = st.groups || [];
+  if (groups.length) {
+    const table = el('table');
+    table.append(el('caption', { text: zh() ? '分组统计' : 'Group summaries' }));
+    table.append(el('thead', {}, [el('tr', {}, [
+      el('th', { scope: 'col', text: zh() ? '分组' : 'Group' }),
+      el('th', { scope: 'col', text: zh() ? '样本量' : 'n' }),
+      el('th', { scope: 'col', text: zh() ? '均值 ± 标准差' : 'Mean ± SD' }),
+    ])]));
+    const body = el('tbody');
+    for (const g of groups) {
+      body.append(el('tr', {}, [
+        el('td', { text: g.name }),
+        el('td', { text: `n = ${g.n}` }),
+        el('td', { text: `${n(g.mean)} ± ${n(g.sd, 3)}` }),
+      ]));
+    }
+    table.append(body);
+    box.append(table);
   }
-  for (const c of st.comparisons || []) {
-    table.append(el('tr', {}, [
-      el('td', { text: `${c.a} vs ${c.b}` }),
-      el('td', { text: `p = ${pval(c.p_adj ?? c.p)}` }),
-      el('td', { class: 'sig', text: c.stars || 'ns' }),
-    ]));
+  const comparisons = st.comparisons || [];
+  if (comparisons.length) {
+    const table = el('table');
+    table.append(el('caption', { text: zh() ? '两两比较' : 'Pairwise comparisons' }));
+    table.append(el('thead', {}, [el('tr', {}, [
+      el('th', { scope: 'col', text: zh() ? '比较' : 'Comparison' }),
+      el('th', { scope: 'col', text: zh() ? 'p 值' : 'p-value' }),
+      el('th', { scope: 'col', text: zh() ? '显著性' : 'Significance' }),
+    ])]));
+    const body = el('tbody');
+    for (const c of comparisons) {
+      body.append(el('tr', {}, [
+        el('td', { text: `${c.a} vs ${c.b}` }),
+        el('td', { text: `p = ${pval(c.p_adj ?? c.p)}` }),
+        el('td', { class: 'sig', text: c.stars || 'ns' }),
+      ]));
+    }
+    table.append(body);
+    box.append(table);
   }
-  if (table.rows.length) box.append(table);
   for (const n of sayAll(st.notes)) box.append(el('p', { class: 'note', text: n }));
 }
 
@@ -834,6 +875,7 @@ export function setupPlot() {
     drawSpec();
     if (plot.table) showTable();
     if (plot.info) {
+      labelChartSvg(plot.info);
       document.getElementById('plot-caption').textContent = plot.info.caption[getLang()] || '';
       drawStats(plot.info);
     } else if (plot.lastError) {

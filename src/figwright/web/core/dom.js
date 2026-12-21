@@ -5,6 +5,26 @@ import { say } from '../notes.js';
 import { EVENTS, emit } from './events.js';
 import { state } from './state.js';
 
+const announceTimers = { polite: 0, assertive: 0 };
+export function announce(message, priority = 'polite') {
+  if (typeof document === 'undefined') return;
+  const key = priority === 'assertive' ? 'assertive' : 'polite';
+  const region = document.getElementById(key === 'assertive' ? 'sr-assertive' : 'sr-polite');
+  const text = say(message);
+  if (!region || !text) return;
+  clearTimeout(announceTimers[key]);
+  announceTimers[key] = 0;
+  if (region.textContent === text) {
+    region.textContent = '';
+    announceTimers[key] = setTimeout(() => {
+      announceTimers[key] = 0;
+      region.textContent = text;
+    }, 30);
+  } else {
+    region.textContent = text;
+  }
+}
+
 let busyCancel = null;
 export function busy(text, onCancel) {
   busyCancel = onCancel || null;
@@ -14,14 +34,18 @@ export function busy(text, onCancel) {
   if (cancelBtn) cancelBtn.classList.toggle('hidden', !onCancel);
   if (!box) return;
   if (!text) { box.classList.add('hidden'); return; }
-  busyText(text);
+  const wasHidden = box.classList.contains('hidden');
+  const prev = document.getElementById('busy-text')?.textContent;
   box.classList.remove('hidden');
+  if (wasHidden || prev !== text) busyText(text);
 }
 
 export function busyText(text) {
   if (typeof document === 'undefined') return;
+  const label = say(text) || '';
   const node = document.getElementById('busy-text');
-  if (node) node.textContent = text;
+  if (node) node.textContent = label;
+  if (label) announce(label, 'polite');
 }
 
 export function cancelBusy() {
@@ -29,15 +53,89 @@ export function cancelBusy() {
 }
 
 let toastTimer = 0;
+let toastBad = false;
+let toastPaused = false;
+let toastWired = false;
+
+function dismissToast() {
+  clearTimeout(toastTimer);
+  toastTimer = 0;
+  toastBad = false;
+  toastPaused = false;
+  if (typeof document === 'undefined') return;
+  const box = document.getElementById('toast');
+  if (!box) return;
+  box.classList.add('hidden');
+  box.classList.remove('bad');
+  box.removeAttribute('tabindex');
+  box.replaceChildren();
+}
+
+function scheduleToastHide() {
+  clearTimeout(toastTimer);
+  toastTimer = 0;
+  if (toastBad || toastPaused) return;
+  toastTimer = setTimeout(dismissToast, 3200);
+}
+
+function wireToast(box) {
+  if (toastWired || !box || typeof document === 'undefined') return;
+  toastWired = true;
+  box.addEventListener('pointerenter', () => {
+    if (!toastBad) { toastPaused = true; clearTimeout(toastTimer); toastTimer = 0; }
+  });
+  box.addEventListener('pointerleave', () => {
+    if (!toastBad && !box.classList.contains('hidden')) { toastPaused = false; scheduleToastHide(); }
+  });
+  box.addEventListener('focusin', () => {
+    if (!toastBad) { toastPaused = true; clearTimeout(toastTimer); toastTimer = 0; }
+  });
+  box.addEventListener('focusout', (e) => {
+    if (!toastBad && !box.contains(e.relatedTarget) && !box.classList.contains('hidden')) {
+      toastPaused = false;
+      scheduleToastHide();
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || e.isComposing) return;
+    if (!toastBad || box.classList.contains('hidden')) return;
+    const overlay = document.getElementById('overlay');
+    if (overlay && !overlay.classList.contains('hidden')) return;
+    dismissToast();
+  });
+}
+
 export function toast(message, bad = false) {
   if (typeof document === 'undefined') return;
-  const node = document.getElementById('toast');
-  if (!node) return;
-  node.textContent = say(message);
-  node.classList.toggle('bad', Boolean(bad));
-  node.classList.remove('hidden');
+  const box = document.getElementById('toast');
+  if (!box) return;
+  wireToast(box);
+  const text = say(message);
+  toastBad = Boolean(bad);
+  toastPaused = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => node.classList.add('hidden'), bad ? 6500 : 3200);
+  toastTimer = 0;
+  box.classList.toggle('bad', toastBad);
+  const msg = el('span', { class: 'toast-msg', text });
+  if (toastBad) {
+    box.removeAttribute('tabindex');
+    const closeBtn = el('button', {
+      type: 'button',
+      class: 'toast-close',
+      'data-i': 'close',
+      'data-i-label': 'toast.dismiss',
+      'aria-label': t('toast.dismiss'),
+      text: t('close'),
+      onclick: dismissToast,
+    });
+    box.replaceChildren(msg, closeBtn);
+  } else {
+    box.tabIndex = 0;
+    box.replaceChildren(msg);
+  }
+  box.classList.remove('hidden');
+  announce(text, toastBad ? 'assertive' : 'polite');
+  if (!toastBad) scheduleToastHide();
 }
 
 export function fail(err) {
