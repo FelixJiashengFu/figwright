@@ -309,3 +309,36 @@ def test_a_chart_suggestion_in_demo_mode_uses_the_word_rules(monkeypatch, table_
     spec, info = generate.suggest_plot("画成箱线图并做组间检验", plot.describe(df))
     assert spec["kind"] == "box" and spec["stats"] is True
     assert any("offline" in n or "rules" in n for n in info.get("notes", []))
+
+
+def test_suggest_plot_preserves_volcano_thresholds_and_histogram_bins(monkeypatch):
+    from figwright import prompts
+
+    for key in ("label", "bins", "fc_threshold", "p_threshold", "top_labels"):
+        assert f'"{key}"' in prompts.PLOT_SYSTEM
+
+    cols = [
+        {"name": "gene", "type": "text", "unique": 5, "examples": ["TP53", "BRCA1"]},
+        {"name": "log2FC", "type": "number", "unique": 5, "examples": [2.4, -1.8]},
+        {"name": "padj", "type": "number", "unique": 5, "examples": [0.0002, 0.001]},
+    ]
+    current = {
+        "kind": "volcano", "x": "log2FC", "y": ["padj"], "label": "gene",
+        "fc_threshold": 2.0, "p_threshold": 0.001, "top_labels": 12, "bins": 30,
+    }
+    # Model replies with only the requested title change, omitting thresholds and bins.
+    model = use(monkeypatch, Scripted(json.dumps({
+        "kind": "volcano", "x": "log2FC", "y": ["padj"], "label": "gene", "title": "DE genes",
+    })))
+    spec, _info = generate.suggest_plot("title to DE genes", cols, current)
+    _system, user = model.calls[0]
+    assert '"fc_threshold": 2.0' in user
+    assert '"p_threshold": 0.001' in user
+    assert '"top_labels": 12' in user
+    assert '"bins": 30' in user
+    assert spec["title"] == "DE genes"
+    assert spec["fc_threshold"] == 2.0
+    assert spec["p_threshold"] == 0.001
+    assert spec["top_labels"] == 12
+    assert spec["bins"] == 30
+

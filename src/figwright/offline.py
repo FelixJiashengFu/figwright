@@ -848,6 +848,89 @@ _PLOT_WORDS = [
 ]
 
 
+def _parse_plot_params(prompt: str, columns: list[dict]) -> dict[str, Any]:
+    """Parse volcano thresholds, point labels, and histogram bins from English or Chinese text."""
+    text = prompt or ""
+    low = text.lower()
+    params: dict[str, Any] = {}
+
+    m_fc = re.search(
+        r"(?:(?<![a-z])(?:fc_threshold|fold[- ]?change|fc)(?![a-z])|\|?\s*log2?\s*fc\s*\|?|差异倍数|倍数)"
+        r"(?:\s*(?:threshold|cutoff|cut-?off|阈值|界值))?"
+        r"\s*(?:>=|≥|>|=|:|：|to|at|of|设为|改为|改成|为|是)?\s*(\d+(?:\.\d+)?)",
+        low,
+    )
+    if m_fc:
+        val = float(m_fc.group(1))
+        if 0.0 <= val <= 20.0:
+            params["fc_threshold"] = val
+
+    m_p = re.search(
+        r"(?:(?<![a-z])(?:p_threshold|p[- ]?val(?:ue)?|padj|p\.adj|fdr|q[- ]?val(?:ue)?|p)(?![a-z])|p\s*值|显著性)"
+        r"(?:\s*(?:threshold|cutoff|cut-?off|阈值|界值))?"
+        r"\s*(?:<=|≤|<|=|:|：|to|at|of|设为|改为|改成|为|是)?\s*(\d+(?:\.\d+)?(?:e[+-]?\d+)?)",
+        low,
+    )
+    if m_p:
+        val = float(m_p.group(1))
+        if 0.0 < val <= 1.0:
+            params["p_threshold"] = val
+
+    if re.search(
+        r"(?:no|hide|remove|without|clear|不要|不显示|隐藏|去掉|取消|关闭)\s*(?:point\s+|top\s+)?(?:labels?|annotations?|点?标签|点?标注|基因名)"
+        r"(?!\s*(?:on\s+)?(?:x|y)\b)",
+        low,
+    ) and not re.search(r"(?:x|y|axis|横轴|纵轴)[- ]?(?:label|标签)", low):
+        params["top_labels"] = 0
+    else:
+        for pat in (
+            r"(?:top_labels|top\s+labels?)\s*(?:=|:|：|to|设为|改为|改成|为|是)?\s*(\d+)",
+            r"(?:label|annotate|show)\s+(?:the\s+)?top\s+(\d+)",
+            r"\btop\s+(\d+)\s*(?:labels?|genes?|hits?|points?|annotations?)",
+            r"(?:label|annotate)\s+(\d+)\s+(?:genes?|hits?|points?)",
+            r"(?:标注|标记|显示)\s*前\s*(\d+)\s*(?:个|项)?",
+            r"前\s*(\d+)\s*个?\s*(?:标签|标注|基因|显著点|点)",
+            r"(?:标注数(?:量)?|标签数(?:量)?|标注点数)\s*(?:=|:|：|设为|改为|改成|为|是)?\s*(\d+)",
+        ):
+            m_top = re.search(pat, low)
+            if m_top:
+                params["top_labels"] = max(0, min(40, int(m_top.group(1))))
+                break
+
+    if re.search(
+        r"(?:auto(?:matic)?|default|自动|默认)\s*(?:bins?|分箱(?:数)?)"
+        r"|(?:bins?|分箱(?:数)?)\s*(?:=|:|：|to|设为|改为|改成|为|是)?\s*(?:auto(?:matic)?|自动|默认)",
+        low,
+    ):
+        params["bins"] = 0
+    else:
+        for pat in (
+            r"(?:bins?|bin\s*count|分箱数?|柱数)\s*(?:=|:|：|to|设为|改为|改成|为|是)?\s*(\d+)",
+            r"(\d+)\s*(?:bins?|个?分箱|个?柱子?)",
+        ):
+            m_bins = re.search(pat, low)
+            if m_bins:
+                params["bins"] = max(0, min(200, int(m_bins.group(1))))
+                break
+
+    col_names = sorted((c["name"] for c in columns if c.get("name")), key=len, reverse=True)
+    for cname in col_names:
+        esc = re.escape(cname)
+        if any(
+            re.search(pat, text, re.I)
+            for pat in (
+                rf"(?<![xy]\s)(?<![xy]-)(?<!axis\s)\blabels?\s*(?:column|col)?\s*(?:by|with|from|using|as|to|=|:)?\s*[\"“「']?{esc}[\"”」']?(?!\w)",
+                rf"\buse\s+[\"“「']?{esc}[\"”」']?\s+(?:as|for)\s+(?:point\s+)?labels?\b",
+                rf"(?<!横轴)(?<!纵轴)(?:点?标签列?|点?标注列?)\s*(?:改成|改为|设为|换成|用|使用|为|是|:|：|=)\s*[\"“「']?{esc}[\"”」']?(?!\w)",
+                rf"(?:用|按|以)\s*[\"“「']?{esc}[\"”」']?\s*(?:作为|做|当|来)?\s*(?:点?标签|点?标注|标记)",
+            )
+        ):
+            params["label"] = cname
+            break
+
+    return params
+
+
 def plot_spec(prompt: str, columns: list[dict]) -> dict:
     """Choose a chart for a table. ``columns`` is ``[{"name", "type", "unique"}]``."""
     low = (prompt or "").lower()
@@ -862,11 +945,15 @@ def plot_spec(prompt: str, columns: list[dict]) -> dict:
     mentioned = sorted((c["name"] for c in columns if c["name"] and c["name"].lower() in low), key=lambda name: low.find(name.lower()))
     spec: dict[str, Any] = {"title": explicit_title(prompt)[0]}
     lowmap = {c["name"].lower(): c["name"] for c in columns}
+    params = _parse_plot_params(prompt, columns)
 
     if kind == "volcano" or ({"log2fc", "log2foldchange", "logfc"} & set(lowmap) and {"pvalue", "padj", "p", "p_value", "fdr", "p.value", "p.adj"} & set(lowmap) and kind is None):
         fc = next((lowmap[k] for k in ("log2fc", "log2foldchange", "logfc") if k in lowmap), numeric[0] if numeric else None)
         pv = next((lowmap[k] for k in ("padj", "p.adj", "fdr", "pvalue", "p_value", "p.value", "p") if k in lowmap), numeric[1] if len(numeric) > 1 else None)
-        spec.update(kind="volcano", x=fc, y=[pv] if pv else [], label=categorical[0] if categorical else None)
+        spec.update(kind="volcano", x=fc, y=[pv] if pv else [], label=params.get("label") or (categorical[0] if categorical else None))
+        for key in ("fc_threshold", "p_threshold", "top_labels"):
+            if key in params:
+                spec[key] = params[key]
         return spec
 
     if kind is None:
@@ -903,6 +990,8 @@ def plot_spec(prompt: str, columns: list[dict]) -> dict:
     elif kind == "hist":
         spec["x"] = (m_num or varying or [None])[0]
         spec["y"] = []
+        if "bins" in params:
+            spec["bins"] = params["bins"]
     elif kind == "heatmap":
         spec["x"] = categorical[0] if categorical else None
         spec["y"] = m_num or numeric
@@ -934,7 +1023,8 @@ def plot_edit(prompt: str, columns: list[dict], current: dict | None = None) -> 
     names = {c["name"] for c in columns}
     kind = next((k for k, words in _PLOT_WORDS if any(w in low for w in words)), None)
     fresh = plot_spec(prompt, columns)
-    mentioned = [c["name"] for c in columns if c["name"] and c["name"].lower() in low]
+    params = _parse_plot_params(prompt, columns)
+    mentioned = [c["name"] for c in columns if c["name"] and c["name"].lower() in low and c["name"] != params.get("label")]
     if kind and kind != current.get("kind"):
         out["kind"] = kind
         # Keep the columns when they still make sense for the new kind, else take the fresh guess.
@@ -949,6 +1039,7 @@ def plot_edit(prompt: str, columns: list[dict], current: dict | None = None) -> 
     for key in _PLOT_EDIT_KEYS:
         if fresh.get(key):
             out[key] = fresh[key]
+    out.update(params)
     if re.search(r"(?:no|without|remove|去掉|不要|取消|删除).{0,8}(?:error ?bars?|误差)", low):
         out["error"] = None
     if re.search(r"(?:no|without|remove|去掉|不要|取消|删除).{0,8}(?:stat|significan|bracket|显著|星号|统计)", low):

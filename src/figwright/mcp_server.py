@@ -317,15 +317,15 @@ def build_server() -> Any:
 
     @server.tool(
         title="Chart a table",
-        description="Turn a CSV, TSV, XLSX or JSON table into a chart with the statistics a paper needs (error bars, group comparison with significance brackets, regression fit). Describe the chart in words with 'ask', or give an explicit spec.",
+        description="Turn a CSV, TSV, XLSX or JSON table into a chart with the statistics a paper needs (error bars, group comparison with significance brackets, regression fit). Describe the chart in words with 'ask', or give an explicit spec. Use 'sheet' to pick any Excel worksheet listed in describe_table's 'sheets' output.",
         structured_output=False,
     )
     @expected
-    def plot_table(table_file: str, ask: str = "", spec: dict | None = None, format: str = "svg", dpi: int = 300, theme: str = "", lang: str = "en", name: str = "") -> list[Any]:
+    def plot_table(table_file: str, ask: str = "", spec: dict | None = None, format: str = "svg", dpi: int = 300, theme: str = "", lang: str = "en", name: str = "", sheet: str = "") -> list[Any]:
         from . import plot
         from .generate import suggest_plot
 
-        df = plot.load_table(Path(table_file).name, read_input(table_file))
+        df = plot.load_table(Path(table_file).name, read_input(table_file), sheet=sheet or None)
         use = dict(spec or {})
         if ask:
             use, _info = suggest_plot(ask, plot.describe(df), use or None)
@@ -350,14 +350,14 @@ def build_server() -> Any:
 
     @server.tool(
         title="Describe a table",
-        description="The columns of a table file, their types and a few example values, so a chart can be asked for by column name.",
+        description="The columns of a table file, their types and a few example values, so a chart can be asked for by column name. For Excel workbooks, returns 'sheets' and accepts an optional 'sheet' name to inspect any worksheet.",
     )
     @expected
-    def describe_table(table_file: str) -> str:
+    def describe_table(table_file: str, sheet: str = "") -> str:
         from . import plot
 
         raw = read_input(table_file)
-        df = plot.load_table(Path(table_file).name, raw)
+        df = plot.load_table(Path(table_file).name, raw, sheet=sheet or None)
         return json.dumps({"rows": len(df), "columns": plot.describe(df), "sheets": plot.sheet_names(Path(table_file).name, raw)}, ensure_ascii=False, indent=1, default=str)
 
     @server.tool(
