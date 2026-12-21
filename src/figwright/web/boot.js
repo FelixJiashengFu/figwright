@@ -3,7 +3,7 @@
  */
 
 import { api, runJob } from './core/api.js';
-import { busy, cancelBusy, dialog, el, fail, fillIconSelect, options, saveBlob, showTab, status, toast } from './core/dom.js';
+import { busy, cancelBusy, dialog, el, fail, fillIconSelect, labeledField, options, saveBlob, showTab, status, toast } from './core/dom.js';
 import { EVENTS, emit, on } from './core/events.js';
 import { state } from './core/state.js';
 import { getLang, setLang, t } from './i18n.js';
@@ -79,11 +79,11 @@ export async function exportDialog(scene) {
     }
     box.append(el('fieldset', {}, [el('legend', { text: t('export.format') }), fmtWrap]));
 
-    const sizeSel = el('select');
+    const sizeSel = el('select', { 'aria-label': t('export.size') });
     for (const s of sizes) sizeSel.append(el('option', { value: s.id, text: `${s.label} — ${s.mm} mm` }));
     sizeSel.value = pick.size;
     sizeSel.addEventListener('change', () => { pick.size = sizeSel.value; });
-    const dpiSel = el('select');
+    const dpiSel = el('select', { 'aria-label': t('export.dpi') });
     for (const d of [150, 300, 600, 1200]) dpiSel.append(el('option', { value: d, text: `${d} dpi`, selected: d === 300 }));
     dpiSel.addEventListener('change', () => { pick.dpi = Number(dpiSel.value); });
     const tr = el('input', { type: 'checkbox' });
@@ -461,7 +461,7 @@ function prismaDialog(tpl) {
     for (const f of fields) {
       const input = el('input', { type: 'number', min: '0', value: base[f.id] ?? '' });
       inputs[f.id] = input;
-      box.append(el('div', { class: 'prop' }, [el('label', { text: f.label[getLang()] || f.id, style: 'width:200px' }), input]));
+      box.append(labeledField(f.label[getLang()] || f.id, input, { labelStyle: 'width:200px', idPrefix: `prisma-${f.id}` }));
     }
     box.append(el('div', { class: 'actions' }, [
       el('button', { class: 'ghost', text: t('cancel'), onclick: () => close(undefined) }),

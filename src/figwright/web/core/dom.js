@@ -66,6 +66,39 @@ export function el(tag, props = {}, children = []) {
   return node;
 }
 
+let nextControlId = 0;
+export function uid(prefix = 'fw') { return `${prefix}-${++nextControlId}`; }
+
+export function labeledField(labelText, control, opts = {}) {
+  const id = control.id || uid(opts.idPrefix || 'field');
+  if (!control.id) control.id = id;
+  if (opts.ariaLabel) control.setAttribute('aria-label', opts.ariaLabel);
+  const label = el('label', { for: id, text: labelText, style: opts.labelStyle || null });
+  return el('div', { class: opts.rowClass || 'prop' }, [label, control, ...[].concat(opts.extra || [])]);
+}
+
+export function fieldGroup(labelText, children, opts = {}) {
+  const labelId = uid(opts.idPrefix || 'group');
+  const label = el('label', { id: labelId, text: labelText, style: opts.labelStyle || null });
+  return el('div', { class: opts.rowClass || 'prop', role: 'group', 'aria-labelledby': labelId }, [label, ...[].concat(children || [])]);
+}
+
+export function iconButton(glyph, label, onClick, opts = {}) {
+  const { title, ...rest } = opts;
+  return el('button', {
+    type: 'button',
+    text: glyph ?? '',
+    'aria-label': label,
+    title: title ?? label,
+    onclick: onClick,
+    ...rest,
+  });
+}
+
+export function toggleButton(glyph, label, pressed, onClick, opts = {}) {
+  return iconButton(glyph, label, onClick, { ...opts, 'aria-pressed': String(Boolean(pressed)) });
+}
+
 export function options(select, values, group, current) {
   select.replaceChildren();
   for (const v of values) {
@@ -134,7 +167,7 @@ export function confirmBox(message, okLabel) {
 export function prompt(message, value) {
   return dialog((box, close) => {
     box.append(el('p', { text: message }));
-    const input = el('input', { type: 'text', value: value || '' });
+    const input = el('input', { type: 'text', value: value || '', 'aria-label': message });
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') close(input.value.trim()); });
     box.append(input);
     box.append(el('div', { class: 'actions' }, [

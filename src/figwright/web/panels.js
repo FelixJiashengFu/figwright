@@ -1,20 +1,19 @@
 /* The right-hand panels: properties of whatever is selected, and the layer list. */
 
-import { el, fillIconSelect } from './core/dom.js';
+import { el, fieldGroup, fillIconSelect, iconButton, labeledField, toggleButton } from './core/dom.js';
 import { state } from './core/state.js';
 import { getLang, name, t } from './i18n.js';
 import * as S from './scene.js';
 
-const ALIGNS = [['left', '⇤'], ['center', '⇔'], ['right', '⇥']];
-const VALIGNS = [['top', '⇡'], ['middle', '⇕'], ['bottom', '⇣']];
+const ALIGNS = [['left', '⇤', 'align.left'], ['center', '⇔', 'align.center'], ['right', '⇥', 'align.right']];
+const VALIGNS = [['top', '⇡', 'valign.top'], ['middle', '⇕', 'valign.middle'], ['bottom', '⇣', 'valign.bottom']];
 
-function field(label, control) {
-  control.setAttribute('aria-label', label);
-  return el('div', { class: 'prop' }, [el('label', { text: label }), control]);
+function field(label, control, opts) {
+  return labeledField(label, control, opts);
 }
 
-function numberInput(value, onChange, step = 1) {
-  const input = el('input', { type: 'number', value: Number(value) || 0, step });
+function numberInput(value, onChange, step = 1, ariaLabel = null) {
+  const input = el('input', { type: 'number', value: Number(value) || 0, step, 'aria-label': ariaLabel });
   input.addEventListener('change', () => {
     if (Number.isFinite(input.valueAsNumber)) onChange(input.valueAsNumber);
     else input.value = input.defaultValue;
@@ -23,25 +22,23 @@ function numberInput(value, onChange, step = 1) {
 }
 
 function colorField(label, value, onChange, allowNone) {
-  const picker = el('input', { type: 'color', 'aria-label': label, value: /^#[0-9a-f]{6}$/i.test(value || '') ? value : '#ffffff' });
+  const picker = el('input', { type: 'color', value: /^#[0-9a-f]{6}$/i.test(value || '') ? value : '#ffffff' });
   picker.addEventListener('change', () => onChange(picker.value));
-  const row = el('div', { class: 'prop' }, [el('label', { text: label }), picker]);
   const style = state.editor.scene.style || {};
   const swatches = el('div', { class: 'swatches' });
   for (const c of [...(style.soft || []), ...(style.palette || [])].slice(0, 12)) {
-    swatches.append(el('button', { style: `background:${c}`, title: c, onclick: () => onChange(c) }));
+    swatches.append(iconButton('', t('color.swatch', { label, color: c }), () => onChange(c), { style: `background:${c}`, title: c }));
   }
-  if (allowNone) swatches.append(el('button', { text: '∅', title: getLang() === 'zh' ? '无' : 'none', onclick: () => onChange('none') }));
-  row.append(swatches);
-  return row;
+  if (allowNone) swatches.append(iconButton('∅', t('color.none', { label }), () => onChange('none')));
+  return labeledField(label, picker, { idPrefix: 'color', extra: [swatches] });
 }
 
 function segmented(label, items, current, onPick) {
-  const seg = el('div', { class: 'seg', role: 'group' });
-  for (const [value, text, title] of items) {
-    seg.append(el('button', { text, title: title || text, 'aria-pressed': String(value === current), class: value === current ? 'on' : '', onclick: () => onPick(value) }));
+  const seg = el('div', { class: 'seg' });
+  for (const [value, glyph, labelKey] of items) {
+    seg.append(toggleButton(glyph, t(labelKey), value === current, () => onPick(value), { class: value === current ? 'on' : '' }));
   }
-  return field(label, seg);
+  return fieldGroup(label, seg, { idPrefix: 'seg' });
 }
 
 function selectField(label, values, group, current, onPick) {
@@ -118,39 +115,34 @@ function drawNodeProps(ed, box, node) {
     box.append(segmented(zh ? '对齐' : 'Align', ALIGNS, node.align || 'center', (v) => set({ align: v })));
     box.append(segmented(zh ? '纵向' : 'Vertical', VALIGNS, node.valign || 'middle', (v) => set({ valign: v })));
     const fs = numberInput(node.fontSize || (ed.scene.style.fontSize || 16), (v) => set({ fontSize: Math.max(6, v) }));
-    const bold = el('button', { text: 'B', class: node.fontWeight === 'bold' ? 'on' : '', style: 'font-weight:700', onclick: () => set({ fontWeight: node.fontWeight === 'bold' ? 'normal' : 'bold' }) });
-    const italic = el('button', { text: 'I', class: node.fontStyle === 'italic' ? 'on' : '', style: 'font-style:italic', onclick: () => set({ fontStyle: node.fontStyle === 'italic' ? 'normal' : 'italic' }) });
-    box.append(el('div', { class: 'prop' }, [el('label', { text: zh ? '字号' : 'Size' }), fs, el('div', { class: 'seg' }, [bold, italic])]));
+    const isBold = node.fontWeight === 'bold';
+    const isItalic = node.fontStyle === 'italic';
+    const bold = toggleButton('B', t('prop.bold'), isBold, () => set({ fontWeight: isBold ? 'normal' : 'bold' }), { class: isBold ? 'on' : '', style: 'font-weight:700' });
+    const italic = toggleButton('I', t('prop.italic'), isItalic, () => set({ fontStyle: isItalic ? 'normal' : 'italic' }), { class: isItalic ? 'on' : '', style: 'font-style:italic' });
+    box.append(field(zh ? '字号' : 'Size', fs, { extra: [el('div', { class: 'seg' }, [bold, italic])] }));
   }
 
   box.append(commonPaint(ed, [node]));
   const dash = el('input', { type: 'checkbox', checked: Boolean(node.dash) });
   dash.addEventListener('change', () => set({ dash: dash.checked }));
   const sw = numberInput(node.strokeWidth ?? (ed.scene.style.strokeWidth || 2), (v) => set({ strokeWidth: Math.max(0, v) }));
-  box.append(el('div', { class: 'prop' }, [el('label', { text: zh ? '线宽' : 'Line' }), sw,
-    el('label', { class: 'check' }, [dash, el('span', { text: zh ? '虚线' : 'Dashed' })])]));
+  box.append(field(zh ? '线宽' : 'Line', sw, {
+    extra: [el('label', { class: 'check' }, [dash, el('span', { text: zh ? '虚线' : 'Dashed' })])],
+  }));
 
-  const xInput = numberInput(node.x, (v) => set({ x: v }));
-  const yInput = numberInput(node.y, (v) => set({ y: v }));
-  const wInput = numberInput(node.w, (v) => set({ w: Math.max(8, v) }));
-  const hInput = numberInput(node.h, (v) => set({ h: Math.max(8, v) }));
+  const xInput = numberInput(node.x, (v) => set({ x: v }), 1, t('prop.x'));
+  const yInput = numberInput(node.y, (v) => set({ y: v }), 1, t('prop.y'));
+  const wInput = numberInput(node.w, (v) => set({ w: Math.max(8, v) }), 1, t('prop.w'));
+  const hInput = numberInput(node.h, (v) => set({ h: Math.max(8, v) }), 1, t('prop.h'));
   const rotInput = numberInput(node.rotation || 0, (v) => set({ rotation: ((v % 360) + 360) % 360 }), 5);
   ed._propInputs = { nodeId: node.id, x: xInput, y: yInput, w: wInput, h: hInput, rotation: rotInput };
 
-  const geo = el('div', { class: 'prop' }, [
-    el('label', { text: zh ? '位置' : 'Position' }),
-    xInput, yInput,
-  ]);
-  const size = el('div', { class: 'prop' }, [
-    el('label', { text: zh ? '大小' : 'Size' }),
-    wInput, hInput,
-  ]);
+  const geo = fieldGroup(zh ? '位置' : 'Position', [xInput, yInput]);
+  const size = fieldGroup(zh ? '大小' : 'Size', [wInput, hInput]);
   box.append(geo, size);
-  box.append(el('div', { class: 'prop' }, [
-    el('label', { text: zh ? '旋转' : 'Rotate' }),
-    rotInput,
-    el('button', { text: '↺', title: zh ? '归零' : 'Reset', onclick: () => set({ rotation: 0 }) }),
-  ]));
+  box.append(field(zh ? '旋转' : 'Rotate', rotInput, {
+    extra: [iconButton('↺', t('prop.rotateReset'), () => set({ rotation: 0 }))],
+  }));
 
   const order = el('div', { class: 'row' }, [
     el('button', { class: 'grow', text: zh ? '置顶' : 'Front', onclick: () => ed.order(Infinity) }),
@@ -169,15 +161,15 @@ function drawEdgeProps(ed, box, edge) {
   box.append(selectField(zh ? '走线' : 'Route', meta.edge_routings, 'routing', edge.routing || 'straight', (v) => set({ routing: v })));
   const sides = ['', 'top', 'right', 'bottom', 'left'];
   const sideName = (s) => (s ? (zh ? { top: '上', right: '右', bottom: '下', left: '左' }[s] : s) : (zh ? '自动' : 'auto'));
-  const from = el('select');
-  const to = el('select');
+  const from = el('select', { 'aria-label': t('prop.fromSide') });
+  const to = el('select', { 'aria-label': t('prop.toSide') });
   for (const s of sides) {
     from.append(el('option', { value: s, text: sideName(s), selected: (edge.fromSide || '') === s }));
     to.append(el('option', { value: s, text: sideName(s), selected: (edge.toSide || '') === s }));
   }
   from.addEventListener('change', () => set({ fromSide: from.value || null }));
   to.addEventListener('change', () => set({ toSide: to.value || null }));
-  box.append(el('div', { class: 'prop' }, [el('label', { text: zh ? '起止边' : 'Sides' }), from, to]));
+  box.append(fieldGroup(zh ? '起止边' : 'Sides', [from, to]));
 
   const label = el('input', { type: 'text', value: edge.label || '' });
   label.addEventListener('change', () => set({ label: label.value }));
@@ -185,11 +177,10 @@ function drawEdgeProps(ed, box, edge) {
   box.append(colorField(zh ? '颜色' : 'Colour', edge.color, (v) => set({ color: v })));
   const dash = el('input', { type: 'checkbox', checked: Boolean(edge.dash) });
   dash.addEventListener('change', () => set({ dash: dash.checked }));
-  box.append(el('div', { class: 'prop' }, [
-    el('label', { text: zh ? '线宽' : 'Width' }),
-    numberInput(edge.width || ed.scene.style.edgeWidth || 2, (v) => set({ width: Math.max(0.5, v) })),
-    el('label', { class: 'check' }, [dash, el('span', { text: zh ? '虚线' : 'Dashed' })]),
-  ]));
+  const ew = numberInput(edge.width || ed.scene.style.edgeWidth || 2, (v) => set({ width: Math.max(0.5, v) }));
+  box.append(field(zh ? '线宽' : 'Width', ew, {
+    extra: [el('label', { class: 'check' }, [dash, el('span', { text: zh ? '虚线' : 'Dashed' })])],
+  }));
   box.append(el('div', { class: 'row' }, [el('button', {
     class: 'grow', text: zh ? '调换方向' : 'Swap direction',
     onclick: () => set({ from: edge.to, to: edge.from, fromSide: edge.toSide || null, toSide: edge.fromSide || null }),
@@ -204,10 +195,9 @@ function drawSceneProps(ed, box) {
   const title = el('input', { type: 'text', value: scene.title || '' });
   title.addEventListener('change', () => set({ title: title.value }));
   box.append(field(zh ? '标题' : 'Title', title));
-  box.append(el('div', { class: 'prop' }, [
-    el('label', { text: zh ? '画布' : 'Canvas' }),
-    numberInput(scene.width, (v) => set({ width: Math.max(80, v) })),
-    numberInput(scene.height, (v) => set({ height: Math.max(80, v) })),
+  box.append(fieldGroup(zh ? '画布' : 'Canvas', [
+    numberInput(scene.width, (v) => set({ width: Math.max(80, v) }), 1, t('prop.canvasWidth')),
+    numberInput(scene.height, (v) => set({ height: Math.max(80, v) }), 1, t('prop.canvasHeight')),
   ]));
   box.append(colorField(zh ? '背景' : 'Background', scene.background, (v) => set({ background: v }), true));
   box.append(el('div', { class: 'row' }, [el('button', {
@@ -269,16 +259,17 @@ export function drawLayers(ed) {
   const zh = getLang() === 'zh';
   const nodes = [...(ed.scene.nodes || [])].reverse();
   for (const n of nodes) {
+    const layerName = (n.text || '').split('\n')[0] || n.id;
     const row = el('div', { class: `layer${ed.selection.has(n.id) ? ' on' : ''}`, onclick: (e) => ed.select(n.id, e.shiftKey) });
     row.append(el('span', { class: 'kind', text: name('node', n.type) }));
-    row.append(el('span', { class: 't', text: (n.text || '').split('\n')[0] || n.id }));
-    row.append(el('button', {
-      text: n.hidden ? '○' : '●', title: zh ? '显示 / 隐藏' : 'Show / hide',
-      onclick: (e) => { e.stopPropagation(); ed.change(() => { n.hidden = !n.hidden; }); },
+    row.append(el('span', { class: 't', text: layerName }));
+    row.append(toggleButton(n.hidden ? '○' : '●', t('layer.visible', { name: layerName }), !n.hidden, (e) => {
+      e.stopPropagation();
+      ed.change(() => { n.hidden = !n.hidden; });
     }));
-    row.append(el('button', {
-      text: n.locked ? '🔒' : '🔓', title: zh ? '锁定' : 'Lock',
-      onclick: (e) => { e.stopPropagation(); ed.change(() => { n.locked = !n.locked; }); },
+    row.append(toggleButton(n.locked ? '🔒' : '🔓', t('layer.lock', { name: layerName }), Boolean(n.locked), (e) => {
+      e.stopPropagation();
+      ed.change(() => { n.locked = !n.locked; });
     }));
     rows.set(n.id, row);
     box.append(row);

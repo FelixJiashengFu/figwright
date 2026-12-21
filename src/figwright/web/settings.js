@@ -1,7 +1,7 @@
 /* Settings: which model does what, provider keys, and the locked house style. */
 
 import { api } from './core/api.js';
-import { el, fail, toast } from './core/dom.js';
+import { el, fail, fieldGroup, labeledField, toast } from './core/dom.js';
 import { EVENTS, on } from './core/events.js';
 import { state } from './core/state.js';
 import { getLang, t } from './i18n.js';
@@ -18,13 +18,20 @@ function drawRoles() {
   box.replaceChildren();
   for (const role of ['text', 'vision', 'image']) {
     const cur = state.config.roles[role] || {};
-    const sel = el('select');
+    const roleLabel = t(`role.${role}`);
+    const sel = el('select', { 'aria-label': t('role.provider', { role: roleLabel }) });
     sel.append(el('option', { value: '', text: t('provider.none'), selected: !cur.provider }));
     for (const p of state.config.providers) {
       if (!p.roles.includes(role)) continue;
       sel.append(el('option', { value: p.id, text: p.label[getLang()] || p.label.zh, selected: p.id === cur.provider }));
     }
-    const model = el('input', { type: 'text', value: cur.model || '', placeholder: t('provider.model'), list: `models-${role}` });
+    const model = el('input', {
+      type: 'text',
+      value: cur.model || '',
+      placeholder: t('provider.model'),
+      list: `models-${role}`,
+      'aria-label': t('role.model', { role: roleLabel }),
+    });
     const datalist = el('datalist', { id: `models-${role}` });
     const commit = () => save({ roles: { [role]: { provider: sel.value, model: model.value.trim() } } }).catch(fail);
     sel.addEventListener('change', commit);
@@ -53,9 +60,7 @@ function drawRoles() {
         } catch (err) { fail(err); }
       },
     });
-    box.append(el('div', { class: 'prop' }, [
-      el('label', { text: t(`role.${role}`), style: 'width:84px' }), sel, model, datalist, list, test,
-    ]));
+    box.append(fieldGroup(roleLabel, [sel, model, datalist, list, test], { labelStyle: 'width:84px', idPrefix: `role-${role}` }));
     box.append(el('p', { class: 'note', text: t(`role.${role}.hint`) }));
   }
 }
@@ -66,8 +71,9 @@ function drawProviders() {
   for (const p of state.config.providers) {
     if (p.id === 'mock') continue;
     const row = el('div', { class: 'pane', style: 'margin-bottom:8px' });
+    const providerName = p.label[getLang()] || p.label.zh;
     const head = el('div', { class: 'pane-head' }, [
-      el('b', { text: p.label[getLang()] || p.label.zh }),
+      el('b', { text: providerName }),
       el('span', { class: 'muted', text: p.roles.join(' · ') }),
     ]);
     row.append(head);
@@ -84,11 +90,18 @@ function drawProviders() {
         class: 'ghost', text: t('provider.clear'),
         onclick: async () => { try { await save({ providers: { [p.id]: { clear_key: true } } }); toast(t('saved')); } catch (err) { fail(err); } },
       });
-      row.append(el('div', { class: 'prop' }, [el('label', { text: t('provider.key') }), key, saveBtn, p.key_set ? clear : null]));
+      row.append(labeledField(t('provider.key'), key, {
+        idPrefix: `provider-${p.id}-key`,
+        ariaLabel: t('provider.keyFor', { provider: providerName }),
+        extra: [saveBtn, p.key_set ? clear : null],
+      }));
     }
     const url = el('input', { type: 'text', value: p.base_url_overridden ? p.base_url : '', placeholder: p.default_base_url || 'https://…' });
     url.addEventListener('change', () => save({ providers: { [p.id]: { base_url: url.value.trim() } } }).catch(fail));
-    row.append(el('div', { class: 'prop' }, [el('label', { text: t('provider.url') }), url]));
+    row.append(labeledField(t('provider.url'), url, {
+      idPrefix: `provider-${p.id}-url`,
+      ariaLabel: t('provider.urlFor', { provider: providerName }),
+    }));
     box.append(row);
   }
   box.append(el('p', { class: 'note', text: `${zh() ? '设置文件' : 'Settings file'}: ${state.config.config_path}` }));
