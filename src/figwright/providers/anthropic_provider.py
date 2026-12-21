@@ -7,7 +7,7 @@ import re
 from typing import Any
 from urllib.parse import urlparse
 
-from .base import ChatResult, Provider, ProviderError, scrub, sniff_image_type
+from .base import ChatResult, Provider, ProviderError, check_egress_url, scrub, sniff_image_type
 
 # Models that take ``output_config.effort`` (and think by default, so they need output headroom).
 _EFFORT = re.compile(r"^claude-(fable-5|mythos-5|opus-5|sonnet-5|haiku-5|opus-4-[6-9]|sonnet-4-6)")
@@ -26,12 +26,27 @@ class AnthropicProvider(Provider):
         self._sdk = anthropic
         host = urlparse(self.base_url).hostname if self.base_url else "api.anthropic.com"
         self._official = host == "api.anthropic.com"
-        self._client = anthropic.Anthropic(api_key=self._key, base_url=self.base_url or None, max_retries=2, timeout=600.0)
+        http_client = anthropic.DefaultHttpxClient(
+            follow_redirects=False,
+            event_hooks={"request": [self._check_request]},
+        )
+        self._client = anthropic.Anthropic(
+            api_key=self._key,
+            base_url=self.base_url or None,
+            max_retries=2,
+            timeout=600.0,
+            http_client=http_client,
+        )
+
+    def _check_request(self, request: Any) -> None:
+        check_egress_url(str(request.url), allow_local=False)
 
     def close(self) -> None:
         self._client.close()
 
     def _wrap(self, exc: Exception) -> ProviderError:
+        if isinstance(exc.__cause__, ProviderError):
+            return exc.__cause__
         sdk = self._sdk
         msg = scrub(str(getattr(exc, "message", "") or exc), self._key)[:400]
         status = getattr(exc, "status_code", None)
@@ -52,6 +67,7 @@ class AnthropicProvider(Provider):
         return ProviderError("server", msg or type(exc).__name__)
 
     def chat(self, system: str, user: str, images: list[bytes] | None = None, json_mode: bool = True, max_tokens: int = 8000) -> ChatResult:
+        check_egress_url(self.base_url or "https://api.anthropic.com", allow_local=False)
         sdk = self._sdk
         content: Any = user
         if images:
@@ -118,6 +134,7 @@ class AnthropicProvider(Provider):
         )
 
     def list_models(self) -> list[str]:
+        check_egress_url(self.base_url or "https://api.anthropic.com", allow_local=False)
         try:
             ids = []
             for m in self._client.models.list(limit=100):

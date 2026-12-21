@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import base64
 from dataclasses import dataclass, field
+from urllib.parse import urlparse
+
+from ..config import LOCAL_PROVIDERS, ConfigError, validate_egress_url
 
 
 class ProviderError(Exception):
@@ -53,6 +56,21 @@ def scrub(text: str, secret: str | None) -> str:
     if secret and len(secret) >= 6 and secret in text:
         text = text.replace(secret, "[key]")
     return text
+
+
+def is_local_provider(provider_id: str) -> bool:
+    return provider_id in LOCAL_PROVIDERS
+
+
+def check_egress_url(url: str, *, allow_local: bool = False, require_https: bool = False) -> None:
+    """Validate an outbound URL before connecting, raising ProviderError on policy or DNS failure."""
+    try:
+        validate_egress_url(url, allow_local=allow_local, require_https=require_https)
+    except ConfigError as exc:
+        raise ProviderError("config", str(exc)) from exc
+    except OSError as exc:
+        host = urlparse(url).hostname or url
+        raise ProviderError("network", f"Could not resolve {host}: {exc}") from exc
 
 
 class Provider:

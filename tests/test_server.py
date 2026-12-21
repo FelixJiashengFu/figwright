@@ -482,6 +482,41 @@ def test_a_bad_base_url_is_refused(client):
     assert r.status_code == 400
 
 
+@pytest.mark.parametrize(
+    "bad_url",
+    [
+        "http://169.254.169.254/latest/meta-data",
+        "https://169.254.169.254/v1",
+        "https://[fe80::1]/v1",
+    ],
+)
+def test_link_local_base_url_is_refused(client, bad_url):
+    r = client.put("/api/config", json={"providers": {"openai": {"base_url": bad_url}}})
+    assert r.status_code == 400
+
+
+@pytest.mark.parametrize(
+    "pid,env_var",
+    [
+        ("openai", "OPENAI_API_KEY"),
+        ("anthropic", "ANTHROPIC_API_KEY"),
+        ("gemini", "GEMINI_API_KEY"),
+    ],
+)
+def test_changing_base_url_via_api_clears_saved_and_env_keys(client, monkeypatch, pid, env_var):
+    from figwright import config
+
+    monkeypatch.setenv(env_var, "env-key-must-not-leak-9999")
+    ok(client.put("/api/config", json={"providers": {pid: {"api_key": "saved-key-must-clear-1234"}}}))
+    assert config.provider_settings(config.load_config(), pid)["api_key"] == "saved-key-must-clear-1234"
+
+    out = ok(client.put("/api/config", json={"providers": {pid: {"base_url": "https://proxy.corp.example/v1"}}}))
+    row = next(p for p in out["providers"] if p["id"] == pid)
+    assert row["key_set"] is False
+    assert row["key_from_env"] is False
+    assert config.provider_settings(config.load_config(), pid)["api_key"] == ""
+
+
 def test_the_language_and_house_style_are_remembered(client):
     ok(client.put("/api/config", json={"lang": "en", "house_style": {"fontSize": 15}}))
     out = ok(client.get("/api/config"))

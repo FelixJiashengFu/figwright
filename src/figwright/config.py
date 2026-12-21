@@ -11,6 +11,7 @@ import contextlib
 import ipaddress
 import json
 import os
+import socket
 import tempfile
 import threading
 from copy import deepcopy
@@ -19,6 +20,8 @@ from typing import Any
 from urllib.parse import urlparse
 
 ROLES = ("text", "vision", "image")
+LOCAL_PROVIDERS = frozenset({"ollama", "lmstudio"})
+_ANTHROPIC_DEFAULT_BASE_URL = "https://api.anthropic.com"
 _CONFIG_LOCK = threading.Lock()
 
 # The provider catalogue. "type" selects the client implementation; everything
@@ -78,14 +81,73 @@ def mask_key(key: str | None) -> str:
     return "•" * 6 if len(k) < 12 else f"{k[:3]}…{k[-4:]}"
 
 
-def _is_local(host: str) -> bool:
-    if host in ("localhost", "host.docker.internal") or host.endswith((".localhost", ".local")):
-        return True
+def _url_origin(url: str) -> tuple[str, str, int | None] | None:
+    u = (url or "").strip()
+    if not u:
+        return None
+    parsed = urlparse(u)
+    scheme = (parsed.scheme or "").lower()
+    host = (parsed.hostname or "").lower().rstrip(".")
+    if not scheme or not host:
+        return None
     try:
-        ip = ipaddress.ip_address(host.strip("[]"))
+        port = parsed.port
     except ValueError:
+        return None
+    if port is None:
+        if scheme == "https":
+            port = 443
+        elif scheme == "http":
+            port = 80
+    return (scheme, host, port)
+
+
+def _default_base_url(provider_id: str) -> str:
+    preset = PRESETS.get(provider_id) or {}
+    if preset.get("type") == "anthropic":
+        return _ANTHROPIC_DEFAULT_BASE_URL
+    return str(preset.get("base_url") or "").rstrip("/")
+
+
+def _parse_ip(host: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    raw = host.strip("[]")
+    if "%" in raw:
+        raw = raw.split("%", 1)[0]
+    try:
+        ip = ipaddress.ip_address(raw)
+    except ValueError:
+        return None
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        return ip.ipv4_mapped
+    return ip
+
+
+def _is_forbidden_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    """IP ranges that are never valid targets (link-local/metadata, multicast, unspecified, reserved)."""
+    if ip.is_link_local or ip.is_multicast or ip.is_unspecified:
+        return True
+    # Python's ipaddress module marks ::1 as is_reserved=True; exempt loopback here.
+    if ip.is_reserved and not ip.is_loopback:
+        return True
+    return False
+
+
+def _is_blocked_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address, *, allow_local: bool = False) -> bool:
+    if _is_forbidden_ip(ip):
+        return True
+    if not allow_local:
+        return ip.is_loopback or ip.is_private or not ip.is_global
+    return False
+
+
+def _is_local(host: str) -> bool:
+    h = host.strip().lower().rstrip(".")
+    if h in ("localhost", "host.docker.internal") or h.endswith(".localhost") or h.endswith(".local"):
+        return True
+    ip = _parse_ip(h)
+    if ip is None or _is_forbidden_ip(ip):
         return False
-    return ip.is_loopback or ip.is_private or ip.is_link_local
+    return ip.is_loopback or ip.is_private
 
 
 def check_base_url(url: str) -> str:
@@ -98,9 +160,57 @@ def check_base_url(url: str) -> str:
         raise ConfigError("The API address must start with https:// (or http:// for a server on this computer or local network).")
     if parsed.username or parsed.password:
         raise ConfigError("Do not put credentials in the API address; use the key field.")
+    try:
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    except ValueError as exc:
+        raise ConfigError("The API address has an invalid port.") from exc
+    ip = _parse_ip(parsed.hostname)
+    if ip is not None:
+        if _is_forbidden_ip(ip):
+            raise ConfigError("That IP address is in a blocked range (link-local, multicast, unspecified, or reserved).")
+    else:
+        try:
+            infos = socket.getaddrinfo(parsed.hostname, port, type=socket.SOCK_STREAM)
+        except OSError:
+            infos = []
+        for _family, _type, _proto, _canon, sockaddr in infos:
+            resolved = _parse_ip(sockaddr[0])
+            if resolved is not None and _is_forbidden_ip(resolved):
+                raise ConfigError("That host resolves to a blocked IP address.")
     if parsed.scheme == "http" and not _is_local(parsed.hostname):
         raise ConfigError("Plain http:// would send your API key unencrypted. Use https://, or http:// only for a local server.")
     return u
+
+
+def validate_egress_url(url: str, *, allow_local: bool = False, require_https: bool = False) -> None:
+    """Resolve and validate an outbound HTTP(S) target before connecting."""
+    parsed = urlparse(url)
+    scheme = (parsed.scheme or "").lower()
+    host = parsed.hostname
+    if require_https and scheme != "https":
+        raise ConfigError("Only https:// URLs are allowed here.")
+    if scheme not in ("http", "https") or not host:
+        raise ConfigError("The target URL is not a valid http(s) address.")
+    if parsed.username or parsed.password:
+        raise ConfigError("Credentials in URLs are not allowed.")
+    if scheme == "http" and not (allow_local and _is_local(host)):
+        raise ConfigError("Plain http:// is not allowed for this provider.")
+    try:
+        port = parsed.port or (443 if scheme == "https" else 80)
+    except ValueError as exc:
+        raise ConfigError("The target URL has an invalid port.") from exc
+    ip = _parse_ip(host)
+    if ip is not None:
+        if _is_blocked_ip(ip, allow_local=allow_local):
+            raise ConfigError(f"Requests to {host} are blocked by egress policy.")
+        return
+    infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    if not infos:
+        raise OSError(f"No addresses returned for {host}")
+    for _family, _type, _proto, _canon, sockaddr in infos:
+        resolved = _parse_ip(sockaddr[0])
+        if resolved is None or _is_blocked_ip(resolved, allow_local=allow_local):
+            raise ConfigError(f"Requests to {host} are blocked by egress policy.")
 
 
 def load_config(*, include_environment: bool = True) -> dict:
@@ -158,9 +268,18 @@ def provider_settings(cfg: dict, provider_id: str) -> dict:
         raise ConfigError(f"Unknown provider {provider_id!r}.")
     preset = PRESETS[provider_id]
     saved = cfg.get("providers", {}).get(provider_id, {})
-    key = saved.get("api_key") or (os.environ.get(preset["env"]) if preset.get("env") else "") or ""
-    base = saved.get("base_url") or preset.get("base_url") or ""
-    if preset["type"] == "anthropic" and not saved.get("base_url"):
+    saved_base = saved.get("base_url") or ""
+    preset_base = preset.get("base_url") or ""
+    allow_env_key = True
+    if saved_base:
+        if preset["type"] == "anthropic":
+            allow_env_key = _url_origin(saved_base) == _url_origin(_ANTHROPIC_DEFAULT_BASE_URL)
+        elif preset_base:
+            allow_env_key = _url_origin(saved_base) == _url_origin(preset_base)
+    env_key = (os.environ.get(preset["env"]) if (allow_env_key and preset.get("env")) else "") or ""
+    key = saved.get("api_key") or env_key
+    base = saved_base or preset_base or ""
+    if preset["type"] == "anthropic" and not saved_base:
         base = os.environ.get("ANTHROPIC_BASE_URL", "")
     return {
         "id": provider_id,
@@ -224,11 +343,15 @@ def update_config(cfg: dict, patch: dict) -> dict:
             continue
         cur = dict(out["providers"].get(pid, {}))
         if "base_url" in p:
+            prev_origin = _url_origin(cur.get("base_url") or _default_base_url(pid))
             url = check_base_url(str(p.get("base_url") or ""))
             if url and url != PRESETS[pid].get("base_url", "").rstrip("/"):
                 cur["base_url"] = url
             else:
                 cur.pop("base_url", None)
+            new_origin = _url_origin(cur.get("base_url") or _default_base_url(pid))
+            if new_origin != prev_origin:
+                cur.pop("api_key", None)
         if p.get("clear_key"):
             cur.pop("api_key", None)
         elif isinstance(p.get("api_key"), str) and p["api_key"].strip():

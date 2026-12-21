@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 import base64
+import re
 import time
 from typing import Any
 
 import httpx
 
-from .base import ChatResult, Provider, ProviderError, scrub, sniff_image_type
+from .base import ChatResult, Provider, ProviderError, check_egress_url, scrub, sniff_image_type
 from .openai_compat import _RETRY_STATUS, _error_message, _retry_after
 
 _BLOCKED = ("SAFETY", "RECITATION", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "IMAGE_SAFETY")
+_MODEL_NAME = re.compile(r"^[A-Za-z0-9._-]+$")
 
 
 class GeminiProvider(Provider):
@@ -19,10 +21,20 @@ class GeminiProvider(Provider):
         super().__init__(settings)
         if not self.base_url:
             self.base_url = "https://generativelanguage.googleapis.com/v1beta"
+        hooks = {"request": [self._check_request]} if transport is None else None
         # The key goes in a header, never in the URL, so it cannot leak into logs or error messages.
-        self._client = httpx.Client(headers={"x-goog-api-key": self._key, "User-Agent": "figwright"}, timeout=httpx.Timeout(connect=20.0, read=300.0, write=120.0, pool=20.0), transport=transport)
+        self._client = httpx.Client(
+            headers={"x-goog-api-key": self._key, "User-Agent": "figwright"},
+            timeout=httpx.Timeout(connect=20.0, read=300.0, write=120.0, pool=20.0),
+            transport=transport,
+            follow_redirects=False,
+            event_hooks=hooks,
+        )
         self.max_retries = 2
         self.retry_wait = 1.5
+
+    def _check_request(self, request: httpx.Request) -> None:
+        check_egress_url(str(request.url), allow_local=False)
 
     def close(self) -> None:
         self._client.close()
@@ -47,6 +59,8 @@ class GeminiProvider(Provider):
             except httpx.HTTPError as exc:
                 last = ProviderError("network", scrub(f"Could not reach Google: {type(exc).__name__}: {exc}", self._key))
             else:
+                if 300 <= r.status_code < 400:
+                    raise ProviderError("network", f"Google responded with an unexpected redirect (HTTP {r.status_code}).", r.status_code)
                 if r.status_code < 400:
                     try:
                         return r.json()
@@ -63,6 +77,8 @@ class GeminiProvider(Provider):
 
     def _generate(self, body: dict) -> tuple[list[dict], str, dict, str]:
         model = self.model.removeprefix("models/")
+        if not _MODEL_NAME.fullmatch(model) or model in (".", "..") or ".." in model:
+            raise ProviderError("bad_request", "Invalid Gemini model name.")
         data = self._send("POST", f"/models/{model}:generateContent", body)
         feedback = data.get("promptFeedback") or {}
         if feedback.get("blockReason"):
