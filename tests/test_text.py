@@ -29,7 +29,7 @@ def test_wrap_breaks_on_spaces_and_keeps_words_whole():
     lines = wrap_text("the quick brown fox jumps over it", 90, 12)
     assert len(lines) > 1
     assert all(text_width(line, 12) <= 90 + 1e-6 for line in lines)
-    assert " ".join(lines).split() == "the quick brown fox jumps over it".split()
+    assert " ".join(lines).split() == ["the", "quick", "brown", "fox", "jumps", "over", "it"]
 
 
 def test_wrap_breaks_cjk_between_characters():

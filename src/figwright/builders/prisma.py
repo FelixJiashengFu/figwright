@@ -11,6 +11,8 @@ it fills in numbers that follow from the others and reports any that do not add 
 
 from __future__ import annotations
 
+import math
+from itertools import pairwise
 from typing import Any
 
 from ..text import text_width
@@ -72,7 +74,7 @@ def _int(value: Any) -> int | None:
     if isinstance(value, bool) or value is None:
         return None
     if isinstance(value, (int, float)):
-        return int(value) if value == value and value >= 0 else None
+        return int(value) if not math.isnan(value) and value >= 0 else None
     if isinstance(value, str):
         digits = value.replace(",", "").replace(" ", "").replace("，", "")
         if digits.isdigit():
@@ -218,11 +220,11 @@ def build_prisma(content: dict, theme: str | None = None) -> dict:
             c.edge(rid, f"{rid}_out", fromSide="right", toSide="left", width=1.5)
         spans.setdefault(phase, [y, y + h])[1] = y + h
         y += h + ROW_GAP
-    for a, b in zip(rows, rows[1:]):
+    for a, b in pairwise(rows):
         c.edge(a[1], b[1], fromSide="bottom", toSide="top", width=1.5)
 
     # Rotated phase labels down the left edge.
-    for k, phase in enumerate(("identification", "screening", "included")):
+    for _k, phase in enumerate(("identification", "screening", "included")):
         y0, y1 = spans[phase]
         length = y1 - y0
         cx, cy = MARGIN + PHASE_W / 2, (y0 + y1) / 2

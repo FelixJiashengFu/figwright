@@ -225,7 +225,7 @@ def norm_color(value: Any, default: str | None = None) -> str | None:
             if channel.endswith("%"):
                 amount = amount / 100 * 255
             parts.append(round(max(0, min(255, amount))))
-        return "#%02x%02x%02x" % tuple(parts)
+        return "#{:02x}{:02x}{:02x}".format(*tuple(parts))
     if v in _NAMED:
         return _NAMED[v]
     return default
@@ -435,7 +435,7 @@ def normalize_node(raw: Any, style: dict, used: set[str], index: int) -> dict | 
         out["role"] = n["role"][:40]
     if isinstance(n.get("group"), (str, int)) and not isinstance(n.get("group"), bool) and str(n["group"]).strip():
         out["group"] = re.sub(r"[^\w\-]", "_", str(n["group"]).strip())[:40]
-    if original_type in ("title",) and "fontWeight" not in out:
+    if original_type == "title" and "fontWeight" not in out:
         out["fontWeight"] = "bold"
 
     w, h = _num(n.get("w")), _num(n.get("h"))
@@ -533,7 +533,7 @@ def _items(raw: dict, *names: str) -> list | tuple:
 def normalize_scene(raw: Any, theme: str | None = None, base_style: dict | None = None) -> dict:
     """Coerce arbitrary (possibly model-written) data into a valid scene."""
     if not isinstance(raw, dict):
-        raise ValueError("A scene must be a JSON object.")
+        raise ValueError("A scene must be a JSON object.")  # noqa: TRY004
     src = raw.get("scene") if isinstance(raw.get("scene"), dict) else raw
     canvas = src.get("canvas") if isinstance(src.get("canvas"), dict) else {}
     raw_style = src.get("style") if isinstance(src.get("style"), dict) else {}

@@ -122,7 +122,7 @@ def load_scene_file(path_text: str) -> dict:
     else:
         obj = extract_scene_from_svg(text)
     if not isinstance(obj, dict):
-        raise ValueError(f"{path_text} does not contain a Figwright figure. Use vectorize_image to trace a bitmap.")
+        raise ValueError(f"{path_text} does not contain a Figwright figure. Use vectorize_image to trace a bitmap.")  # noqa: TRY004
     return normalize_scene(obj)
 
 
@@ -358,7 +358,7 @@ def build_server() -> Any:
 
         raw = read_input(table_file)
         df = plot.load_table(Path(table_file).name, raw)
-        return json.dumps({"rows": int(len(df)), "columns": plot.describe(df), "sheets": plot.sheet_names(Path(table_file).name, raw)}, ensure_ascii=False, indent=1, default=str)
+        return json.dumps({"rows": len(df), "columns": plot.describe(df), "sheets": plot.sheet_names(Path(table_file).name, raw)}, ensure_ascii=False, indent=1, default=str)
 
     @server.tool(
         title="Trace a picture into vector shapes",

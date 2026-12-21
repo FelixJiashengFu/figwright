@@ -509,9 +509,8 @@ def cmd_mcp(_args: argparse.Namespace) -> int:
 # --------------------------------------------------------------------------------- parser
 def build_parser() -> argparse.ArgumentParser:
     from .offline import KINDS
-    from .plot import ERRORS
+    from .plot import ERRORS, PALETTES
     from .plot import KINDS as PLOT_KINDS
-    from .plot import PALETTES
     from .themes import THEMES
 
     ap = argparse.ArgumentParser(prog="figwright", description="Figwright: an open-source AI figure workshop for research.")

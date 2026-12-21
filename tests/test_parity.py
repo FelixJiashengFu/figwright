@@ -86,7 +86,7 @@ def run_js(payload: dict, tmp_path: Path) -> dict:
     src = tmp_path / "in.json"
     dst = tmp_path / "out.json"
     src.write_text(json.dumps(payload), encoding="utf-8")
-    proc = subprocess.run([node, str(SCRIPT), str(src), str(dst)], capture_output=True, text=True, timeout=120)
+    proc = subprocess.run([node, str(SCRIPT), str(src), str(dst)], check=False, capture_output=True, text=True, timeout=120)
     assert proc.returncode == 0, proc.stderr
     return json.loads(dst.read_text(encoding="utf-8"))
 
@@ -105,13 +105,13 @@ def js_output(tmp_path_factory):
 
 def test_the_number_formatter_matches_python(js_output):
     values, out = js_output
-    wrong = [(v, fmt(v), got) for v, got in zip(values, out["formatted"]) if fmt(v) != got]
+    wrong = [(v, fmt(v), got) for v, got in zip(values, out["formatted"], strict=False) if fmt(v) != got]
     assert not wrong, f"{len(wrong)} of {len(values)} differ, e.g. {wrong[:5]}"
 
 
 def test_every_scene_renders_identically(js_output):
     _, out = js_output
-    for i, (sc, got) in enumerate(zip(scenes(), out["svgs"])):
+    for i, (sc, got) in enumerate(zip(scenes(), out["svgs"], strict=False)):
         want = render.render_svg(sc, embed_scene=False)
         if want != got:
             diff = "\n".join(list(difflib.unified_diff(want.split(">"), got.split(">"), "python", "javascript", n=1))[:40])

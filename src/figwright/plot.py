@@ -92,7 +92,7 @@ def load_table(filename: str, data: bytes, sheet: str | int | None = None):
             return parse_text_table(decode_text(data))
     except PlotError:
         raise
-    except Exception as exc:  # noqa: BLE001 - pandas raises many types for malformed files
+    except Exception as exc:
         raise PlotError(f"The table could not be read ({type(exc).__name__}: {str(exc)[:160]}).") from exc
     return _clean(df)
 
@@ -181,7 +181,7 @@ def parse_text_table(text: str):
         return _clean(frame)
     except PlotError:
         raise
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         raise PlotError(f"The table could not be read ({str(exc)[:160]}).") from exc
 
 
@@ -217,10 +217,7 @@ def _clean(df):
             as_text = df[c].astype(object).where(present, "").astype(str).str.strip()
             filled = present & (as_text != "")
             observed = filled & ~as_text.str.lower().isin({"na", "n/a", "nan", "<na>", "#n/a", "null"})
-            if observed.any() and as_text[observed].str.endswith("%").all():
-                values = as_text.str.removesuffix("%")
-            else:
-                values = as_text
+            values = as_text.str.removesuffix("%") if observed.any() and as_text[observed].str.endswith("%").all() else as_text
             thousands = values.str.fullmatch(r"[+-]?\d{1,3}(?:,\d{3})+(?:\.\d+)?")
             num = pd.to_numeric(values.mask(thousands, values.str.replace(",", "", regex=False)), errors="coerce")
             if observed.any() and num[observed].notna().all():
@@ -247,7 +244,7 @@ def describe(df) -> list[dict]:
     for c in df.columns:
         s = df[c].dropna()
         examples = [(round(float(v), 4) if is_number(df[c]) else str(v)[:40]) for v in s.head(4).tolist()]
-        out.append({"name": c, "type": "number" if is_number(df[c]) else "text", "unique": int(s.nunique()), "rows": int(len(s)), "examples": examples})
+        out.append({"name": c, "type": "number" if is_number(df[c]) else "text", "unique": int(s.nunique()), "rows": len(s), "examples": examples})
     return out
 
 
@@ -357,7 +354,7 @@ def normalize_spec(spec: Any, df) -> dict:
             v = float(spec.get(key, default))
         except (TypeError, ValueError, OverflowError):
             v = default
-        return max(lo, min(hi, v)) if v == v else default
+        return max(lo, min(hi, v)) if not math.isnan(v) else default
 
     def optional_size(key: str, low: float, high: float) -> float | None:
         try:
@@ -416,7 +413,7 @@ def normalize_spec(spec: Any, df) -> dict:
 
 # ---------------------------------------------------------------------------- stats
 def stars(p: float) -> str:
-    if p != p:
+    if math.isnan(p):
         return "n/a"
     return "****" if p < 1e-4 else "***" if p < 1e-3 else "**" if p < 1e-2 else "*" if p < 0.05 else "ns"
 
@@ -434,7 +431,6 @@ def holm(pvalues: list[float]) -> list[float]:
 
 
 def group_values(df, x: str, y: str) -> tuple[list[str], list]:
-    import numpy as np
 
     sub = df[[x, y]].dropna()
     grouped = sub.groupby(sub[x].astype(str), sort=False)[y]
@@ -451,9 +447,9 @@ def compare_groups(names: list[str], values: list, test: str = "parametric") -> 
     from scipy import stats as st
 
     out: dict[str, Any] = {"groups": [], "comparisons": [], "omnibus": None, "notes": [], "test": ""}
-    for n, v in zip(names, values):
+    for n, v in zip(names, values, strict=False):
         out["groups"].append({"name": n, "n": int(v.size), "mean": float(np.mean(v)) if v.size else float("nan"), "sd": float(np.std(v, ddof=1)) if v.size > 1 else float("nan"), "median": float(np.median(v)) if v.size else float("nan")})
-    usable = [(n, v) for n, v in zip(names, values) if v.size >= 2]
+    usable = [(n, v) for n, v in zip(names, values, strict=False) if v.size >= 2]
     if len(usable) < 2:
         out["notes"].append("At least two groups with two or more values each are needed for a test.")
         return out
@@ -525,8 +521,8 @@ def compare_groups(names: list[str], values: list, test: str = "parametric") -> 
     else:
         out["test"] = "Kruskal-Wallis with Holm-corrected Mann-Whitney U tests"
         raw = [pair(usable[i][1], usable[j][1]) for i, j in pairs]
-        adj = holm([1.0 if p != p else p for p in raw])
-        for (i, j), p, pa in zip(pairs, raw, adj):
+        adj = holm([1.0 if math.isnan(p) else p for p in raw])
+        for (i, j), p, pa in zip(pairs, raw, adj, strict=False):
             out["comparisons"].append({"a": usable[i][0], "b": usable[j][0], "p": p, "p_adj": pa, "stars": stars(pa)})
     return out
 
@@ -654,7 +650,7 @@ def chart_data(df, spec: dict, theme: str | None = None) -> dict | None:
     base = {"kind": kind, "title": spec["title"], "xlabel": spec["xlabel"], "ylabel": spec["ylabel"], "error": None, "logx": spec["logx"], "logy": spec["logy"], "spec": spec}
 
     def clean(v: float) -> float | None:
-        return float(v) if v == v and abs(v) != float("inf") else None
+        return float(v) if math.isfinite(v) else None
 
     if kind == "bar":
         table, x, series, cats = _bar_series(df, spec)
@@ -663,7 +659,7 @@ def chart_data(df, spec: dict, theme: str | None = None) -> dict | None:
         any_err = False
         for lab, ycol, gval in series:
             sub = table if gval is None else table[table[spec["group"]].astype(str) == gval]
-            lookup = dict(zip(*group_values(sub, x, ycol)))
+            lookup = dict(zip(*group_values(sub, x, ycol), strict=False))
             means, errs = [], []
             for cat in cats:
                 v = lookup.get(cat)
@@ -691,7 +687,7 @@ def chart_data(df, spec: dict, theme: str | None = None) -> dict | None:
             else:
                 values: list[float | None] = [None] * len(order)
                 errors = [0.0] * len(order)
-                for xi, m, e in zip(ln["x"], ln["mean"], errs):
+                for xi, m, e in zip(ln["x"], ln["mean"], errs, strict=False):
                     values[int(xi)] = clean(float(m))
                     errors[int(xi)] = e
                 rows.append({"name": ln["name"], "values": values, "errors": errors})
@@ -827,7 +823,7 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
     def series_colors(labels, defaults=None):
         colors = _colors(spec, theme, len(labels)) if defaults is None else _override_colors(spec, defaults)
         # Keep the colour editor in the exact order used by the renderer.
-        info["series_styles"] = [{"label": str(name)[:120], "color": color} for name, color in zip(labels, colors)]
+        info["series_styles"] = [{"label": str(name)[:120], "color": color} for name, color in zip(labels, colors, strict=False)]
         return colors
 
     xlabel, ylabel = spec["xlabel"], spec["ylabel"]
@@ -844,7 +840,7 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
         for si, (lab, ycol, gval) in enumerate(series):
             sub = df if gval is None else df[df[spec["group"]].astype(str) == gval]
             names, values = group_values(sub, x, ycol)
-            lookup = dict(zip(names, values))
+            lookup = dict(zip(names, values, strict=False))
             needs_label = not single
             for ci, cat in enumerate(cats):
                 v = lookup.get(cat, np.asarray([], dtype=float))
@@ -895,8 +891,8 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
             lo, hi = ax.get_ylim()
             if lo >= 0:
                 ax.set_ylim(0, hi)
-        ax.set_xlabel(xlabel if xlabel else (x or ""))
-        ax.set_ylabel(ylabel if ylabel else (ys[0] if len(ys) == 1 else ""))
+        ax.set_xlabel(xlabel or (x or ""))
+        ax.set_ylabel(ylabel or (ys[0] if len(ys) == 1 else ""))
         if not single:
             ax.legend(frameon=False, fontsize=fs - 1)
         if spec["stats"] and single:
@@ -929,8 +925,8 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
             rotate = len(labels) > 8 or any(len(label) > 8 for label in labels)
             ax.set_xticks(ticks)
             ax.set_xticklabels(labels, rotation=35 if rotate else 0, ha="right" if rotate else "center")
-        ax.set_xlabel(xlabel if xlabel else x)
-        ax.set_ylabel(ylabel if ylabel else (ys[0] if len(ys) == 1 else ""))
+        ax.set_xlabel(xlabel or x)
+        ax.set_ylabel(ylabel or (ys[0] if len(ys) == 1 else ""))
         if len(lines) > 1 or spec["group"]:
             ax.legend(frameon=False, fontsize=fs - 1, title=spec["group"], title_fontsize=fs)
 
@@ -965,8 +961,8 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
             info["fit"] = {"slope": float(lr.slope), "intercept": float(lr.intercept), "r": float(lr.rvalue), "r2": float(lr.rvalue**2), "p": float(lr.pvalue), "n": len(visible)}
         elif spec["fit"]:
             info.setdefault("notes", []).append("The fit needs at least three visible points and two distinct X values.")
-        ax.set_xlabel(xlabel if xlabel else x)
-        ax.set_ylabel(ylabel if ylabel else ycol)
+        ax.set_xlabel(xlabel or x)
+        ax.set_ylabel(ylabel or ycol)
         if spec["group"]:
             ax.legend(frameon=False, fontsize=fs - 1, title=spec["group"], title_fontsize=fs - 1)
 
@@ -988,8 +984,8 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
         for i, g in enumerate(groups):
             part = sub if g is None else sub[sub[spec["group"]].astype(str) == g]
             ax.hist(part[x].to_numpy(dtype=float), bins=edges_all, color=colors[i], alpha=0.8 if g is None else 0.55, edgecolor=t["bg"], linewidth=lw or 0.6, label=g, zorder=2)
-        ax.set_xlabel(xlabel if xlabel else x)
-        ax.set_ylabel(ylabel if ylabel else "Count")
+        ax.set_xlabel(xlabel or x)
+        ax.set_ylabel(ylabel or "Count")
         if spec["group"]:
             ax.legend(frameon=False, fontsize=fs - 1)
 
@@ -1041,7 +1037,7 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
         totals = _pie_totals(df, spec)
         colors = series_colors(totals.index)
         _, _, percentages = ax.pie(totals.to_numpy(dtype=float), labels=list(totals.index), colors=colors, autopct=lambda p: f"{p:.1f}%" if p >= 3 else "", startangle=90, counterclock=False, pctdistance=0.78, wedgeprops={"width": 0.45, "edgecolor": t["bg"], "linewidth": lw or 1.5}, textprops={"fontsize": fs - 1, "color": ink})
-        for label, fill in zip(percentages, colors):
+        for label, fill in zip(percentages, colors, strict=False):
             label.set_color(label_color(fill))
         ax.set_aspect("equal")
 
@@ -1077,8 +1073,8 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
             hits = np.nonzero(up | down)[0]
             for i in hits[np.argsort(-logp[hits])][: spec["top_labels"]]:
                 ax.annotate(labels[i], (fc[i], logp[i]), xytext=(4, 3), textcoords="offset points", fontsize=small, color=ink)
-        ax.set_xlabel(xlabel if xlabel else x)
-        ax.set_ylabel(ylabel if ylabel else f"-log10({pcol})")
+        ax.set_xlabel(xlabel or x)
+        ax.set_ylabel(ylabel or f"-log10({pcol})")
         ax.legend(frameon=False, fontsize=small, loc="upper center", ncol=3, bbox_to_anchor=(0.5, 1.12))
         info["counts"] = {"up": int(up.sum()), "down": int(down.sum()), "not_significant": int(ns.sum())}
 
@@ -1144,7 +1140,7 @@ def render_plot(df, spec: dict, theme: str | None = None, fmt: str = "svg", dpi:
             fig.savefig(buf, format=fmt, dpi=dpi if fmt == "png" else 100, facecolor=fig.get_facecolor(), metadata={"Date": None} if fmt == "svg" else None)
         except PlotError:
             raise
-        except Exception as exc:  # noqa: BLE001 - turn numeric edge cases into a readable message
+        except Exception as exc:
             raise PlotError(f"The chart could not be drawn ({type(exc).__name__}: {str(exc)[:160]}).") from exc
     for name in spec.get("unknown") or []:
         info.setdefault("notes", []).append(

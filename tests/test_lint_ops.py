@@ -8,9 +8,8 @@ from __future__ import annotations
 
 import json
 
-import pytest
-
-from figwright import lint as L, scene as S
+from figwright import lint as L
+from figwright import scene as S
 from figwright.ops import apply_ops
 
 

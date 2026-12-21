@@ -7,6 +7,7 @@ provider they belong to, are never logged, and are only ever shown masked.
 
 from __future__ import annotations
 
+import contextlib
 import ipaddress
 import json
 import os
@@ -78,7 +79,7 @@ def mask_key(key: str | None) -> str:
 
 
 def _is_local(host: str) -> bool:
-    if host in ("localhost", "host.docker.internal") or host.endswith(".localhost") or host.endswith(".local"):
+    if host in ("localhost", "host.docker.internal") or host.endswith((".localhost", ".local")):
         return True
     try:
         ip = ipaddress.ip_address(host.strip("[]"))
@@ -143,10 +144,8 @@ def save_config(cfg: dict) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(data, fh, ensure_ascii=False, indent=2)
-        try:
+        with contextlib.suppress(OSError):
             os.chmod(tmp, 0o600)
-        except OSError:
-            pass
         os.replace(tmp, path)
     finally:
         if os.path.exists(tmp):

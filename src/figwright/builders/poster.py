@@ -23,7 +23,7 @@ def _figure(value: Any) -> dict | None:
         href = value.get("href") if isinstance(value.get("href"), str) else ""
         return {"href": href, "caption": clean(value.get("caption"), 200)}
     if isinstance(value, str):
-        if value.startswith("data:image/") or value.startswith("http"):
+        if value.startswith(("data:image/", "http")):
             return {"href": value, "caption": ""}
         return {"href": "", "caption": clean(value, 200)}
     return {"href": "", "caption": ""}

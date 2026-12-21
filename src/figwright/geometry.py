@@ -302,8 +302,7 @@ def _head(kind: str, tip: Point, direction: Point, size: float) -> tuple[dict, f
 
 def fmt(v: float) -> str:
     s = f"{v:.1f}"
-    if s.endswith(".0"):
-        s = s[:-2]
+    s = s.removesuffix(".0")
     return "0" if s == "-0" else s
 
 

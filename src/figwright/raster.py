@@ -54,7 +54,7 @@ def open_image(data: bytes):
         raise
     except Image.DecompressionBombError as exc:
         raise ImageError(f"The image exceeds the safe decoding limit ({MAX_PIXELS // 1_000_000} megapixels for Figwright).") from exc
-    except Exception as exc:  # noqa: BLE001 - Pillow raises many types for bad or oversized data
+    except Exception as exc:
         raise ImageError("The file is not an image this tool can read (PNG, JPEG, TIFF, WebP, BMP or GIF).") from exc
     if img.mode.startswith("I;16") or img.mode in ("I", "F"):
         # 16-bit / float scientific images: scale the full range to 8 bit for display.
@@ -302,10 +302,7 @@ def remove_background(rgb, alpha=None, tolerance: float = 0.25, everywhere: bool
 def content_box(rgb, alpha=None, tolerance: float = 0.12) -> tuple[int, int, int, int] | None:
     import numpy as np
 
-    if alpha is not None and alpha.min() < 250:
-        mask = alpha > 12
-    else:
-        mask = _distance(rgb, border_color(rgb)) > (4.0 + 46.0 * tolerance)
+    mask = alpha > 12 if alpha is not None and alpha.min() < 250 else _distance(rgb, border_color(rgb)) > 4.0 + 46.0 * tolerance
     ys, xs = np.nonzero(mask)
     if not xs.size:
         return None

@@ -12,6 +12,7 @@ overwriting each other.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -178,10 +179,8 @@ def delete_project(pid: str) -> None:
         if not path.exists():
             raise StoreError("This project no longer exists.", "not_found")
         path.unlink()
-        try:
+        with contextlib.suppress(FileNotFoundError):
             _path(pid, versions=True).unlink()
-        except FileNotFoundError:
-            pass
 
 
 def duplicate_project(pid: str, name: Any = None) -> dict:

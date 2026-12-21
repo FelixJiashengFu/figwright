@@ -38,9 +38,7 @@ def is_wide(ch: str) -> bool:
 def char_width(ch: str, font_size: float, bold: bool = False) -> float:
     if is_wide(ch):
         w = 1.0
-    elif ch == " ":
-        w = 0.28
-    elif ch in _NARROW:
+    elif ch == " " or ch in _NARROW:
         w = 0.28
     elif ch in _SEMI:
         w = 0.36

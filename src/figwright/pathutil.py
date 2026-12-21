@@ -54,7 +54,7 @@ def _arc_to_cubics(x0: float, y0: float, rx: float, ry: float, phi_deg: float, l
         dth -= 2 * math.pi
     elif sweep and dth < 0:
         dth += 2 * math.pi
-    n = max(1, int(math.ceil(abs(dth) / (math.pi / 2) - 1e-9)))
+    n = max(1, math.ceil(abs(dth) / (math.pi / 2) - 1e-9))
     step = dth / n
     t = 4.0 / 3.0 * math.tan(step / 4.0)
     out: list[Segment] = []
@@ -109,7 +109,7 @@ def parse_path(d: str) -> list[Segment]:
         return vals
 
     while i < n:
-        letter, number = tokens[i]
+        letter, _number = tokens[i]
         if letter is not None:
             cmd = letter
             i += 1
@@ -221,7 +221,7 @@ def flatten_path(d: str | list[Segment], tolerance: float = 0.5) -> list[tuple[l
 
     def steps(*ctrl: Point) -> int:
         length = sum(math.dist(ctrl[k], ctrl[k + 1]) for k in range(len(ctrl) - 1))
-        return max(2, min(64, int(math.ceil(math.sqrt(max(length, 1e-9) / max(tolerance, 1e-3)) * 1.6))))
+        return max(2, min(64, math.ceil(math.sqrt(max(length, 1e-9) / max(tolerance, 1e-3)) * 1.6)))
 
     for seg in segs:
         k = seg[0]

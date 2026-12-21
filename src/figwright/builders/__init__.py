@@ -7,7 +7,7 @@ arithmetic of where things go is done here, which is far more reliable.
 
 from __future__ import annotations
 
-from typing import Callable
+from collections.abc import Callable
 
 from .abstract import build_abstract
 from .flowchart import build_flowchart

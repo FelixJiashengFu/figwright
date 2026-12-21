@@ -23,12 +23,12 @@ MAX_SPLIT_NODES = 300
 
 
 def _hex(rgb) -> str:
-    return "#%02x%02x%02x" % tuple(int(max(0, min(255, round(float(v))))) for v in rgb)
+    return "#{:02x}{:02x}{:02x}".format(*tuple(int(max(0, min(255, round(float(v))))) for v in rgb))
 
 
 def _f(v: float) -> str:
     s = f"{v:.1f}"
-    return s[:-2] if s.endswith(".0") else s
+    return s.removesuffix(".0")
 
 
 def _nearest(lab_pixels, centers):
@@ -330,7 +330,7 @@ def vectorize(data: bytes, colors: int = 6, detail: str = "medium", smooth: bool
         rgb = cv2.bilateralFilter(rgb, 5, 28, 28)
 
     k = max(2, min(MAX_COLORS, int(colors or 6)))
-    labels, palette, error = quantize(rgb, opaque, k, fringe_radius=2 + int(round(max(1.0, scale))))
+    labels, palette, error = quantize(rgb, opaque, k, fringe_radius=2 + round(max(1.0, scale)))
     min_area = int(despeckle_px) if despeckle_px else max(4, round(w * h / 400_000))
     labels = despeckle(labels, min_area)
     eps = DETAIL.get(detail, DETAIL["medium"])

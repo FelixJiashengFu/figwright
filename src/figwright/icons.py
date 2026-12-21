@@ -24,6 +24,7 @@ Roles decide the paint:
 from __future__ import annotations
 
 import math
+from itertools import pairwise
 from xml.sax.saxutils import escape
 
 ICON_BOX = 64.0
@@ -141,7 +142,7 @@ def _chip():
 def _neuralnet():
     layers = [[(10, 16), (10, 32), (10, 48)], [(32, 12), (32, 32), (32, 52)], [(54, 23), (54, 41)]]
     prims = []
-    for a, b in zip(layers, layers[1:]):
+    for a, b in pairwise(layers):
         for p in a:
             for q in b:
                 prims.append(L(p[0], p[1], q[0], q[1]))

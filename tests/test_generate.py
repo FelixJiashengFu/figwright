@@ -11,7 +11,8 @@ import json
 
 import pytest
 
-from figwright import generate, scene as S
+from figwright import generate
+from figwright import scene as S
 from figwright.providers.base import ChatResult, Provider, ProviderError
 
 

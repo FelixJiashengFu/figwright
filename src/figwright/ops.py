@@ -23,6 +23,7 @@ Operations::
 
 from __future__ import annotations
 
+import math
 from copy import deepcopy
 from typing import Any
 
@@ -59,7 +60,7 @@ _OP_ALIASES = {
 def _num(v: Any) -> float | None:
     if isinstance(v, bool):
         return None
-    if isinstance(v, (int, float)) and v == v:
+    if isinstance(v, (int, float)) and not math.isnan(v):
         return float(v)
     if isinstance(v, str):
         try:
@@ -101,10 +102,10 @@ def apply_ops(scene: dict, ops: Any) -> tuple[dict, list[str], list[str]]:
     if isinstance(ops, str):
         # Some models answer with the list as a string. Read it rather than refuse it.
         try:
-            from .jsonx import extract_json
+            from .jsonx import JSONExtractError, extract_json
 
             ops = extract_json(ops)
-        except Exception:
+        except (JSONExtractError, ValueError, TypeError):
             return out, applied, ["the operations could not be read as JSON"]
     if isinstance(ops, dict):
         ops = ops.get("ops") or ops.get("operations") or ops.get("edits") or [ops]

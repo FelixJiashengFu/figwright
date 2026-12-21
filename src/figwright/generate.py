@@ -16,9 +16,10 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Callable
+from typing import Any
 
 from . import __version__, offline, prompts
 from .builders import BUILDERS
@@ -426,7 +427,7 @@ def image_scene(png: bytes, title: str = "", theme: str | None = None, max_width
         with Image.open(BytesIO(png)) as im:
             w, h = im.size
             fmt = (im.format or "PNG").lower()
-    except Exception as exc:  # noqa: BLE001 - PIL raises many types for bad data
+    except Exception as exc:
         raise GenerationError("The image data could not be read.", "bad_image") from exc
     scale = min(1.0, max_width / max(1, w))
     dw, dh = round(w * scale, 1), round(h * scale, 1)
@@ -480,7 +481,7 @@ def redraw_region(image: bytes, box: tuple[float, float, float, float], prompt: 
         src = raster.open_image(image)
     except raster.ImageError as exc:
         raise GenerationError(str(exc), "bad_image") from exc
-    x0, y0, x1, y1 = (int(round(float(v))) for v in box)
+    x0, y0, x1, y1 = (round(float(v)) for v in box)
     x0, y0, x1, y1 = max(0, min(x0, x1)), max(0, min(y0, y1)), min(src.width, max(x0, x1)), min(src.height, max(y0, y1))
     if x1 - x0 < 16 or y1 - y0 < 16:
         raise GenerationError("Select a region of at least 16 by 16 pixels.", "bad_region")

@@ -169,7 +169,7 @@ def build_flowchart(content: dict, theme: str | None = None) -> dict:
             node_props["fontWeight"] = "bold"
         c.add(ntype, x + off_x, y + top, s["w"], s["h"], id=s["id"], **node_props)
 
-    for e, props in zip(edges, routes):
+    for e, props in zip(edges, routes, strict=False):
         c.edge(e["from"], e["to"], **props)
 
     scene = c.finish(width, top + lay["size"][1] + room["bottom"] + MARGIN)
