@@ -71,6 +71,104 @@ def test_an_excel_file_is_read_by_sheet(tmp_path, table_csv):
     assert len(plot.load_table("book.xlsx", data, sheet="second")) == 3
 
 
+def test_amplified_xlsx_is_rejected_before_openpyxl(monkeypatch):
+    import zipfile
+
+    monkeypatch.setattr(plot, "MAX_UNZIPPED_BYTES", 128 * 1024)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("xl/sharedStrings.xml", b"A" * (512 * 1024))
+    data = buf.getvalue()
+
+    def fail_if_called(*args, **kwargs):
+        raise AssertionError("openpyxl should not be called for oversized archives")
+
+    monkeypatch.setattr("openpyxl.load_workbook", fail_if_called)
+    with pytest.raises(plot.PlotError, match="too large after decompression"):
+        plot.load_table("amplified.xlsx", data)
+    assert plot.sheet_names("amplified.xlsx", data) == []
+
+
+def test_forged_header_xlsx_and_xlsm_are_rejected(monkeypatch):
+    import struct
+    import zipfile
+
+    monkeypatch.setattr(plot, "MAX_UNZIPPED_BYTES", 128 * 1024)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("xl/sharedStrings.xml", b"A" * (512 * 1024))
+    raw = bytearray(buf.getvalue())
+    cd_pos = raw.index(b"PK\x01\x02")
+    struct.pack_into("<I", raw, 22, 1024)
+    struct.pack_into("<I", raw, cd_pos + 24, 1024)
+    data = bytes(raw)
+
+    for name in ("forged.xlsx", "forged.xlsm"):
+        with pytest.raises(plot.PlotError):
+            plot.load_table(name, data)
+        assert plot.sheet_names(name, data) == []
+
+
+def test_stream_overrun_xlsx_is_rejected_at_max_unzipped_bytes(monkeypatch):
+    import zipfile
+
+    monkeypatch.setattr(plot, "MAX_UNZIPPED_BYTES", 128 * 1024)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("xl/sharedStrings.xml", b"<sst/>")
+    data = buf.getvalue()
+
+    bytes_read = 0
+
+    class OverrunStream(io.BytesIO):
+        def read(self, size=-1):
+            nonlocal bytes_read
+            chunk = super().read(size)
+            bytes_read += len(chunk)
+            return chunk
+
+    monkeypatch.setattr(
+        zipfile.ZipFile,
+        "open",
+        lambda self, name, *args, **kwargs: OverrunStream(b"A" * (512 * 1024)),
+    )
+    with pytest.raises(plot.PlotError, match="too large after decompression"):
+        plot.load_table("overrun.xlsx", data)
+    assert bytes_read == plot.MAX_UNZIPPED_BYTES + 1
+    assert plot.sheet_names("overrun.xlsm", data) == []
+
+
+def test_xlsx_with_too_many_entries_is_rejected(monkeypatch):
+    import zipfile
+
+    monkeypatch.setattr(plot, "MAX_ZIP_ENTRIES", 10)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for i in range(11):
+            zf.writestr(f"xl/entry_{i}.xml", b"<x/>")
+    data = buf.getvalue()
+
+    with pytest.raises(plot.PlotError, match="too many archive entries"):
+        plot.load_table("many.xlsx", data)
+    assert plot.sheet_names("many.xlsx", data) == []
+
+
+def test_corrupted_xlsx_deflate_stream_raises_plot_error():
+    import zipfile
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("xl/sharedStrings.xml", b"A" * 4096)
+    raw = bytearray(buf.getvalue())
+    data_offset = 30 + len(b"xl/sharedStrings.xml")
+    raw[data_offset : data_offset + 8] = b"\xff\xfe\xfd\xfc\xfb\xfa\xf9\xf8"
+    data = bytes(raw)
+
+    with pytest.raises(plot.PlotError, match="invalid or corrupted archive"):
+        plot.load_table("corrupt.xlsx", data)
+    assert plot.sheet_names("corrupt.xlsx", data) == []
+
+
 def test_a_utf8_bom_and_gbk_file_both_decode():
     assert "组" in plot.decode_text("组,值\na,1\n".encode("utf-8-sig"))
     assert "组" in plot.decode_text("组,值\na,1\n".encode("gbk"))

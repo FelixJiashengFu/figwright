@@ -17,6 +17,8 @@ import io
 import math
 import re
 import threading
+import zipfile
+import zlib
 from typing import Any
 
 from .themes import get_theme, label_color
@@ -25,6 +27,9 @@ KINDS = ("bar", "line", "scatter", "box", "violin", "hist", "heatmap", "pie", "v
 ERRORS = ("sd", "sem", "ci95")
 PALETTES = ("theme", "okabe", "viridis", "mono")
 MAX_BYTES = 20 * 1024 * 1024
+MAX_UNZIPPED_BYTES = 40 * 1024 * 1024
+MAX_ZIP_ENTRIES = 1000
+_ZIP_CHUNK_BYTES = 64 * 1024
 MAX_ROWS = 200_000
 MAX_COLS = 200
 MAX_LINE_GROUPS = 12
@@ -74,6 +79,33 @@ def _setup() -> None:
 
 
 # ----------------------------------------------------------------------------- data
+def _check_xlsx_zip(data: bytes) -> None:
+    """Ensure an .xlsx/.xlsm ZIP archive stays within entry-count and decompressed byte caps."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            infos = zf.infolist()
+            if len(infos) > MAX_ZIP_ENTRIES:
+                raise PlotError("The Excel workbook has too many archive entries to read.")
+            if sum(max(0, info.file_size) for info in infos) > MAX_UNZIPPED_BYTES:
+                raise PlotError("The Excel workbook is too large after decompression. Plot a summary or a subset instead.")
+            remaining = MAX_UNZIPPED_BYTES
+            for info in infos:
+                if info.is_dir():
+                    continue
+                with zf.open(info) as stream:
+                    while True:
+                        chunk = stream.read(min(_ZIP_CHUNK_BYTES, remaining + 1))
+                        if not chunk:
+                            break
+                        remaining -= len(chunk)
+                        if remaining < 0:
+                            raise PlotError("The Excel workbook is too large after decompression. Plot a summary or a subset instead.")
+    except PlotError:
+        raise
+    except (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError, NotImplementedError, OSError) as exc:
+        raise PlotError("The Excel workbook could not be read (invalid or corrupted archive).") from exc
+
+
 def load_table(filename: str, data: bytes, sheet: str | int | None = None):
     """Read CSV / TSV / Excel / JSON into a DataFrame."""
     import pandas as pd
@@ -83,6 +115,7 @@ def load_table(filename: str, data: bytes, sheet: str | int | None = None):
     name = (filename or "").lower()
     try:
         if name.endswith((".xlsx", ".xlsm")):
+            _check_xlsx_zip(data)
             df = pd.read_excel(io.BytesIO(data), sheet_name=sheet if sheet not in (None, "") else 0, engine="openpyxl", nrows=MAX_ROWS + 1, keep_default_na=False, na_values=[""])
         elif name.endswith(".xls"):
             raise PlotError("Old .xls files are not supported; save the workbook as .xlsx or CSV.")
@@ -102,6 +135,7 @@ def sheet_names(filename: str, data: bytes) -> list[str]:
     if not (filename or "").lower().endswith((".xlsx", ".xlsm")) or len(data) > MAX_BYTES:
         return []
     try:
+        _check_xlsx_zip(data)
         from openpyxl import load_workbook
 
         wb = load_workbook(io.BytesIO(data), read_only=True)
