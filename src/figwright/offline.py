@@ -1008,16 +1008,129 @@ def plot_spec(prompt: str, columns: list[dict]) -> dict:
 
 
 _PLOT_EDIT_KEYS = ("stats", "error", "logy", "logx", "fit")
+_FILTER_INTENT_RE = re.compile(
+    r"\b(?:filter|subset|only|keep|exclude|without|where|top\s+\d+|first\s+\d+|above|below|greater|less|between)\b"
+    r"|筛选|过滤|只看|只保留|仅保留|排除|去掉.*组|大于|小于|高于|低于|前\s*\d+",
+    re.I,
+)
+_CLEAR_FILTER_RE = re.compile(
+    r"(?:clear|remove|reset|no|drop)\s+(?:all\s+)?filters?|(?:清除|取消|去掉|重置)(?:所有|全部)?筛选",
+    re.I,
+)
 
 
-def plot_edit(prompt: str, columns: list[dict], current: dict | None = None) -> dict:
+def _parse_offline_filters(prompt: str, columns: list[dict], current: dict | None) -> tuple[list[dict] | None, bool]:
+    """Parse common filter patterns offline. Returns (new_filters_or_None, had_unparsed_intent)."""
+    text = (prompt or "").strip()
+    if not text:
+        return None, False
+    if _CLEAR_FILTER_RE.search(text):
+        return [], False
+
+    num_cols = [c["name"] for c in columns if c.get("type") == "number"]
+    text_cols = [c["name"] for c in columns if c.get("type") != "number"]
+    all_cols = [c["name"] for c in columns]
+    found: list[dict] = []
+
+    # 1. Numeric range: "<col> between A and B" or "<col> >= A" / "<= B" / "> A" / "< B"
+    for col in sorted(num_cols, key=len, reverse=True):
+        esc = re.escape(col)
+        m = re.search(rf"{esc}\s*(?:between|介于|在)\s*([+-]?\d+(?:\.\d+)?)\s*(?:and|to|~|-|到|和|至)\s*([+-]?\d+(?:\.\d+)?)", text, re.I)
+        if m:
+            lo, hi = float(m.group(1)), float(m.group(2))
+            if lo <= hi:
+                found.append({"column": col, "op": "range", "min": lo, "max": hi})
+                continue
+        lo = hi = None
+        m_lo = re.search(rf"{esc}\s*(?:>=|>|≥|above|greater than|over|at least|大于等于|大于|高于|不低于|>=)\s*([+-]?\d+(?:\.\d+)?)", text, re.I)
+        m_hi = re.search(rf"{esc}\s*(?:<=|<|≤|below|less than|under|at most|小于等于|小于|低于|不超过|<=)\s*([+-]?\d+(?:\.\d+)?)", text, re.I)
+        if m_lo:
+            lo = float(m_lo.group(1))
+        if m_hi:
+            hi = float(m_hi.group(1))
+        if lo is not None or hi is not None:
+            if lo is None or hi is None or lo <= hi:
+                found.append({"column": col, "op": "range", "min": lo, "max": hi})
+
+    # 2. Top N rows or categories: "top 10", "first 20 rows", "前 10 行"
+    m_top = re.search(r"(?:\b(?:top|first)\s+(\d+)(?:\s+(rows?|groups?|categories?))?\b|前\s*(\d+)\s*(行|个?分组|个?类别)?)", text, re.I)
+    if m_top:
+        n = int(m_top.group(1) or m_top.group(3))
+        unit = (m_top.group(2) or m_top.group(4) or "").lower()
+        if n >= 1:
+            target_col = None
+            if any(u in unit for u in ("group", "cat", "组", "类")):
+                target_col = (current or {}).get("group") or (current or {}).get("x") or (text_cols[0] if text_cols else None)
+            found.append({"op": "top_n", "n": n, "column": target_col, "by": None})
+
+    # 3. Categorical inclusion / exclusion: "col = a, b", "col != a", or "only/keep/exclude <vals>"
+    for col in sorted(all_cols, key=len, reverse=True):
+        esc = re.escape(col)
+        m_ne = re.search(rf"{esc}\s*(?:!=|not in|排除)\s*([^\.;；\n]+)", text, re.I)
+        if m_ne:
+            vals = [v.strip(" '\"“”「」") for v in re.split(r"[,，、]|\band\b|\bor\b|和|与", m_ne.group(1)) if v.strip(" '\"“”「」")]
+            if vals:
+                found.append({"column": col, "op": "not_in", "values": vals})
+                continue
+        m_eq = re.search(rf"{esc}\s*(?:=|==|\bin\b)\s*([^\.;；\n]+)", text, re.I)
+        if m_eq:
+            raw_rhs = m_eq.group(1).strip()
+            if not re.match(r"^[<>]", raw_rhs):
+                vals = [v.strip(" '\"“”「」") for v in re.split(r"[,，、]|\band\b|\bor\b|和|与", raw_rhs) if v.strip(" '\"“”「」")]
+                if vals:
+                    found.append({"column": col, "op": "in", "values": vals})
+
+    if not found:
+        for op, pat in (
+            ("not_in", r"(?:\b(?:exclude|without)\b|排除)\s+([^\.;；\n]+)"),
+            ("in", r"(?:\b(?:only|keep)\b|只保留|仅保留|只看)\s+([^\.;；\n]+)"),
+        ):
+            m = re.search(pat, text, re.I)
+            if not m:
+                continue
+            rhs = re.sub(r"^(?:rows?\s+where|groups?|categories?)\s+", "", m.group(1).strip(), flags=re.I)
+            # Ignore phrases that are actually chart-setting toggles like "without error bars" or "without points"
+            if re.match(r"^(?:error ?bars?|stats?|significan|points?|dots?|brackets?|log|误差|显著|散点|数据点)", rhs, re.I):
+                continue
+            vals = [v.strip(" '\"“”「」") for v in re.split(r"[,，、]|\band\b|\bor\b|和|与", rhs) if v.strip(" '\"“”「」")]
+            if not vals:
+                continue
+            # Prefer a column whose examples match one of the values, else current group/x or first text column.
+            target = None
+            val_low = {v.lower() for v in vals}
+            for c in columns:
+                ex_low = {str(e).lower() for e in (c.get("examples") or [])}
+                if val_low & ex_low:
+                    target = c["name"]
+                    break
+            target = target or (current or {}).get("group") or (current or {}).get("x") or (text_cols[0] if text_cols else None)
+            if target:
+                found.append({"column": target, "op": op, "values": vals})
+                break
+
+    if found:
+        return found, False
+    # Check if the user asked to filter something we couldn't parse (ignoring non-filter "without error bars/points/stats").
+    cleaned = re.sub(r"(?:no|without|remove)\s+(?:error ?bars?|stats?|significan\w*|points?|dots?|brackets?|log\w*)", "", text, flags=re.I)
+    if _FILTER_INTENT_RE.search(cleaned):
+        return None, True
+    return None, False
+
+
+def plot_edit(prompt: str, columns: list[dict], current: dict | None = None, *, notes: list[str] | None = None) -> dict:
     """Change an existing chart from a sentence ("改成箱线图，加显著性", "no error bars, log scale").
 
     Without a current chart this is :func:`plot_spec`. With one, only what the
     sentence mentions changes; everything else is kept.
     """
     if not current:
-        return plot_spec(prompt, columns)
+        out = plot_spec(prompt, columns)
+        parsed_filters, unparsed = _parse_offline_filters(prompt, columns, out)
+        if parsed_filters is not None:
+            out["filters"] = parsed_filters
+        elif unparsed and notes is not None:
+            notes.append("offline demo: filtering in natural language could not be fully parsed; use the Filter panel or configure an AI model.")
+        return out
     low = (prompt or "").lower()
     out = dict(current)
     names = {c["name"] for c in columns}
@@ -1033,9 +1146,12 @@ def plot_edit(prompt: str, columns: list[dict], current: dict | None = None) -> 
                 if fresh.get(key) not in (None, "", []):
                     out[key] = fresh[key]
     elif mentioned:
-        for key in ("x", "y", "group"):
-            if fresh.get(key) not in (None, "", []):
-                out[key] = fresh[key]
+        # Avoid hijacking x/y/group when the column was only mentioned inside a filter expression.
+        parsed_check, _ = _parse_offline_filters(prompt, columns, current)
+        if not parsed_check:
+            for key in ("x", "y", "group"):
+                if fresh.get(key) not in (None, "", []):
+                    out[key] = fresh[key]
     for key in _PLOT_EDIT_KEYS:
         if fresh.get(key):
             out[key] = fresh[key]
@@ -1070,6 +1186,11 @@ def plot_edit(prompt: str, columns: list[dict], current: dict | None = None) -> 
         m = re.search(pat, prompt or "", re.IGNORECASE)
         if m:
             out[key] = m.group(1).strip()
+    parsed_filters, unparsed = _parse_offline_filters(prompt, columns, out)
+    if parsed_filters is not None:
+        out["filters"] = parsed_filters
+    elif unparsed and notes is not None:
+        notes.append("offline demo: filtering in natural language could not be fully parsed; use the Filter panel or configure an AI model.")
     for key in ("x", "group", "label"):
         if out.get(key) and out[key] not in names:
             out[key] = None

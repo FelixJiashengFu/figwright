@@ -317,16 +317,27 @@ def build_server() -> Any:
 
     @server.tool(
         title="Chart a table",
-        description="Turn a CSV, TSV, XLSX or JSON table into a chart with the statistics a paper needs (error bars, group comparison with significance brackets, regression fit). Describe the chart in words with 'ask', or give an explicit spec. Use 'sheet' to pick any Excel worksheet listed in describe_table's 'sheets' output.",
+        description=(
+            "Turn a CSV, TSV, XLSX or JSON table into a chart with the statistics a paper needs "
+            "(error bars, group comparison with significance brackets, regression fit). "
+            "Describe the chart in words with 'ask', or give an explicit spec. "
+            "Use 'sheet' to pick any Excel worksheet listed in describe_table's 'sheets' output. "
+            "Supports declarative row/group filtering via 'filters' (or spec['filters']): "
+            "[{'column': col, 'op': 'in'|'not_in', 'values': [...]}, "
+            "{'column': col, 'op': 'range', 'min': num|null, 'max': num|null}, "
+            "{'op': 'top_n', 'n': int, 'column': col|null, 'by': col|null}]."
+        ),
         structured_output=False,
     )
     @expected
-    def plot_table(table_file: str, ask: str = "", spec: dict | None = None, format: str = "svg", dpi: int = 300, theme: str = "", lang: str = "en", name: str = "", sheet: str = "") -> list[Any]:
+    def plot_table(table_file: str, ask: str = "", spec: dict | None = None, filters: list[dict] | None = None, format: str = "svg", dpi: int = 300, theme: str = "", lang: str = "en", name: str = "", sheet: str = "") -> list[Any]:
         from . import plot
         from .generate import suggest_plot
 
         df = plot.load_table(Path(table_file).name, read_input(table_file), sheet=sheet or None)
         use = dict(spec or {})
+        if filters:
+            use["filters"] = [*list(use.get("filters") or []), *list(filters)]
         if ask:
             use, _info = suggest_plot(ask, plot.describe(df), use or None)
         fmt = format.lower().lstrip(".")
@@ -338,9 +349,13 @@ def build_server() -> Any:
 
             data, notes = plot_to_pptx(df, use, theme or None, caption=plot.caption(info, lang))
             path = write_output(data, name or Path(table_file).stem, ".pptx")
-            return result(path, None, notes, spec=info["spec"], caption=plot.caption(info, lang))
+            return result(path, None, (info.get("notes") or []) + notes, spec=info["spec"], caption=plot.caption(info, lang), filter=info.get("filter"))
         path = write_output(data, name or Path(table_file).stem, "." + fmt)
         report = {"saved": str(path), "bytes": path.stat().st_size, "spec": info["spec"], "caption": plot.caption(info, lang)}
+        if info.get("notes"):
+            report["notes"] = info["notes"]
+        if info.get("filter", {}).get("active"):
+            report["filter"] = info["filter"]
         if info.get("stats"):
             report["statistics"] = info["stats"]
         if info.get("fit"):

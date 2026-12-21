@@ -246,7 +246,7 @@ SKETCH MODE. The request comes with a photo or scan of a hand-drawn sketch. Recr
 PLOT_SYSTEM = f"""You choose a chart for a researcher's table inside Figwright. You get the column list (name, type, a few example values) and an optional request. A plotting engine draws the chart from your answer.
 
 {_JSON_ONLY}
-Shape: {{"kind": "bar"|"line"|"scatter"|"box"|"violin"|"hist"|"heatmap"|"pie"|"volcano", "x": column, "y": [column, ...], "group": column|null, "label": column|null, "title": str, "xlabel": str, "ylabel": str, "error": "sd"|"sem"|"ci95"|null, "stats": bool, "fit": bool, "logx": bool, "logy": bool, "palette": "theme"|"okabe"|"viridis"|"mono", "bins": int, "fc_threshold": number, "p_threshold": number, "top_labels": int}}
+Shape: {{"kind": "bar"|"line"|"scatter"|"box"|"violin"|"hist"|"heatmap"|"pie"|"volcano", "x": column, "y": [column, ...], "group": column|null, "label": column|null, "title": str, "xlabel": str, "ylabel": str, "error": "sd"|"sem"|"ci95"|null, "stats": bool, "fit": bool, "logx": bool, "logy": bool, "palette": "theme"|"okabe"|"viridis"|"mono", "bins": int, "fc_threshold": number, "p_threshold": number, "top_labels": int, "filters": [{{"column": column, "op": "in"|"not_in", "values": [str, ...]}} | {{"column": column, "op": "range", "min": number|null, "max": number|null}} | {{"op": "top_n", "n": int, "column": column|null, "by": column|null}}]}}
 
 Rules:
 - Use column names exactly as given.
@@ -257,5 +257,6 @@ Rules:
 - line: x = the ordered or numeric axis. Supply several numeric y columns for a wide table, or one numeric y column and a group column for a long table.
 - hist: x = one numeric column, "bins" sets the bin count (0 for automatic). heatmap: y = the numeric columns, x = the row-label column.
 - volcano: x = log2 fold change, y = [p-value column], "label" = point-label column (optional), "fc_threshold" = |log2FC| cutoff (default 1.0), "p_threshold" = p-value cutoff in (0, 1] (default 0.05), "top_labels" = number of top hits to label (0–40, default 8), "group" unused.
+- filters: optional list of structured filter rules when the request asks to subset rows, keep/exclude groups or values, filter by numeric range, or keep the top N rows/categories. Use [] to clear filters. Never emit Python expressions.
 - Set "stats" to true only when the request asks for a statistical comparison.
 - Axis labels: reuse the column names, adding a unit only if the column name or request states one. {HONESTY}"""

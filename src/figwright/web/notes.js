@@ -9,6 +9,9 @@ import { getLang } from './i18n.js';
 const RULES = [
   [/^This chart supports up to (\d+) (groups|categories|rows)\. Found (\d+)\./, (m) =>
     `此图最多支持 ${m[1]} ${({ groups: '个分组', categories: '个类别', rows: '行数据' })[m[2]]}，当前有 ${m[3]}。请先筛选或汇总数据。`],
+  [/^Filtered to ([\d,]+) of ([\d,]+) rows \((.+)\)\.$/, (m) => `已筛选保留 ${m[1]} / ${m[2]} 行（${m[3]}）。`],
+  [/^No rows match the active filters \((.+)\)\. Adjust or clear the filters\.$/, (m) => `没有符合当前筛选条件的数据行（${m[1]}）。请调整或清除筛选。`],
+  [/^offline demo: filtering in natural language could not be fully parsed/, () => '离线演示：未能解析自然语言中的筛选条件，请在右侧「数据筛选」中设置，或配置 AI 模型。'],
   [/^Pie chart category totals cannot be negative/, () => '饼图中各类别的总和不能为负。'],
   [/^A scatter plot needs at least one complete data point/, () => '散点图至少需要一个数据完整的点。'],
   [/^The table checksum does not match/, () => '工程中的数据校验失败，请打开原始工程或单独导入 CSV。'],

@@ -6,12 +6,12 @@ import { EVENTS, emit, on } from './core/events.js';
 import { state } from './core/state.js';
 import { chooseStyle, styleButton } from './styles.js';
 import { restoreChartProject, setupChartProject } from './chart-project.js';
-import { sayAll } from './notes.js';
+import { say, sayAll } from './notes.js';
 import { getLang, name } from './i18n.js';
 
 const plot = {
   theme: null, dpi: 600, table: null, lastFile: null, sheet: null, template: null,
-  spec: {}, info: null, loadId: 0, renderId: 0,
+  spec: {}, info: null, lastError: null, filtersOpen: false, loadId: 0, renderId: 0,
 };
 
 // Follow the drawing until the user chooses a separate chart style.
@@ -46,6 +46,42 @@ function showTable() {
   const sheetSel = document.getElementById('sheet');
   sheetSel.classList.toggle('hidden', out.sheets.length < 2);
   options(sheetSel, out.sheets, null, plot.sheet || out.sheets[0]);
+
+  let summaryHost = document.getElementById('table-summary-box');
+  if (!summaryHost) {
+    summaryHost = el('div', { id: 'table-summary-box' });
+    box.after(summaryHost);
+  }
+  const prevOpen = document.getElementById('table-summary')?.open;
+  const details = el('details', { class: 'inline-help table-summary', id: 'table-summary', open: prevOpen ?? true }, [
+    el('summary', { text: `${zh() ? '列摘要' : 'Column summary'} · ${out.columns.length} ${zh() ? '列' : 'columns'}` }),
+  ]);
+  const sTable = el('table');
+  const sHead = el('tr', {}, [
+    el('th', { text: zh() ? '列名 / 示例' : 'Column / Examples' }),
+    el('th', { text: zh() ? '类型' : 'Type' }),
+    el('th', { class: 'num', text: zh() ? '唯一' : 'Unique' }),
+    el('th', { class: 'num', text: zh() ? '非空' : 'Non-null' }),
+  ]);
+  sTable.append(el('thead', {}, [sHead]));
+  const sBody = el('tbody');
+  for (const col of out.columns) {
+    const typeLabel = col.type === 'number' ? (zh() ? '数值' : 'number') : (zh() ? '文本' : 'text');
+    const exText = (col.examples || []).join(', ');
+    const nameCell = el('td', { class: 'col-cell' }, [
+      el('div', { class: 'col-name', text: col.name }),
+      el('div', { class: 'col-ex', text: exText, title: exText }),
+    ]);
+    sBody.append(el('tr', {}, [
+      nameCell,
+      el('td', { text: typeLabel }),
+      el('td', { class: 'num', text: String(col.unique) }),
+      el('td', { class: 'num', text: String(col.rows) }),
+    ]));
+  }
+  sTable.append(sBody);
+  details.append(el('div', { class: 'summary-wrap' }, [sTable]));
+  summaryHost.replaceChildren(details);
 }
 
 async function loadTable({ file, sheet, text, template }) {
@@ -66,6 +102,7 @@ async function loadTable({ file, sheet, text, template }) {
     if (plot.theme) plot.spec.palette = 'theme';
     restoreChartProject(plot);
     plot.info = null;
+    plot.lastError = null;
     showTable();
     drawSpec();
     document.getElementById('chart').replaceChildren();
@@ -87,6 +124,108 @@ function syncActions(ready) {
   for (const button of document.querySelectorAll('[data-chart-action]')) button.disabled = !ready;
 }
 
+function defaultFilterRule(colName, preferredOp) {
+  const opts = plot.table?.filter_options || {};
+  const fallbackCol = colName || plot.table?.columns?.[0]?.name || '';
+  const info = opts[fallbackCol];
+  if (preferredOp === 'top_n') {
+    return { op: 'top_n', n: 20, column: colName || null, by: null };
+  }
+  if (preferredOp === 'range' || (!preferredOp && info?.type === 'number' && (!info.values || info.values.length > 12))) {
+    return { column: fallbackCol, op: 'range', min: info?.min ?? 0, max: info?.max ?? null };
+  }
+  const initialVals = (info?.values || []).slice(0, 4);
+  if (!initialVals.length) {
+    const colDesc = plot.table?.columns?.find((c) => c.name === fallbackCol);
+    if (colDesc?.examples?.length) initialVals.push(String(colDesc.examples[0]));
+  }
+  return { column: fallbackCol, op: preferredOp || 'in', values: initialVals };
+}
+
+function detectCardinalityTarget(message) {
+  const cols = plot.table?.columns || [];
+  const limitMatch = /supports up to (\d+) (groups|categories|rows)/i.exec(message || '');
+  if (!limitMatch) return null;
+  const limit = Number(limitMatch[1]);
+  const unit = limitMatch[2].toLowerCase();
+  if (unit === 'rows') return { unit, limit, column: null, count: plot.table?.rows || 0 };
+  const candidates = [];
+  if (unit === 'groups' && plot.spec.group) candidates.push(plot.spec.group);
+  if (unit === 'categories' && plot.spec.x) candidates.push(plot.spec.x);
+  if (plot.spec.group) candidates.push(plot.spec.group);
+  if (plot.spec.x) candidates.push(plot.spec.x);
+  for (const c of cols) candidates.push(c.name);
+  for (const cname of candidates) {
+    const col = cols.find((c) => c.name === cname);
+    if (col && col.unique > limit) return { unit, limit, column: col.name, count: col.unique };
+  }
+  return { unit, limit, column: plot.spec.group || plot.spec.x || cols[0]?.name || null, count: 0 };
+}
+
+function openFilterRecovery(target) {
+  plot.filtersOpen = true;
+  const filters = [...(plot.spec.filters || [])];
+  if (target) {
+    if (target.unit === 'rows') {
+      if (!filters.some((f) => f.op === 'top_n' && !f.column)) {
+        filters.push({ op: 'top_n', n: Math.min(50, target.limit || 200), column: null, by: null });
+      }
+    } else if (target.column && !filters.some((f) => f.column === target.column)) {
+      const rule = defaultFilterRule(target.column, 'in');
+      if (rule.values?.length) rule.values = rule.values.slice(0, Math.min(4, target.limit || 4));
+      filters.push(rule);
+    }
+    plot.spec.filters = filters;
+    drawSpec();
+    render();
+  } else {
+    drawSpec();
+  }
+  const panel = document.getElementById('plot-filters');
+  if (panel) {
+    panel.open = true;
+    panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+}
+
+function showChartError(err) {
+  const chart = document.getElementById('chart');
+  const raw = err?.message || String(err || '');
+  const msg = say(raw);
+  const target = detectCardinalityTarget(raw);
+  const zeroRows = /^No rows match the active filters/i.test(raw);
+  const card = el('div', { class: 'plot-error', role: 'alert' }, [
+    el('h3', { text: zh() ? '暂时无法绘制此图' : 'Chart could not be rendered' }),
+    el('p', { text: msg }),
+  ]);
+  if (target?.column && target.count) {
+    card.append(el('p', {
+      text: zh()
+        ? `当前列「${target.column}」包含 ${target.count} 个唯一值（上限 ${target.limit}）。可直接在右侧筛选保留目标分组。`
+        : `Column "${target.column}" has ${target.count} unique values (limit ${target.limit}). Filter to your target subset to render.`,
+    }));
+  }
+  const actions = el('div', { class: 'row' });
+  if (target || zeroRows) {
+    actions.append(el('button', {
+      class: 'primary',
+      id: 'plot-error-filter-btn',
+      text: zh() ? '打开数据筛选' : 'Open Filter',
+      onclick: () => openFilterRecovery(target),
+    }));
+  }
+  if (zeroRows || (plot.spec.filters || []).length) {
+    actions.append(el('button', {
+      class: 'ghost',
+      id: 'plot-error-clear-filters-btn',
+      text: zh() ? '清除筛选' : 'Clear filters',
+      onclick: () => { plot.spec.filters = []; render(); },
+    }));
+  }
+  if (actions.childNodes.length) card.append(actions);
+  chart.replaceChildren(card);
+}
+
 export async function render() {
   if (!plot.table) return;
   const id = ++plot.renderId;
@@ -98,6 +237,10 @@ export async function render() {
     if (id !== plot.renderId) return;
     plot.spec = out.spec;
     plot.info = out;
+    if (plot.lastError) {
+      document.getElementById('toast')?.classList.add('hidden');
+    }
+    plot.lastError = null;
     document.getElementById('chart').innerHTML = out.svg;
     document.getElementById('plot-caption').textContent = out.caption[getLang()] || '';
     drawSpec();
@@ -105,7 +248,8 @@ export async function render() {
     syncActions(true);
   } catch (err) {
     if (id !== plot.renderId) return;
-    document.getElementById('chart').replaceChildren();
+    plot.lastError = err;
+    showChartError(err);
     document.getElementById('plot-caption').textContent = '';
     document.getElementById('plot-stats').replaceChildren();
     drawSpec();
@@ -224,10 +368,192 @@ function colorControls(spec, series, row, set, open) {
   return panel;
 }
 
+function filterControls(spec, names, numeric, set, open) {
+  const label = (cn, en) => (zh() ? cn : en);
+  const filters = Array.isArray(spec.filters) ? spec.filters : [];
+  const opts = plot.table?.filter_options || {};
+  const flt = plot.info?.filter;
+  const totalRows = flt?.total_rows ?? plot.table?.rows ?? 0;
+  const keptRows = flt?.kept_rows ?? totalRows;
+  const rowBadge = flt?.active
+    ? label(`保留 ${keptRows} / ${totalRows} 行`, `${keptRows} / ${totalRows} rows`)
+    : label(`${totalRows} 行`, `${totalRows} rows`);
+  const summaryText = label('数据筛选', 'Filter')
+    + (filters.length ? ` (${filters.length})` : '')
+    + ` · ${rowBadge}`;
+
+  const panel = el('details', { class: 'inline-help', id: 'plot-filters', open }, [
+    el('summary', { style: 'padding:6px 0;font-weight:600;color:var(--ink)', text: summaryText }),
+  ]);
+  panel.addEventListener('toggle', () => { plot.filtersOpen = panel.open; });
+
+  const updateRule = (idx, nextRule, triggerRender = true) => {
+    const next = filters.map((r, i) => (i === idx ? nextRule : r));
+    if (triggerRender) set({ filters: next });
+    else { plot.spec.filters = next; drawSpec(); }
+  };
+  const removeRule = (idx) => set({ filters: filters.filter((_, i) => i !== idx) });
+
+  for (const [idx, rule] of filters.entries()) {
+    const op = rule.op || 'in';
+    const colName = rule.column || '';
+    const colInfo = colName ? opts[colName] : null;
+    const isNum = colName && numeric.includes(colName);
+    const card = el('div', { class: 'filter-rule' });
+
+    // Column selector
+    const colSel = el('select', { 'aria-label': label('筛选列', 'Filter column') });
+    if (op === 'top_n') {
+      colSel.append(el('option', { value: '', text: label('全部行', 'All rows'), selected: !colName }));
+    }
+    for (const n of names) colSel.append(el('option', { value: n, text: n, selected: n === colName }));
+    colSel.addEventListener('change', () => {
+      const nextCol = colSel.value || null;
+      if (op === 'top_n') {
+        updateRule(idx, { op: 'top_n', n: rule.n || 10, column: nextCol, by: rule.by || null });
+      } else {
+        const nextOp = op === 'range' && !numeric.includes(nextCol) ? 'in' : op;
+        updateRule(idx, defaultFilterRule(nextCol, nextOp));
+      }
+    });
+
+    // Operator selector
+    const opChoices = [
+      ['in', label('仅保留', 'Keep')],
+      ['not_in', label('排除', 'Exclude')],
+    ];
+    if (isNum || op === 'range') opChoices.push(['range', label('数值范围', 'Range')]);
+    opChoices.push(['top_n', label('前 N 项', 'Top N')]);
+    const opSel = el('select', { 'aria-label': label('筛选方式', 'Filter operator') });
+    for (const [key, text] of opChoices) opSel.append(el('option', { value: key, text, selected: key === op }));
+    opSel.addEventListener('change', () => {
+      const nextOp = opSel.value;
+      const targetCol = nextOp === 'range' ? (isNum ? colName : numeric[0] || colName) : (colName || names[0]);
+      updateRule(idx, defaultFilterRule(targetCol, nextOp));
+    });
+
+    const delBtn = el('button', {
+      type: 'button', class: 'ghost', title: label('删除筛选', 'Remove filter'),
+      text: '×', onclick: () => removeRule(idx),
+    });
+    card.append(el('div', { class: 'filter-head' }, [colSel, opSel, delBtn]));
+
+    // Operator-specific value inputs
+    if (op === 'in' || op === 'not_in') {
+      const selected = new Set((rule.values || []).map(String));
+      if (colInfo?.values?.length) {
+        const bar = el('div', { class: 'filter-checks-bar' }, [
+          el('span', { text: label(`已选 ${selected.size} / ${colInfo.values.length}`, `${selected.size} / ${colInfo.values.length} selected`) }),
+          el('span', { style: 'display:flex;gap:4px' }, [
+            el('button', {
+              type: 'button', class: 'ghost', text: label('全选', 'All'),
+              onclick: () => updateRule(idx, { column: colName, op, values: [...colInfo.values] }),
+            }),
+            el('button', {
+              type: 'button', class: 'ghost', text: label('清空', 'None'),
+              onclick: () => updateRule(idx, { column: colName, op, values: [] }, false),
+            }),
+          ]),
+        ]);
+        const list = el('div', { class: 'filter-checks' });
+        for (const val of colInfo.values) {
+          const cb = el('input', { type: 'checkbox', checked: selected.has(val) });
+          cb.addEventListener('change', () => {
+            const nextVals = colInfo.values.filter((v) => (v === val ? cb.checked : selected.has(v)));
+            updateRule(idx, { column: colName, op, values: nextVals }, nextVals.length > 0);
+          });
+          list.append(el('label', {}, [cb, el('span', { text: val })]));
+        }
+        card.append(bar, list);
+        if (!selected.size) {
+          card.append(el('p', { class: 'note', text: label('请至少勾选一个值以应用筛选。', 'Select at least one value to apply.') }));
+        }
+      } else {
+        const inp = el('input', {
+          type: 'text',
+          value: (rule.values || []).join(', '),
+          placeholder: label('用逗号分隔多个值', 'Comma-separated values'),
+        });
+        inp.addEventListener('change', () => {
+          const vals = inp.value.split(',').map((s) => s.trim()).filter(Boolean);
+          if (vals.length) updateRule(idx, { column: colName, op, values: vals });
+        });
+        card.append(inp);
+      }
+    } else if (op === 'range') {
+      const minIn = el('input', {
+        type: 'number', step: 'any',
+        value: rule.min ?? '',
+        placeholder: colInfo?.min !== undefined ? `${label('最小', 'Min')} (${colInfo.min})` : label('最小值', 'Min'),
+        'aria-label': label('最小值', 'Min'),
+      });
+      const maxIn = el('input', {
+        type: 'number', step: 'any',
+        value: rule.max ?? '',
+        placeholder: colInfo?.max !== undefined ? `${label('最大', 'Max')} (${colInfo.max})` : label('最大值', 'Max'),
+        'aria-label': label('最大值', 'Max'),
+      });
+      const applyRange = () => {
+        const lo = minIn.value === '' ? null : Number(minIn.value);
+        const hi = maxIn.value === '' ? null : Number(maxIn.value);
+        if (lo === null && hi === null) return;
+        if ((lo !== null && !Number.isFinite(lo)) || (hi !== null && !Number.isFinite(hi))) return;
+        if (lo !== null && hi !== null && lo > hi) {
+          toast(label('最小值不能大于最大值', 'Min cannot be greater than max'), true);
+          return;
+        }
+        updateRule(idx, { column: colName, op: 'range', min: lo, max: hi });
+      };
+      minIn.addEventListener('change', applyRange);
+      maxIn.addEventListener('change', applyRange);
+      card.append(el('div', { class: 'filter-range' }, [minIn, el('span', { text: '–' }), maxIn]));
+    } else if (op === 'top_n') {
+      const nIn = el('input', {
+        type: 'number', min: 1, step: 1, value: rule.n ?? 10,
+        'aria-label': 'N', style: 'width:76px;flex:0 0 76px',
+      });
+      nIn.addEventListener('change', () => {
+        const n = Math.max(1, Math.round(Number(nIn.value) || 1));
+        updateRule(idx, { op: 'top_n', n, column: colName || null, by: rule.by || null });
+      });
+      const bySel = el('select', { 'aria-label': label('排序依据', 'Sort by') }, [
+        el('option', { value: '', text: label('默认顺序/频次', 'Order / frequency'), selected: !rule.by }),
+        ...numeric.map((c) => el('option', { value: c, text: `${label('按', 'by')} ${c}`, selected: c === rule.by })),
+      ]);
+      bySel.addEventListener('change', () => {
+        updateRule(idx, { op: 'top_n', n: rule.n || 10, column: colName || null, by: bySel.value || null });
+      });
+      card.append(el('div', { class: 'filter-range' }, [nIn, bySel]));
+    }
+    panel.append(card);
+  }
+
+  panel.append(el('div', { class: 'row' }, [
+    el('button', {
+      type: 'button', class: 'ghost grow', id: 'plot-filter-add',
+      text: label('+ 添加筛选', '+ Add filter'),
+      onclick: () => {
+        plot.filtersOpen = true;
+        const target = spec.group || spec.x || names[0];
+        const next = [...filters, defaultFilterRule(target)];
+        set({ filters: next });
+      },
+    }),
+    el('button', {
+      type: 'button', class: 'ghost', id: 'plot-filter-clear',
+      text: label('清除筛选', 'Clear filters'),
+      disabled: !filters.length,
+      onclick: () => set({ filters: [] }),
+    }),
+  ]));
+  return panel;
+}
+
 function drawSpec() {
   const box = document.getElementById('plot-spec');
   const printOpen = document.getElementById('plot-print')?.open;
   const colorsOpen = document.getElementById('plot-colors')?.open;
+  const filtersOpen = document.getElementById('plot-filters')?.open ?? plot.filtersOpen;
   const focus = box.contains(document.activeElement) ? document.activeElement.id : '';
   box.replaceChildren();
   if (!plot.table) {
@@ -327,6 +653,7 @@ function drawSpec() {
     box.append(row('palette', zh() ? '配色' : 'Palette', select(state.meta.plot_palettes, spec.palette || 'theme',
       (v) => set({ palette: v, colors: [] }), 'palette')));
   }
+  box.append(filterControls(spec, names, numeric, set, filtersOpen));
   box.append(publicationControls(spec, kind, row, set, printOpen));
   if (plot.info?.series_styles?.length) {
     box.append(colorControls(spec, plot.info.series_styles, row, set, colorsOpen));
@@ -509,6 +836,8 @@ export function setupPlot() {
     if (plot.info) {
       document.getElementById('plot-caption').textContent = plot.info.caption[getLang()] || '';
       drawStats(plot.info);
+    } else if (plot.lastError) {
+      showChartError(plot.lastError);
     }
   });
   drawSpec();

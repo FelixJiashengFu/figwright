@@ -23,6 +23,7 @@ def table_payload(df, tables, notes: list[str] | None = None, sheets: list[str] 
         "table_id": table_id,
         "csv": csv_data,
         "columns": plot.describe(df),
+        "filter_options": plot.filter_options(df),
         "rows": len(df),
         "preview": {
             "columns": [str(c) for c in preview.columns],
@@ -90,6 +91,7 @@ async def plot_render(request: Request) -> dict:
             "stats": info.get("stats"),
             "fit": info.get("fit"),
             "counts": info.get("counts"),
+            "filter": info.get("filter"),
             "notes": info.get("notes") or [],
             "caption": {"zh": plot.caption(info, "zh"), "en": plot.caption(info, "en")},
             "lang": lang,
