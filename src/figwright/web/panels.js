@@ -53,6 +53,8 @@ function selectField(label, values, group, current, onPick) {
 
 export function drawProps(ed) {
   const box = document.getElementById('props');
+  if (!box) return;
+  ed._propInputs = null;
   box.replaceChildren();
   const zh = getLang() === 'zh';
   const ids = [...ed.selection];
@@ -128,18 +130,25 @@ function drawNodeProps(ed, box, node) {
   box.append(el('div', { class: 'prop' }, [el('label', { text: zh ? '线宽' : 'Line' }), sw,
     el('label', { class: 'check' }, [dash, el('span', { text: zh ? '虚线' : 'Dashed' })])]));
 
+  const xInput = numberInput(node.x, (v) => set({ x: v }));
+  const yInput = numberInput(node.y, (v) => set({ y: v }));
+  const wInput = numberInput(node.w, (v) => set({ w: Math.max(8, v) }));
+  const hInput = numberInput(node.h, (v) => set({ h: Math.max(8, v) }));
+  const rotInput = numberInput(node.rotation || 0, (v) => set({ rotation: ((v % 360) + 360) % 360 }), 5);
+  ed._propInputs = { nodeId: node.id, x: xInput, y: yInput, w: wInput, h: hInput, rotation: rotInput };
+
   const geo = el('div', { class: 'prop' }, [
     el('label', { text: zh ? '位置' : 'Position' }),
-    numberInput(node.x, (v) => set({ x: v })), numberInput(node.y, (v) => set({ y: v })),
+    xInput, yInput,
   ]);
   const size = el('div', { class: 'prop' }, [
     el('label', { text: zh ? '大小' : 'Size' }),
-    numberInput(node.w, (v) => set({ w: Math.max(8, v) })), numberInput(node.h, (v) => set({ h: Math.max(8, v) })),
+    wInput, hInput,
   ]);
   box.append(geo, size);
   box.append(el('div', { class: 'prop' }, [
     el('label', { text: zh ? '旋转' : 'Rotate' }),
-    numberInput(node.rotation || 0, (v) => set({ rotation: ((v % 360) + 360) % 360 }), 5),
+    rotInput,
     el('button', { text: '↺', title: zh ? '归零' : 'Reset', onclick: () => set({ rotation: 0 }) }),
   ]));
 
@@ -225,9 +234,38 @@ function drawSceneProps(ed, box) {
   }
 }
 
+export function syncPropsCoords(ed) {
+  const refs = ed._propInputs;
+  if (!refs || ed.selection.size !== 1 || !ed.selection.has(refs.nodeId)) return;
+  const node = (ed.nodeById && ed.nodeById[refs.nodeId]) || ed.byId(refs.nodeId);
+  if (!node) return;
+  const active = typeof document !== 'undefined' ? document.activeElement : null;
+  const update = (input, val) => {
+    if (!input || active === input) return;
+    const str = String(Number(val) || 0);
+    if (input.value !== str) input.value = str;
+    input.defaultValue = str;
+  };
+  update(refs.x, node.x);
+  update(refs.y, node.y);
+  update(refs.w, node.w);
+  update(refs.h, node.h);
+  update(refs.rotation, node.rotation || 0);
+}
+
+export function syncLayerSelection(ed) {
+  if (!ed._layerRows) { drawLayers(ed); return; }
+  for (const [id, row] of ed._layerRows) {
+    row.classList.toggle('on', ed.selection.has(id));
+  }
+}
+
 export function drawLayers(ed) {
   const box = document.getElementById('layers');
+  if (!box) return;
   box.replaceChildren();
+  const rows = new Map();
+  ed._layerRows = rows;
   const zh = getLang() === 'zh';
   const nodes = [...(ed.scene.nodes || [])].reverse();
   for (const n of nodes) {
@@ -242,12 +280,14 @@ export function drawLayers(ed) {
       text: n.locked ? '🔒' : '🔓', title: zh ? '锁定' : 'Lock',
       onclick: (e) => { e.stopPropagation(); ed.change(() => { n.locked = !n.locked; }); },
     }));
+    rows.set(n.id, row);
     box.append(row);
   }
   for (const e of ed.scene.edges || []) {
     const row = el('div', { class: `layer${ed.selection.has(e.id) ? ' on' : ''}`, onclick: (ev) => ed.select(e.id, ev.shiftKey) });
     row.append(el('span', { class: 'kind', text: zh ? '连线' : 'edge' }));
     row.append(el('span', { class: 't', text: e.label || `${e.from} → ${e.to}` }));
+    rows.set(e.id, row);
     box.append(row);
   }
   if (!box.children.length) box.append(el('p', { class: 'note', text: zh ? '还是空的。左边写一句话，或者挑个模板。' : 'Empty. Describe a figure on the left, or pick a template.' }));

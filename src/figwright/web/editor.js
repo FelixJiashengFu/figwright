@@ -11,7 +11,7 @@ import { themeById } from './styles.js';
 import { getLang, t } from './i18n.js';
 import * as S from './scene.js';
 import { say } from './notes.js';
-import { drawProps, drawLayers } from './panels.js';
+import { drawProps, drawLayers, syncPropsCoords, syncLayerSelection } from './panels.js';
 import { importFigure } from './projects.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -43,8 +43,32 @@ export class Editor {
     this.checkSequence = 0;
     this.needsFit = false;
     this.drag = null;
+    this.nodeEls = new Map();
+    this.edgeEls = new Map();
+    this.nodeById = Object.create(null);
+    this.visibleNodesById = Object.create(null);
+    this.edgeById = Object.create(null);
+    this.edgesByNode = new Map();
+    this._renderedCvd = null;
+    this._renderedBgKey = null;
+    this._svgParser = null;
+    this._rafId = null;
+    this._pendingFlags = null;
+    this._pendingPointer = null;
+    this._pendingWheel = null;
     this.svg = document.createElementNS(SVG_NS, 'svg');
     this.svg.setAttribute('xmlns', SVG_NS);
+    this.defsLayer = document.createElementNS(SVG_NS, 'defs');
+    this.defsLayer.setAttribute('data-layer', 'defs');
+    this.bgLayer = document.createElementNS(SVG_NS, 'g');
+    this.bgLayer.setAttribute('data-layer', 'background');
+    this.nodesLayer = document.createElementNS(SVG_NS, 'g');
+    this.nodesLayer.setAttribute('data-layer', 'nodes');
+    this.edgesLayer = document.createElementNS(SVG_NS, 'g');
+    this.edgesLayer.setAttribute('data-layer', 'edges');
+    this.overlayLayer = document.createElementNS(SVG_NS, 'g');
+    this.overlayLayer.setAttribute('data-layer', 'overlay');
+    this.svg.append(this.defsLayer, this.bgLayer, this.nodesLayer, this.edgesLayer, this.overlayLayer);
     host.append(this.svg);
     this.bind();
   }
@@ -68,6 +92,7 @@ export class Editor {
       this.pushUndo(this.snapshot());
     }
     this.scene = scene;
+    this.rebuildIndices();
     this.revision = this.nextRevision++;
     if (opts.silent) this.markSaved();
     for (const id of [...this.selection]) if (!this.byId(id)) this.selection.delete(id);
@@ -87,11 +112,42 @@ export class Editor {
     return this.revision === revision && !this.drag && !document.activeElement?.closest('#editing');
   }
 
-  byId(id) {
-    return (this.scene.nodes || []).find((n) => n.id === id) || (this.scene.edges || []).find((e) => e.id === id) || null;
+  rebuildIndices() {
+    const sc = this.scene;
+    const nodeById = Object.create(null);
+    const visibleNodesById = Object.create(null);
+    const edgeById = Object.create(null);
+    const edgesByNode = new Map();
+    if (sc) {
+      for (const n of sc.nodes || []) {
+        nodeById[n.id] = n;
+        if (this.showNotes || n.type !== 'note') visibleNodesById[n.id] = n;
+      }
+      for (const e of sc.edges || []) {
+        edgeById[e.id] = e;
+        if (typeof e.from === 'string') {
+          let set = edgesByNode.get(e.from);
+          if (!set) { set = new Set(); edgesByNode.set(e.from, set); }
+          set.add(e);
+        }
+        if (typeof e.to === 'string') {
+          let set = edgesByNode.get(e.to);
+          if (!set) { set = new Set(); edgesByNode.set(e.to, set); }
+          set.add(e);
+        }
+      }
+    }
+    this.nodeById = nodeById;
+    this.visibleNodesById = visibleNodesById;
+    this.edgeById = edgeById;
+    this.edgesByNode = edgesByNode;
   }
 
-  isEdge(id) { return (this.scene.edges || []).some((e) => e.id === id); }
+  byId(id) {
+    return this.nodeById[id] || this.edgeById[id] || null;
+  }
+
+  isEdge(id) { return Boolean(this.edgeById[id]); }
 
   snapshot() { return { scene: JSON.stringify(this.scene), revision: this.revision }; }
 
@@ -101,23 +157,23 @@ export class Editor {
     this.redoStack.length = 0;
   }
 
-  commit(label) {
+  commit(label, renderOpts) {
     this.revision = this.nextRevision++;
-    this.render();
+    this.render(renderOpts);
     this.checkLater();
     if (label) status(label);
   }
 
-  change(fn, label) {
+  change(fn, label, renderOpts) {
     const before = this.snapshot();
     fn();
-    this.finishChange(before, label);
+    this.finishChange(before, label, renderOpts);
   }
 
-  finishChange(before, label) {
+  finishChange(before, label, renderOpts) {
     if (before.scene === JSON.stringify(this.scene)) return;
     this.pushUndo(before);
-    this.commit(label);
+    this.commit(label, renderOpts);
   }
 
   applyHistory(from, to) {
@@ -125,6 +181,7 @@ export class Editor {
     to.push(this.snapshot());
     const previous = from.pop();
     this.scene = JSON.parse(previous.scene);
+    this.rebuildIndices();
     this.revision = previous.revision;
     this.selection.clear();
     this.render();
@@ -136,8 +193,168 @@ export class Editor {
   redo() { this.applyHistory(this.redoStack, this.undoStack); }
 
   /* ------------------------------------------------------------ rendering */
-  render() {
+  parseSvgElement(markup) {
+    if (!markup) return null;
+    if (!this._svgParser) this._svgParser = document.createElementNS(SVG_NS, 'svg');
+    this._svgParser.innerHTML = markup;
+    return this._svgParser.firstElementChild;
+  }
+
+  patchImageNodeEl(existingEl, node, style) {
+    if (!existingEl || existingEl.getAttribute('data-type') !== 'image') return false;
+    const href = S.safeHref(node.href);
+    if (!href) return false;
+    const imgEl = existingEl.querySelector('image');
+    if (!imgEl || imgEl.getAttribute('href') !== href) return false;
+    const { x, y, w, h } = node;
+    existingEl.setAttribute('data-id', node.id);
+    if (node.rotation) {
+      existingEl.setAttribute('transform', `rotate(${S.fmt(node.rotation)} ${S.fmt(x + w / 2)} ${S.fmt(y + h / 2)})`);
+    } else {
+      existingEl.removeAttribute('transform');
+    }
+    if (node.opacity !== undefined && node.opacity !== null && node.opacity < 1) {
+      existingEl.setAttribute('opacity', String(node.opacity));
+    } else {
+      existingEl.removeAttribute('opacity');
+    }
+    imgEl.setAttribute('x', S.fmt(x));
+    imgEl.setAttribute('y', S.fmt(y));
+    imgEl.setAttribute('width', S.fmt(w));
+    imgEl.setAttribute('height', S.fmt(h));
+    imgEl.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+    const ns = S.nodeStyle(node, style);
+    let borderEl = existingEl.querySelector('rect');
+    if (ns.stroke !== 'none' && ns.sw > 0) {
+      if (!borderEl) {
+        borderEl = document.createElementNS(SVG_NS, 'rect');
+        existingEl.append(borderEl);
+      }
+      borderEl.setAttribute('x', S.fmt(x));
+      borderEl.setAttribute('y', S.fmt(y));
+      borderEl.setAttribute('width', S.fmt(w));
+      borderEl.setAttribute('height', S.fmt(h));
+      borderEl.setAttribute('fill', 'none');
+      borderEl.setAttribute('stroke', ns.stroke);
+      borderEl.setAttribute('stroke-width', S.fmt(ns.sw));
+    } else if (borderEl) {
+      borderEl.remove();
+    }
+    return true;
+  }
+
+  patchNode(id) {
     const sc = this.scene;
+    const style = sc.style || {};
+    const node = this.nodeById[id];
+    const existingEl = this.nodeEls.get(id);
+    if (!node || node.hidden || (node.type === 'note' && !this.showNotes)) {
+      if (existingEl) {
+        existingEl.remove();
+        this.nodeEls.delete(id);
+      }
+      return;
+    }
+    if (node.type === 'image' && existingEl && this.patchImageNodeEl(existingEl, node, style)) {
+      return;
+    }
+    const markup = S.renderNode(node, style, this.showNotes);
+    if (!markup) {
+      if (existingEl) {
+        existingEl.remove();
+        this.nodeEls.delete(id);
+      }
+      return;
+    }
+    const newEl = this.parseSvgElement(markup);
+    if (!newEl) return;
+    if (existingEl) existingEl.replaceWith(newEl);
+    else this.nodesLayer.append(newEl);
+    this.nodeEls.set(id, newEl);
+  }
+
+  patchEdge(id) {
+    const sc = this.scene;
+    const edge = this.edgeById[id];
+    const existingEl = this.edgeEls.get(id);
+    if (!edge) {
+      if (existingEl) {
+        existingEl.remove();
+        this.edgeEls.delete(id);
+      }
+      return;
+    }
+    const markup = S.renderEdge(sc, edge, this.visibleNodesById);
+    if (!markup) {
+      if (existingEl) {
+        existingEl.remove();
+        this.edgeEls.delete(id);
+      }
+      return;
+    }
+    const newEl = this.parseSvgElement(markup);
+    if (!newEl) return;
+    if (existingEl) existingEl.replaceWith(newEl);
+    else this.edgesLayer.append(newEl);
+    this.edgeEls.set(id, newEl);
+  }
+
+  patchDirtyNodes(nodeIds) {
+    const dirtyEdges = new Set();
+    for (const id of nodeIds) {
+      this.patchNode(id);
+      const incident = this.edgesByNode.get(id);
+      if (incident) {
+        for (const edge of incident) dirtyEdges.add(edge.id);
+      }
+    }
+    for (const edgeId of dirtyEdges) {
+      this.patchEdge(edgeId);
+    }
+  }
+
+  syncDefs() {
+    if (this._renderedCvd !== this.cvd) {
+      this._renderedCvd = this.cvd;
+      this.defsLayer.innerHTML = this.cvdFilterInner();
+    }
+    this.svg.style.filter = this.cvd ? 'url(#fw-cvd)' : '';
+  }
+
+  syncBackground() {
+    const sc = this.scene;
+    const bg = sc.background;
+    this.svg.style.background = bg && bg !== 'none' ? bg : '#fff';
+    const key = bg && bg !== 'none' ? `${bg}|${S.fmt(sc.width)}|${S.fmt(sc.height)}` : '';
+    if (this._renderedBgKey === key) return;
+    this._renderedBgKey = key;
+    this.bgLayer.innerHTML = key
+      ? `<rect data-type="background" x="0" y="0" width="${S.fmt(sc.width)}" height="${S.fmt(sc.height)}" fill="${bg}"/>`
+      : '';
+  }
+
+  syncViewport() {
+    const sc = this.scene;
+    this.svg.setAttribute('width', sc.width * this.zoom);
+    this.svg.setAttribute('height', sc.height * this.zoom);
+    this.svg.setAttribute('viewBox', `0 0 ${sc.width} ${sc.height}`);
+    this.svg.setAttribute('font-family', (sc.style && sc.style.fontFamily) || 'Arial, sans-serif');
+    this.svg.style.transform = `translate(${this.pan.x}px, ${this.pan.y}px)`;
+    const sizeLabel = document.getElementById('size-label');
+    if (sizeLabel) sizeLabel.textContent = `${Math.round(sc.width)} × ${Math.round(sc.height)} px`;
+    const zoomLabel = document.getElementById('zoom-label');
+    if (zoomLabel) zoomLabel.textContent = `${Math.round(this.zoom * 100)}%`;
+  }
+
+  syncOverlay() {
+    this.overlayLayer.innerHTML = this.overlay();
+    const selCount = document.getElementById('sel-count');
+    if (selCount) selCount.textContent = this.selection.size ? `${this.selection.size}` : '';
+  }
+
+  reconcileFull() {
+    const sc = this.scene;
+    this.rebuildIndices();
     if (this.currentTheme !== sc.style.theme) {
       this.currentTheme = sc.style.theme;
       emit(EVENTS.THEME, this.currentTheme);
@@ -145,22 +362,175 @@ export class Editor {
     this.wrap.dataset.empty = !sc.nodes.length && !sc.edges.length;
     const title = document.getElementById('canvas-title');
     if (title) title.title = title.textContent = sc.title || t('untitled');
-    this.svg.setAttribute('width', sc.width * this.zoom);
-    this.svg.setAttribute('height', sc.height * this.zoom);
-    this.svg.setAttribute('viewBox', `0 0 ${sc.width} ${sc.height}`);
-    this.svg.setAttribute('font-family', (sc.style && sc.style.fontFamily) || 'Arial, sans-serif');
-    this.svg.style.transform = `translate(${this.pan.x}px, ${this.pan.y}px)`;
-    this.svg.style.background = sc.background && sc.background !== 'none' ? sc.background : '#fff';
-    this.svg.innerHTML = `${this.cvdFilter()}${S.renderBody(sc, this.showNotes)}${this.overlay()}`;
-    this.svg.style.filter = this.cvd ? 'url(#fw-cvd)' : '';
-    document.getElementById('size-label').textContent = `${Math.round(sc.width)} × ${Math.round(sc.height)} px`;
-    document.getElementById('zoom-label').textContent = `${Math.round(this.zoom * 100)}%`;
-    document.getElementById('sel-count').textContent = this.selection.size ? `${this.selection.size}` : '';
-    drawProps(this);
-    drawLayers(this);
+    this.syncViewport();
+    this.syncDefs();
+    this.syncBackground();
+
+    const style = sc.style || {};
+    const nextNodeIds = new Set();
+    const orderedNodes = [];
+    for (const node of sc.nodes || []) {
+      if (node.hidden || (node.type === 'note' && !this.showNotes)) continue;
+      const existingEl = this.nodeEls.get(node.id);
+      if (node.type === 'image' && existingEl && this.patchImageNodeEl(existingEl, node, style)) {
+        nextNodeIds.add(node.id);
+        orderedNodes.push(existingEl);
+        continue;
+      }
+      const markup = S.renderNode(node, style, this.showNotes);
+      if (!markup) continue;
+      const newEl = this.parseSvgElement(markup);
+      if (!newEl) continue;
+      if (existingEl) existingEl.replaceWith(newEl);
+      this.nodeEls.set(node.id, newEl);
+      nextNodeIds.add(node.id);
+      orderedNodes.push(newEl);
+    }
+    for (const [id, el] of this.nodeEls) {
+      if (!nextNodeIds.has(id)) {
+        el.remove();
+        this.nodeEls.delete(id);
+      }
+    }
+    let cursor = this.nodesLayer.firstElementChild;
+    for (const el of orderedNodes) {
+      if (el === cursor) cursor = cursor.nextElementSibling;
+      else this.nodesLayer.insertBefore(el, cursor);
+    }
+    while (cursor) {
+      const next = cursor.nextElementSibling;
+      cursor.remove();
+      cursor = next;
+    }
+
+    const nextEdgeIds = new Set();
+    const orderedEdges = [];
+    for (const edge of sc.edges || []) {
+      const markup = S.renderEdge(sc, edge, this.visibleNodesById);
+      if (!markup) continue;
+      const existingEl = this.edgeEls.get(edge.id);
+      const newEl = this.parseSvgElement(markup);
+      if (!newEl) continue;
+      if (existingEl) existingEl.replaceWith(newEl);
+      this.edgeEls.set(edge.id, newEl);
+      nextEdgeIds.add(edge.id);
+      orderedEdges.push(newEl);
+    }
+    for (const [id, el] of this.edgeEls) {
+      if (!nextEdgeIds.has(id)) {
+        el.remove();
+        this.edgeEls.delete(id);
+      }
+    }
+    cursor = this.edgesLayer.firstElementChild;
+    for (const el of orderedEdges) {
+      if (el === cursor) cursor = cursor.nextElementSibling;
+      else this.edgesLayer.insertBefore(el, cursor);
+    }
+    while (cursor) {
+      const next = cursor.nextElementSibling;
+      cursor.remove();
+      cursor = next;
+    }
+
+    this.syncOverlay();
   }
 
-  cvdFilter(mode = this.cvd, id = "fw-cvd") {
+  queueDirty(flags) {
+    if (!this._pendingFlags) this._pendingFlags = {};
+    const p = this._pendingFlags;
+    if (flags.full) { p.full = true; return; }
+    if (flags.defs) p.defs = true;
+    if (flags.background) p.background = true;
+    if (flags.viewport) p.viewport = true;
+    if (flags.overlay) p.overlay = true;
+    if (flags.props) p.props = true;
+    if (flags.propsCoords) p.propsCoords = true;
+    if (flags.layers) p.layers = true;
+    if (flags.layersSelection) p.layersSelection = true;
+    if (flags.dirtyNodes) {
+      if (!p.dirtyNodes) p.dirtyNodes = new Set();
+      for (const id of flags.dirtyNodes) p.dirtyNodes.add(id);
+    }
+  }
+
+  scheduleFrame(flags) {
+    if (flags) this.queueDirty(flags);
+    if (this._rafId !== null) return;
+    const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (fn) => setTimeout(fn, 0);
+    this._rafId = raf(() => this.flushFrame());
+  }
+
+  cancelFrame() {
+    if (this._rafId !== null) {
+      const caf = typeof cancelAnimationFrame === 'function' ? cancelAnimationFrame : clearTimeout;
+      caf(this._rafId);
+      this._rafId = null;
+    }
+    this._pendingFlags = null;
+    this._pendingPointer = null;
+    this._pendingWheel = null;
+  }
+
+  flushFrame() {
+    this._rafId = null;
+    if (this._pendingWheel) {
+      const w = this._pendingWheel;
+      this._pendingWheel = null;
+      this.setZoom(this.zoom * w.factor, w.cx, w.cy);
+    }
+    if (this._pendingPointer) {
+      const ptr = this._pendingPointer;
+      this._pendingPointer = null;
+      if (ptr.kind === 'connect-hover') {
+        if (!this.drag && this.tool === 'connect') {
+          const [x, y] = this.toScene(ptr.clientX, ptr.clientY);
+          const node = this.pick(x, y, { includeEdges: false });
+          if (node !== this.hover) {
+            this.hover = node;
+            this.queueDirty({ overlay: true });
+          }
+        }
+      } else if (ptr.kind === 'connect-drag') {
+        if (this.drag && this.drag.kind === 'connect') {
+          const [x, y] = this.toScene(ptr.clientX, ptr.clientY);
+          this.drag.to = [x, y];
+          this.hover = this.pick(x, y, { includeEdges: false });
+          this.queueDirty({ overlay: true });
+        }
+      }
+    }
+    if (this._pendingFlags) {
+      const flags = this._pendingFlags;
+      this._pendingFlags = null;
+      this.render(flags);
+    }
+  }
+
+  render(flags) {
+    if (!this.scene) return;
+    if (!flags || flags.full) {
+      this.cancelFrame();
+      this.reconcileFull();
+      drawProps(this);
+      drawLayers(this);
+      return;
+    }
+    if (flags.defs) this.syncDefs();
+    if (flags.background) this.syncBackground();
+    if (flags.viewport) this.syncViewport();
+    if (flags.dirtyNodes) {
+      const ids = flags.dirtyNodes instanceof Set ? flags.dirtyNodes : new Set(flags.dirtyNodes);
+      if (ids.size) this.patchDirtyNodes(ids);
+    }
+    if (flags.overlay) this.syncOverlay();
+    if (flags.props) drawProps(this);
+    else if (flags.propsCoords) syncPropsCoords(this);
+    if (flags.layers) drawLayers(this);
+    else if (flags.layersSelection) syncLayerSelection(this);
+  }
+
+  cvdFilterInner(mode = this.cvd, id = 'fw-cvd') {
     if (!mode) return '';
     // Brettel-style approximations, enough to spot a figure that only works in colour.
     const m = {
@@ -168,7 +538,12 @@ export class Editor {
       protanopia: '0.567 0.433 0 0 0  0.558 0.442 0 0 0  0 0.242 0.758 0 0  0 0 0 1 0',
       tritanopia: '0.95 0.05 0 0 0  0 0.433 0.567 0 0  0 0.475 0.525 0 0  0 0 0 1 0',
     }[mode];
-    return `<defs><filter id="${id}" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="${m}"/></filter></defs>`;
+    return m ? `<filter id="${id}" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="${m}"/></filter>` : '';
+  }
+
+  cvdFilter(mode = this.cvd, id = 'fw-cvd') {
+    const inner = this.cvdFilterInner(mode, id);
+    return inner ? `<defs>${inner}</defs>` : '';
   }
 
   /** Selection outlines, resize handles and connection ports, drawn in scene units. */
@@ -176,20 +551,20 @@ export class Editor {
     const parts = [];
     const k = 1 / this.zoom;
     for (const id of this.selection) {
-      const node = (this.scene.nodes || []).find((n) => n.id === id);
+      const node = this.nodeById[id];
       if (node) {
         const rot = node.rotation ? ` transform="rotate(${node.rotation} ${node.x + node.w / 2} ${node.y + node.h / 2})"` : '';
         parts.push(`<rect class="outline" x="${node.x}" y="${node.y}" width="${node.w}" height="${node.h}" stroke-width="${1.5 * k}"${rot}/>`);
         continue;
       }
-      const edge = (this.scene.edges || []).find((e) => e.id === id);
+      const edge = this.edgeById[id];
       if (edge) {
-        const g = S.edgeGeometry(this.scene, edge);
+        const g = S.edgeGeometry(this.scene, edge, this.nodeById);
         if (g) parts.push(`<path class="outline" d="${g.path}" stroke-width="${Math.max(3, g.width + 3) * k}" stroke-opacity="0.35" fill="none"/>`);
       }
     }
     if (this.selection.size === 1) {
-      const node = (this.scene.nodes || []).find((n) => n.id === [...this.selection][0]);
+      const node = this.nodeById[[...this.selection][0]];
       if (node && !node.locked && !node.hidden) {
         const r = 4 * k;
         const rot = node.rotation ? ` transform="rotate(${node.rotation} ${node.x + node.w / 2} ${node.y + node.h / 2})"` : '';
@@ -202,7 +577,7 @@ export class Editor {
       }
     }
     if (this.tool === 'connect' && this.hover) {
-      const node = (this.scene.nodes || []).find((n) => n.id === this.hover);
+      const node = this.nodeById[this.hover];
       if (node) {
         for (const side of ['top', 'right', 'bottom', 'left']) {
           const [px, py] = S.sideAnchor(node, side, 0);
@@ -244,7 +619,7 @@ export class Editor {
     const after = this.toScene(px + box.left, py + box.top);
     this.pan.x += (after[0] - before[0]) * this.zoom;
     this.pan.y += (after[1] - before[1]) * this.zoom;
-    this.render();
+    this.render({ viewport: true, overlay: true });
   }
 
   toScene(clientX, clientY) {
@@ -253,10 +628,10 @@ export class Editor {
   }
 
   setShowNotes(on) { this.showNotes = on; this.render(); }
-  setCvd(kind) { this.cvd = kind; this.render(); }
+  setCvd(kind) { this.cvd = kind; this.render({ defs: true }); }
 
   /* ------------------------------------------------------------ hit test */
-  pick(x, y) {
+  pick(x, y, { includeEdges = true } = {}) {
     const nodes = this.scene.nodes || [];
     for (let i = nodes.length - 1; i >= 0; i--) {
       const n = nodes[i];
@@ -264,8 +639,9 @@ export class Editor {
       if (n.type === 'note' && !this.showNotes) continue;
       if (S.pointInNode(n, x, y)) return n.id;
     }
+    if (!includeEdges) return null;
     for (const e of this.scene.edges || []) {
-      const g = S.edgeGeometry(this.scene, e);
+      const g = S.edgeGeometry(this.scene, e, this.nodeById);
       if (g && S.distanceToEdge(g, x, y) < Math.max(6, g.width + 4)) return e.id;
     }
     return null;
@@ -275,7 +651,7 @@ export class Editor {
   select(id, add = false) {
     if (!add) this.selection.clear();
     if (id) { if (add && this.selection.has(id)) this.selection.delete(id); else this.selection.add(id); }
-    this.render();
+    this.render({ overlay: true, props: true, layersSelection: true });
   }
 
   selectedNodes() { return (this.scene.nodes || []).filter((n) => this.selection.has(n.id)); }
@@ -531,7 +907,7 @@ export class Editor {
         capture();
         return;
       }
-      const hit = this.pick(x, y);
+      const hit = this.pick(x, y, { includeEdges: this.tool !== 'connect' });
       if (this.tool === 'text' || this.tool === 'note') {
         const type = this.tool;
         this.setTool('select');
@@ -552,7 +928,7 @@ export class Editor {
           ? { kind: 'pan', x: e.clientX, y: e.clientY, pan: { ...this.pan } }
           : { kind: 'marquee', x0: x, y0: y, x1: x, y1: y, add: e.shiftKey };
         capture();
-        this.render();
+        this.render({ overlay: true, props: true, layersSelection: true });
         return;
       }
       if (e.shiftKey) this.select(hit, true);
@@ -570,10 +946,8 @@ export class Editor {
       const d = this.drag;
       if (!d) {
         if (this.tool === 'connect') {
-          const [x, y] = this.toScene(e.clientX, e.clientY);
-          const hit = this.pick(x, y);
-          const node = hit && !this.isEdge(hit) ? hit : null;
-          if (node !== this.hover) { this.hover = node; this.render(); }
+          this._pendingPointer = { kind: 'connect-hover', clientX: e.clientX, clientY: e.clientY };
+          this.scheduleFrame();
         }
         return;
       }
@@ -591,11 +965,13 @@ export class Editor {
         const snap = e.ctrlKey || e.metaKey ? 1 : 2;
         dx = Math.round(dx / snap) * snap;
         dy = Math.round(dy / snap) * snap;
+        const dirtyNodes = [];
         for (const item of d.nodes) {
           item.node.x = item.x + dx;
           item.node.y = item.y + dy;
+          dirtyNodes.push(item.node.id);
         }
-        this.render();
+        this.scheduleFrame({ dirtyNodes, overlay: true, propsCoords: true });
         return;
       }
       if (d.kind === 'resize') {
@@ -618,7 +994,7 @@ export class Editor {
         n.w = w; n.h = h;
         n.x = Math.round(west ? s.x + s.w - w : s.x);
         n.y = Math.round(north ? s.y + s.h - h : s.y);
-        this.render();
+        this.scheduleFrame({ dirtyNodes: [n.id], overlay: true, propsCoords: true });
         return;
       }
       if (d.kind === 'rotate') {
@@ -628,16 +1004,21 @@ export class Editor {
         if (e.shiftKey) deg = Math.round(deg / 15) * 15;
         n.rotation = Math.round(((deg % 360) + 360) % 360);
         if (n.rotation === 0) delete n.rotation;
-        this.render();
+        this.scheduleFrame({ dirtyNodes: [n.id], overlay: true, propsCoords: true });
         return;
       }
-      if (d.kind === 'marquee') { d.x1 = x; d.y1 = y; this.render(); return; }
-      if (d.kind === 'connect') { d.to = [x, y]; this.hover = this.pick(x, y); this.render(); }
+      if (d.kind === 'marquee') { d.x1 = x; d.y1 = y; this.scheduleFrame({ overlay: true }); return; }
+      if (d.kind === 'connect') {
+        this._pendingPointer = { kind: 'connect-drag', clientX: e.clientX, clientY: e.clientY };
+        this.scheduleFrame();
+      }
     });
 
     wrap.addEventListener('pointerup', (e) => {
       const d = this.drag;
       if (!d || d.pointerId !== e.pointerId) return;
+      const pendingFlags = this._pendingFlags;
+      this.cancelFrame();
       this.drag = null;
       wrap.classList.remove('dragging');
       if (d.kind === 'marquee') {
@@ -650,39 +1031,49 @@ export class Editor {
             if (b[0] >= x0 && b[1] >= y0 && b[2] <= x1 && b[3] <= y1 && !n.hidden && !n.locked && (n.type !== 'note' || this.showNotes)) this.selection.add(n.id);
           }
         }
-        this.render();
+        this.render({ overlay: true, props: true, layersSelection: true });
         return;
       }
       if (d.kind === 'connect') {
         const [x, y] = this.toScene(e.clientX, e.clientY);
         const port = document.elementFromPoint(e.clientX, e.clientY)?.dataset;
-        const target = port?.port ? port.node : this.pick(x, y);
+        const target = port?.port ? port.node : this.pick(x, y, { includeEdges: false });
         const side = port?.port;
         this.hover = null;
         if (target && !this.isEdge(target) && target !== d.node) this.addEdge(d.node, target, d.side, side);
-        else this.render();
+        else this.render({ overlay: true });
         return;
       }
       if (d.before && d.before.scene !== JSON.stringify(this.scene)) {
-        const label = this.growCanvas() && (getLang() === 'zh' ? '画布已自动变大' : 'The canvas grew to fit');
-        this.finishChange(d.before, label);
+        const grew = this.growCanvas();
+        const label = grew && (getLang() === 'zh' ? '画布已自动变大' : 'The canvas grew to fit');
+        const dirtyNodes = d.kind === 'move' ? d.nodes.map((item) => item.node.id) : (d.node ? [d.node.id] : []);
+        this.finishChange(d.before, label, {
+          dirtyNodes, overlay: true, propsCoords: true, viewport: grew, background: grew,
+        });
+      } else if (pendingFlags) {
+        this.render(pendingFlags);
       }
     });
 
     wrap.addEventListener('lostpointercapture', (e) => {
       const d = this.drag;
       if (!d || d.pointerId !== e.pointerId) return;
+      this.cancelFrame();
       this.drag = null;
       this.hover = null;
       wrap.classList.remove('dragging');
-      if (d.before) this.scene = JSON.parse(d.before.scene);
+      if (d.before) {
+        this.scene = JSON.parse(d.before.scene);
+        this.rebuildIndices();
+      }
       this.render();
     });
 
     wrap.addEventListener('dblclick', (e) => {
       if (e.target.closest('#editing')) return;
       const [x, y] = this.toScene(e.clientX, e.clientY);
-      const hit = this.pick(x, y);
+      const hit = this.pick(x, y, { includeEdges: false });
       if (hit && !this.isEdge(hit)) this.editText(hit);
     });
 
@@ -691,7 +1082,17 @@ export class Editor {
       if (e.ctrlKey || e.metaKey) {
         e.preventDefault();
         const box = this.wrap.getBoundingClientRect();
-        this.setZoom(this.zoom * (e.deltaY < 0 ? 1.12 : 1 / 1.12), e.clientX - box.left, e.clientY - box.top);
+        const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+        const cx = e.clientX - box.left;
+        const cy = e.clientY - box.top;
+        if (this._pendingWheel) {
+          this._pendingWheel.factor *= factor;
+          this._pendingWheel.cx = cx;
+          this._pendingWheel.cy = cy;
+        } else {
+          this._pendingWheel = { factor, cx, cy };
+        }
+        this.scheduleFrame();
       } else {
         e.preventDefault();
         this.pan.x -= e.deltaX;
@@ -709,7 +1110,7 @@ export class Editor {
       if (mod && e.key.toLowerCase() === 'a') {
         e.preventDefault();
         for (const n of this.scene.nodes) if (!n.locked && !n.hidden && (n.type !== 'note' || this.showNotes)) this.selection.add(n.id);
-        this.render();
+        this.render({ overlay: true, props: true, layersSelection: true });
         return;
       }
       if (mod && e.key.toLowerCase() === 'g') { e.preventDefault(); e.shiftKey ? this.ungroup() : this.group(); return; }
@@ -727,7 +1128,11 @@ export class Editor {
         const nodes = this.movingNodes();
         if (!nodes.length) return;
         e.preventDefault();
-        this.change(() => { for (const n of nodes) { n.x += dx; n.y += dy; } });
+        this.change(
+          () => { for (const n of nodes) { n.x += dx; n.y += dy; } },
+          undefined,
+          { dirtyNodes: nodes.map((n) => n.id), overlay: true, propsCoords: true },
+        );
       }
     });
 
@@ -738,7 +1143,7 @@ export class Editor {
     document.getElementById('redo').addEventListener('click', () => this.redo());
     document.getElementById('zoom-in').addEventListener('click', () => this.setZoom(this.zoom * 1.2));
     document.getElementById('zoom-out').addEventListener('click', () => this.setZoom(this.zoom / 1.2));
-    document.getElementById('zoom-fit').addEventListener('click', () => { this.fit(); this.render(); });
+    document.getElementById('zoom-fit').addEventListener('click', () => { this.fit(); this.render({ viewport: true, overlay: true }); });
     document.getElementById('add-shape').addEventListener('change', (e) => {
       if (e.target.value) this.addNode(e.target.value);
       e.target.value = '';
@@ -750,8 +1155,8 @@ export class Editor {
     document.getElementById('issues').addEventListener('click', () => {
       if (this.issues && this.issues.length) status(this.issues.map((i) => say(i.message)).join('  ·  '));
     });
-    window.addEventListener('resize', () => { this.fit(); this.render(); });
-    on(EVENTS.TAB, (e) => { if (e.detail === 'draw' && this.needsFit) { this.fit(); this.render(); } });
+    window.addEventListener('resize', () => { this.fit(); this.render({ viewport: true, overlay: true }); });
+    on(EVENTS.TAB, (e) => { if (e.detail === 'draw' && this.needsFit) { this.fit(); this.render({ viewport: true, overlay: true }); } });
     this.wrap.addEventListener('dragover', (e) => e.preventDefault());
     this.wrap.addEventListener('drop', async (e) => {
       e.preventDefault();
@@ -768,7 +1173,7 @@ export class Editor {
       b.setAttribute('aria-pressed', String(b.dataset.tool === tool));
     }
     this.wrap.style.cursor = tool === 'select' ? '' : 'crosshair';
-    this.render();
+    this.render({ overlay: true, props: true, layersSelection: true });
   }
 
   /** Put a picture (data URL) on the canvas at its natural size. */
@@ -789,7 +1194,7 @@ export class Editor {
       this.selection.add(node.id);
     }, title || '');
     this.fit();
-    this.render();
+    this.render({ viewport: true, overlay: true });
     emit(EVENTS.SCENE_LOADED);
     return node;
   }
