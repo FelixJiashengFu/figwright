@@ -141,3 +141,112 @@ def test_an_oversized_figure_is_refused_with_a_useful_message(tiny_scene):
         store.save_project(p["id"], huge, snapshot=True)
     assert err.value.code == "too_large"
     assert not store.list_versions(p["id"])
+
+
+def test_list_projects_uses_warm_index_without_reading_project_files(monkeypatch, tiny_scene):
+    p1 = store.create_project("First", tiny_scene)
+    p2 = store.create_project("Second", tiny_scene)
+    assert (projects_dir() / "index.json").is_file()
+
+    def fail_read(pid: str):
+        raise AssertionError(f"_read_project should not be called on warm index (pid={pid})")
+
+    monkeypatch.setattr(store, "_read_project", fail_read)
+    # Warm in-memory cache
+    listed = store.list_projects()
+    assert {p["id"] for p in listed} == {p1["id"], p2["id"]}
+    # Cold in-memory cache (reads index.json from disk, still zero project JSON reads)
+    store._INDEX_CACHE = None
+    listed_cold = store.list_projects()
+    assert listed_cold == listed
+    assert set(listed_cold[0].keys()) == {"id", "name", "kind", "created", "updated", "rev", "width", "height", "nodes"}
+
+
+def test_list_projects_rereads_only_modified_file_when_mtime_or_size_changes(monkeypatch, tiny_scene):
+    import os
+
+    p1 = store.create_project("Unchanged", tiny_scene)
+    p2 = store.create_project("WillEdit", tiny_scene)
+
+    # Modify p2 on disk (size change)
+    p2_path = projects_dir() / f"{p2['id']}.json"
+    doc = json.loads(p2_path.read_text("utf-8"))
+    doc["name"] = "Edited On Disk"
+    p2_path.write_text(json.dumps(doc), encoding="utf-8")
+
+    read_pids: list[str] = []
+    real_read = store._read_project
+
+    def tracked_read(pid: str):
+        read_pids.append(pid)
+        return real_read(pid)
+
+    monkeypatch.setattr(store, "_read_project", tracked_read)
+    listed = store.list_projects()
+    assert read_pids == [p2["id"]]
+    assert next(p for p in listed if p["id"] == p2["id"])["name"] == "Edited On Disk"
+    assert next(p for p in listed if p["id"] == p1["id"])["name"] == "Unchanged"
+
+    # Modify p1 mtime_ns only (same size)
+    read_pids.clear()
+    p1_path = projects_dir() / f"{p1['id']}.json"
+    st = p1_path.stat()
+    os.utime(p1_path, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))
+    store.list_projects()
+    assert read_pids == [p1["id"]]
+
+
+def test_corrupt_index_rebuilds_cleanly(tiny_scene):
+    p = store.create_project("Good", tiny_scene)
+    idx_path = projects_dir() / "index.json"
+    idx_path.write_text("{ corrupt json", encoding="utf-8")
+    store._INDEX_CACHE = None
+    listed = store.list_projects()
+    assert listed == [p]
+    rebuilt = json.loads(idx_path.read_text("utf-8"))
+    assert p["id"] in rebuilt
+
+
+def test_delete_project_removes_index_and_thumbnail(tiny_scene):
+    p = store.create_project("Temp", tiny_scene)
+    idx_path = projects_dir() / "index.json"
+    thumb_path = projects_dir() / "thumbs" / f"{p['id']}.svg"
+    assert thumb_path.is_file()
+    assert p["id"] in json.loads(idx_path.read_text("utf-8"))
+
+    store.delete_project(p["id"])
+    assert not thumb_path.exists()
+    assert p["id"] not in json.loads(idx_path.read_text("utf-8"))
+
+
+def test_externally_deleted_project_is_pruned_from_index(tiny_scene):
+    p1 = store.create_project("Keep", tiny_scene)
+    p2 = store.create_project("RemoveExternally", tiny_scene)
+    (projects_dir() / f"{p2['id']}.json").unlink()
+    listed = store.list_projects()
+    assert [p["id"] for p in listed] == [p1["id"]]
+    idx = json.loads((projects_dir() / "index.json").read_text("utf-8"))
+    assert p1["id"] in idx and p2["id"] not in idx
+
+
+def test_get_thumbnail_uses_cache_and_rebuilds_on_miss(monkeypatch, tiny_scene):
+    p = store.create_project("ThumbTest", tiny_scene)
+    real_read = store._read_project
+    real_render = store.render_svg
+
+    monkeypatch.setattr(store, "_read_project", lambda pid: (_ for _ in ()).throw(AssertionError("should not parse JSON")))
+    monkeypatch.setattr(store, "render_svg", lambda *a, **kw: (_ for _ in ()).throw(AssertionError("should not re-render SVG")))
+    svg_bytes, etag, rev = store.get_thumbnail(p["id"])
+    assert svg_bytes is not None and b"<svg" in svg_bytes
+    assert etag.startswith('"') and etag.endswith('"')
+    assert rev == p["rev"]
+    not_mod, etag2, rev2 = store.get_thumbnail(p["id"], if_none_match=etag)
+    assert not_mod is None and etag2 == etag and rev2 == rev
+
+    # Delete cached thumb -> rebuilds automatically
+    monkeypatch.setattr(store, "_read_project", real_read)
+    monkeypatch.setattr(store, "render_svg", real_render)
+    (projects_dir() / "thumbs" / f"{p['id']}.svg").unlink()
+    rebuilt_bytes, rebuilt_etag, _ = store.get_thumbnail(p["id"])
+    assert rebuilt_bytes == svg_bytes and rebuilt_etag == etag
+    assert (projects_dir() / "thumbs" / f"{p['id']}.svg").is_file()

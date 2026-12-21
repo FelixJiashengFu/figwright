@@ -126,7 +126,7 @@ function finishSave(project, savedRevision) {
   setProject(project);
   status(`${t('saved')} · ${project.name} · ${revision(project.rev)}`);
   toast(t('saved'));
-  refresh();
+  if (document.body.dataset.tab === 'projects') refresh();
 }
 
 async function saveCopy() {

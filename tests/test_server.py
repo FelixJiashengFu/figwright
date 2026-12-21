@@ -8,6 +8,7 @@ much as the first.
 
 from __future__ import annotations
 
+import io
 import json
 import threading
 import time
@@ -438,6 +439,65 @@ def test_a_project_thumbnail_is_an_svg_that_cannot_load_anything(client, tiny_sc
     r = client.get(f"/api/projects/{made['id']}/thumb.svg")
     assert r.status_code == 200 and r.headers["content-type"].startswith("image/svg")
     assert "default-src 'none'" in r.headers["content-security-policy"]
+    assert r.headers["cache-control"] == "private, no-cache"
+    assert r.headers["etag"].startswith('"') and r.headers["etag"].endswith('"')
+
+
+def test_project_thumbnail_supports_revision_caching_etag_304_and_invalidation(client, tiny_scene):
+    made = ok(client.post("/api/projects", json={"name": "x", "scene": tiny_scene}))
+    pid, rev = made["id"], made["rev"]
+
+    # Matching rev -> immutable private cache + strong ETag + CSP
+    r1 = client.get(f"/api/projects/{pid}/thumb.svg?rev={rev}")
+    assert r1.status_code == 200
+    assert r1.headers["cache-control"] == "private, max-age=31536000, immutable"
+    assert "default-src 'none'" in r1.headers["content-security-policy"]
+    etag1 = r1.headers["etag"]
+    assert etag1.startswith('"') and etag1.endswith('"')
+
+    # Matching If-None-Match -> 304 Not Modified
+    r_304 = client.get(f"/api/projects/{pid}/thumb.svg?rev={rev}", headers={"If-None-Match": etag1})
+    assert r_304.status_code == 304
+    assert r_304.content == b""
+    assert r_304.headers["etag"] == etag1
+    assert r_304.headers["cache-control"] == "private, max-age=31536000, immutable"
+    assert "default-src 'none'" in r_304.headers["content-security-policy"]
+
+    # Stale rev -> private, no-cache
+    r_stale = client.get(f"/api/projects/{pid}/thumb.svg?rev={rev + 99}")
+    assert r_stale.status_code == 200
+    assert r_stale.headers["cache-control"] == "private, no-cache"
+
+    # Save modified scene -> rev bumps, ETag changes, fresh SVG returned even with old If-None-Match
+    updated_scene = json.loads(json.dumps(tiny_scene))
+    updated_scene["nodes"][0]["text"] = "FreshLabel"
+    saved = ok(client.put(f"/api/projects/{pid}", json={"scene": updated_scene, "base_rev": rev}))
+    assert saved["rev"] == rev + 1
+
+    r2 = client.get(f"/api/projects/{pid}/thumb.svg?rev={saved['rev']}", headers={"If-None-Match": etag1})
+    assert r2.status_code == 200
+    assert r2.headers["cache-control"] == "private, max-age=31536000, immutable"
+    assert r2.headers["etag"] != etag1
+    assert "FreshLabel" in r2.text
+
+    # Old rev query param is now stale -> private, no-cache
+    r_old_rev = client.get(f"/api/projects/{pid}/thumb.svg?rev={rev}")
+    assert r_old_rev.status_code == 200
+    assert r_old_rev.headers["cache-control"] == "private, no-cache"
+
+
+def test_warm_project_thumbnail_serves_cached_bytes_without_reparsing(client, monkeypatch, tiny_scene):
+    from figwright import store
+
+    made = ok(client.post("/api/projects", json={"name": "warm", "scene": tiny_scene}))
+    monkeypatch.setattr(store, "_read_project", lambda pid: (_ for _ in ()).throw(AssertionError("should not parse JSON")))
+    monkeypatch.setattr(store, "render_svg", lambda *a, **kw: (_ for _ in ()).throw(AssertionError("should not re-render SVG")))
+
+    r = client.get(f"/api/projects/{made['id']}/thumb.svg?rev={made['rev']}")
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("image/svg")
+    assert r.headers["cache-control"] == "private, max-age=31536000, immutable"
+    assert "<svg" in r.text
 
 
 def test_a_project_can_be_duplicated_and_deleted(client, tiny_scene):

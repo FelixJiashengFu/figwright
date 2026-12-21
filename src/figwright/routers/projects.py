@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Request
 from fastapi.responses import Response
 
-from .. import render, store
+from .. import store
 from .common import ApiError, _json, _scene, call
 
 router = APIRouter()
@@ -50,16 +50,17 @@ def project_duplicate(pid: str) -> dict:
 
 
 @router.get("/api/projects/{pid}/thumb.svg")
-def project_thumb(pid: str) -> Response:
-    scene = store.load_project(pid)["scene"]
-    return Response(
-        render.render_svg(scene, embed_scene=False),
-        media_type="image/svg+xml",
-        headers={
-            "Content-Security-Policy": "default-src 'none'; img-src data:; style-src 'unsafe-inline'",
-            "Cache-Control": "no-store",
-        },
-    )
+def project_thumb(pid: str, request: Request, rev: str | None = None) -> Response:
+    svg_bytes, etag, current_rev = store.get_thumbnail(pid, if_none_match=request.headers.get("if-none-match"))
+    cache_control = "private, max-age=31536000, immutable" if (rev is not None and rev == str(current_rev)) else "private, no-cache"
+    headers = {
+        "Content-Security-Policy": "default-src 'none'; img-src data:; style-src 'unsafe-inline'",
+        "Cache-Control": cache_control,
+        "ETag": etag,
+    }
+    if svg_bytes is None:
+        return Response(status_code=304, headers=headers)
+    return Response(svg_bytes, media_type="image/svg+xml", headers=headers)
 
 
 @router.get("/api/projects/{pid}/versions")
