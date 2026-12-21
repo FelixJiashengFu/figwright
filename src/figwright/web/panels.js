@@ -246,40 +246,185 @@ export function syncPropsCoords(ed) {
 export function syncLayerSelection(ed) {
   if (!ed._layerRows) { drawLayers(ed); return; }
   for (const [id, row] of ed._layerRows) {
-    row.classList.toggle('on', ed.selection.has(id));
+    const selected = ed.selection.has(id);
+    row.classList.toggle('on', selected);
+    const selectBtn = row.querySelector?.('.layer-select');
+    if (selectBtn) selectBtn.setAttribute('aria-pressed', String(selected));
   }
 }
 
 export function drawLayers(ed) {
   const box = document.getElementById('layers');
   if (!box) return;
+  const active = document.activeElement;
+  const restore = active && box.contains(active) && active.dataset?.layerId
+    ? { id: active.dataset.layerId, act: active.dataset.layerAct || 'select' }
+    : null;
   box.replaceChildren();
   const rows = new Map();
   ed._layerRows = rows;
   const zh = getLang() === 'zh';
   const nodes = [...(ed.scene.nodes || [])].reverse();
+  const edges = ed.scene.edges || [];
+  if (!nodes.length && !edges.length) {
+    box.append(el('p', { class: 'note', text: zh ? '还是空的。左边写一句话，或者挑个模板。' : 'Empty. Describe a figure on the left, or pick a template.' }));
+    return;
+  }
+
+  const list = el('ul', { class: 'layer-list' });
+  const moveRow = (row, delta, act) => {
+    const rows = [...list.children];
+    const next = rows[rows.indexOf(row) + delta];
+    if (!next) return;
+    const target = next.querySelector(`button[data-layer-act="${act}"]`) || next.querySelector('.layer-select');
+    if (target) target.focus();
+  };
+  const onRowKey = (row, act, id) => (e) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); moveRow(row, 1, act); return; }
+    if (e.key === 'ArrowUp') { e.preventDefault(); moveRow(row, -1, act); return; }
+    if (act === 'select' && e.shiftKey && (e.key === 'Enter' || e.key === ' ')) {
+      e.preventDefault();
+      ed.select(id, true);
+    }
+  };
+
   for (const n of nodes) {
-    const layerName = (n.text || '').split('\n')[0] || n.id;
-    const row = el('div', { class: `layer${ed.selection.has(n.id) ? ' on' : ''}`, onclick: (e) => ed.select(n.id, e.shiftKey) });
-    row.append(el('span', { class: 'kind', text: name('node', n.type) }));
-    row.append(el('span', { class: 't', text: layerName }));
-    row.append(toggleButton(n.hidden ? '○' : '●', t('layer.visible', { name: layerName }), !n.hidden, (e) => {
-      e.stopPropagation();
-      ed.change(() => { n.hidden = !n.hidden; });
-    }));
-    row.append(toggleButton(n.locked ? '🔒' : '🔓', t('layer.lock', { name: layerName }), Boolean(n.locked), (e) => {
-      e.stopPropagation();
-      ed.change(() => { n.locked = !n.locked; });
-    }));
+    const label = (n.text || '').split('\n')[0] || n.id;
+    const selected = ed.selection.has(n.id);
+    const row = el('li', { class: `layer${selected ? ' on' : ''}` });
+    const selectBtn = el('button', {
+      type: 'button', class: 'layer-select',
+      'aria-pressed': String(selected),
+      'data-layer-id': n.id, 'data-layer-act': 'select',
+      onclick: (e) => ed.select(n.id, e.shiftKey),
+      onkeydown: onRowKey(row, 'select', n.id),
+    }, [
+      el('span', { class: 'kind', text: name('node', n.type) }),
+      el('span', { class: 't', text: label }),
+    ]);
+    const hideLabel = t('layer.hide', { name: label });
+    const hideBtn = el('button', {
+      type: 'button', class: 'layer-act',
+      text: n.hidden ? '○' : '●',
+      'aria-pressed': String(Boolean(n.hidden)),
+      'aria-label': hideLabel, title: hideLabel,
+      'data-layer-id': n.id, 'data-layer-act': 'hide',
+      onclick: () => ed.change(() => { n.hidden = !n.hidden; }),
+      onkeydown: onRowKey(row, 'hide', n.id),
+    });
+    const lockLabel = t('layer.lock', { name: label });
+    const lockBtn = el('button', {
+      type: 'button', class: 'layer-act',
+      text: n.locked ? '🔒' : '🔓',
+      'aria-pressed': String(Boolean(n.locked)),
+      'aria-label': lockLabel, title: lockLabel,
+      'data-layer-id': n.id, 'data-layer-act': 'lock',
+      onclick: () => ed.change(() => { n.locked = !n.locked; }),
+      onkeydown: onRowKey(row, 'lock', n.id),
+    });
+    row.append(selectBtn, hideBtn, lockBtn);
     rows.set(n.id, row);
-    box.append(row);
+    list.append(row);
   }
-  for (const e of ed.scene.edges || []) {
-    const row = el('div', { class: `layer${ed.selection.has(e.id) ? ' on' : ''}`, onclick: (ev) => ed.select(e.id, ev.shiftKey) });
-    row.append(el('span', { class: 'kind', text: zh ? '连线' : 'edge' }));
-    row.append(el('span', { class: 't', text: e.label || `${e.from} → ${e.to}` }));
+  for (const e of edges) {
+    const label = e.label || `${e.from} → ${e.to}`;
+    const selected = ed.selection.has(e.id);
+    const row = el('li', { class: `layer${selected ? ' on' : ''}` });
+    const selectBtn = el('button', {
+      type: 'button', class: 'layer-select',
+      'aria-pressed': String(selected),
+      'data-layer-id': e.id, 'data-layer-act': 'select',
+      onclick: (ev) => ed.select(e.id, ev.shiftKey),
+      onkeydown: onRowKey(row, 'select', e.id),
+    }, [
+      el('span', { class: 'kind', text: t('layer.edge') || (zh ? '连线' : 'edge') }),
+      el('span', { class: 't', text: label }),
+    ]);
+    row.append(selectBtn);
     rows.set(e.id, row);
-    box.append(row);
+    list.append(row);
   }
-  if (!box.children.length) box.append(el('p', { class: 'note', text: zh ? '还是空的。左边写一句话，或者挑个模板。' : 'Empty. Describe a figure on the left, or pick a template.' }));
+  box.append(list);
+
+  if (restore) {
+    const match = [...box.querySelectorAll('button[data-layer-id]')].find(
+      (btn) => btn.dataset.layerId === restore.id && btn.dataset.layerAct === restore.act,
+    );
+    if (match) match.focus();
+  }
+}
+
+const CONNECT_SIDES = ['', 'top', 'right', 'bottom', 'left'];
+
+function updateConnectState() {
+  const from = document.getElementById('connect-from');
+  const to = document.getElementById('connect-to');
+  const go = document.getElementById('connect-go');
+  if (!from || !to || !go) return;
+  go.disabled = !from.value || !to.value || from.value === to.value;
+}
+
+export function setupConnect(ed) {
+  const from = document.getElementById('connect-from');
+  const to = document.getElementById('connect-to');
+  const fromSide = document.getElementById('connect-from-side');
+  const toSide = document.getElementById('connect-to-side');
+  const go = document.getElementById('connect-go');
+  if (!from || !to || !fromSide || !toSide || !go) return;
+  from.addEventListener('change', updateConnectState);
+  to.addEventListener('change', updateConnectState);
+  go.addEventListener('click', () => {
+    if (!from.value || !to.value || from.value === to.value) return;
+    ed.addEdge(from.value, to.value, fromSide.value || null, toSide.value || null);
+  });
+}
+
+export function drawConnect(ed) {
+  const from = document.getElementById('connect-from');
+  const to = document.getElementById('connect-to');
+  const fromSide = document.getElementById('connect-from-side');
+  const toSide = document.getElementById('connect-to-side');
+  const go = document.getElementById('connect-go');
+  if (!from || !to || !fromSide || !toSide || !go) return;
+
+  const nodes = ed.scene.nodes || [];
+  const ids = new Set(nodes.map((n) => n.id));
+  const prevFrom = ids.has(from.value) ? from.value : '';
+  const prevTo = ids.has(to.value) ? to.value : '';
+  const prevFromSide = fromSide.value || '';
+  const prevToSide = toSide.value || '';
+
+  const fillNodes = (sel) => {
+    sel.replaceChildren();
+    for (const n of nodes) {
+      const text = (n.text || '').split('\n')[0].trim();
+      const label = text ? `${text} (${n.id})` : n.id;
+      sel.append(el('option', { value: n.id, text: label }));
+    }
+  };
+  fillNodes(from);
+  fillNodes(to);
+
+  if (nodes.length) {
+    const selectedNode = nodes.find((n) => ed.selection.has(n.id));
+    from.value = prevFrom || selectedNode?.id || nodes[0].id;
+    const alt = nodes.find((n) => n.id !== from.value);
+    to.value = (prevTo && prevTo !== from.value) ? prevTo : (alt ? alt.id : nodes[0].id);
+  }
+
+  const sideLabel = (s) => t(`connect.side.${s || 'auto'}`);
+  const fillSides = (sel, current) => {
+    sel.replaceChildren();
+    for (const s of CONNECT_SIDES) sel.append(el('option', { value: s, text: sideLabel(s), selected: s === current }));
+    sel.value = current;
+  };
+  fillSides(fromSide, prevFromSide);
+  fillSides(toSide, prevToSide);
+
+  const disabled = nodes.length < 2;
+  from.disabled = disabled;
+  to.disabled = disabled;
+  fromSide.disabled = disabled;
+  toSide.disabled = disabled;
+  updateConnectState();
 }

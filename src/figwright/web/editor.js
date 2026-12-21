@@ -11,7 +11,7 @@ import { themeById } from './styles.js';
 import { getLang, t } from './i18n.js';
 import * as S from './scene.js';
 import { say } from './notes.js';
-import { drawProps, drawLayers, syncPropsCoords, syncLayerSelection } from './panels.js';
+import { drawProps, drawLayers, drawConnect, setupConnect, syncPropsCoords, syncLayerSelection } from './panels.js';
 import { importFigure } from './projects.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -43,6 +43,7 @@ export class Editor {
     this.checkSequence = 0;
     this.needsFit = false;
     this.drag = null;
+    this.connectFrom = null;
     this.nodeEls = new Map();
     this.edgeEls = new Map();
     this.nodeById = Object.create(null);
@@ -87,6 +88,7 @@ export class Editor {
 
   load(scene, opts = {}) {
     if (!opts.keepSelection) this.selection.clear();
+    this.connectFrom = null;
     if (opts.silent || opts.fresh) {
       this.undoStack.length = 0;
       this.redoStack.length = 0;
@@ -186,6 +188,7 @@ export class Editor {
     this.rebuildIndices();
     this.revision = previous.revision;
     this.selection.clear();
+    this.connectFrom = null;
     this.render();
     this.checkLater();
   }
@@ -356,6 +359,7 @@ export class Editor {
     if (sizeLabel) sizeLabel.textContent = `${Math.round(sc.width)} × ${Math.round(sc.height)} px`;
     const zoomLabel = document.getElementById('zoom-label');
     if (zoomLabel) zoomLabel.textContent = `${Math.round(this.zoom * 100)}%`;
+    drawConnect(this);
   }
 
   syncOverlay() {
@@ -367,6 +371,7 @@ export class Editor {
   reconcileFull() {
     const sc = this.scene;
     this.rebuildIndices();
+    if (this.connectFrom && !this.nodeById[this.connectFrom.node]) this.connectFrom = null;
     if (this.currentTheme !== sc.style.theme) {
       this.currentTheme = sc.style.theme;
       emit(EVENTS.THEME, this.currentTheme);
@@ -602,15 +607,24 @@ export class Editor {
         parts.push('</g>');
       }
     }
-    if (this.tool === 'connect' && this.hover) {
-      const node = this.nodeById[this.hover];
-      if (node) {
-        const portR = 5 * k;
-        const portHitR = 12 * k;
+    if (this.tool === 'connect') {
+      const portIds = new Set();
+      if (this.hover) portIds.add(this.hover);
+      if (this.connectFrom?.node) portIds.add(this.connectFrom.node);
+      for (const id of this.selection) {
+        if (!this.isEdge(id)) portIds.add(id);
+      }
+      const portR = 5 * k;
+      const portHitR = 12 * k;
+      for (const id of portIds) {
+        const node = this.nodeById[id];
+        if (!node || node.hidden) continue;
         for (const side of ['top', 'right', 'bottom', 'left']) {
           const [px, py] = S.sideAnchor(node, side, 0);
+          const active = (this.drag && this.drag.node === node.id && this.drag.side === side)
+            || (this.connectFrom && this.connectFrom.node === node.id && this.connectFrom.side === side);
           parts.push(`<circle class="port-hit" data-port="${side}" data-node="${node.id}" cx="${px}" cy="${py}" r="${portHitR}"/>`);
-          parts.push(`<circle class="port${this.drag && this.drag.side === side ? ' on' : ''}" data-port="${side}" data-node="${node.id}" cx="${px}" cy="${py}" r="${portR}" stroke-width="${1.5 * k}"/>`);
+          parts.push(`<circle class="port${active ? ' on' : ''}" data-port="${side}" data-node="${node.id}" cx="${px}" cy="${py}" r="${portR}" stroke-width="${1.5 * k}"/>`);
         }
       }
     }
@@ -928,7 +942,7 @@ export class Editor {
       if (port) {
         const from = e.target.dataset.node;
         const [px, py] = S.sideAnchor(this.byId(from), port, 0);
-        this.drag = { kind: 'connect', node: from, side: port, from: [px, py], to: [x, y] };
+        this.drag = { kind: 'connect', node: from, side: port, from: [px, py], to: [x, y], startClient: [e.clientX, e.clientY], moved: false };
         capture();
         return;
       }
@@ -948,8 +962,11 @@ export class Editor {
       if (this.tool === 'connect') {
         if (hit && !this.isEdge(hit)) {
           const node = this.byId(hit);
-          this.drag = { kind: 'connect', node: hit, side: null, from: S.center(node), to: [x, y] };
+          this.drag = { kind: 'connect', node: hit, side: null, from: S.center(node), to: [x, y], startClient: [e.clientX, e.clientY], moved: false };
           capture();
+        } else if (this.connectFrom) {
+          this.connectFrom = null;
+          this.render();
         }
         return;
       }
@@ -1040,6 +1057,7 @@ export class Editor {
       }
       if (d.kind === 'marquee') { d.x1 = x; d.y1 = y; this.scheduleFrame({ overlay: true }); return; }
       if (d.kind === 'connect') {
+        if (d.startClient && Math.hypot(e.clientX - d.startClient[0], e.clientY - d.startClient[1]) > 4) d.moved = true;
         this._pendingPointer = { kind: 'connect-drag', clientX: e.clientX, clientY: e.clientY };
         this.scheduleFrame();
       }
@@ -1069,10 +1087,32 @@ export class Editor {
         const [x, y] = this.toScene(e.clientX, e.clientY);
         const port = document.elementFromPoint(e.clientX, e.clientY)?.dataset;
         const target = port?.port ? port.node : this.pick(x, y, { includeEdges: false });
-        const side = port?.port;
+        const side = port?.port || null;
         this.hover = null;
-        if (target && !this.isEdge(target) && target !== d.node) this.addEdge(d.node, target, d.side, side);
-        else this.render({ overlay: true });
+        if (target && !this.isEdge(target) && target !== d.node) {
+          this.connectFrom = null;
+          this.addEdge(d.node, target, d.side, side);
+        } else if (!d.moved || target === d.node) {
+          if (this.connectFrom && this.connectFrom.node !== d.node) {
+            const src = this.connectFrom;
+            this.connectFrom = null;
+            this.addEdge(src.node, d.node, src.side, d.side);
+          } else if (this.connectFrom && this.connectFrom.node === d.node) {
+            if (d.side && d.side !== this.connectFrom.side) this.connectFrom.side = d.side;
+            else this.connectFrom = null;
+            this.render({ overlay: true });
+          } else {
+            this.connectFrom = { node: d.node, side: d.side };
+            this.selection.clear();
+            this.selection.add(d.node);
+            const node = this.byId(d.node);
+            const label = (node?.text || '').split('\n')[0] || d.node;
+            status(t('connect.pickTarget', { name: label }));
+            this.render({ overlay: true, props: true, layersSelection: true });
+          }
+        } else {
+          this.render({ overlay: true });
+        }
         return;
       }
       if (d.before && d.before.scene !== JSON.stringify(this.scene)) {
@@ -1146,7 +1186,7 @@ export class Editor {
       }
       if (mod && e.key.toLowerCase() === 'g') { e.preventDefault(); e.shiftKey ? this.ungroup() : this.group(); return; }
       if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); this.remove([...this.selection]); return; }
-      if (e.key === 'Escape') { this.selection.clear(); this.setTool('select'); return; }
+      if (e.key === 'Escape') { this.connectFrom = null; this.selection.clear(); this.setTool('select'); return; }
       if (e.key === 'Enter' && this.selection.size === 1) { e.preventDefault(); this.editText([...this.selection][0]); return; }
       if (['v', 'c', 't', 'n'].includes(e.key.toLowerCase()) && !mod) {
         this.setTool({ v: 'select', c: 'connect', t: 'text', n: 'note' }[e.key.toLowerCase()]);
@@ -1194,11 +1234,13 @@ export class Editor {
       const file = e.dataTransfer.files[0];
       if (file) await importFigure(file);
     });
+    setupConnect(this);
   }
 
   setTool(tool) {
     this.tool = tool;
     this.hover = null;
+    this.connectFrom = null;
     for (const b of document.querySelectorAll('#toolbar button[data-tool]')) {
       b.classList.toggle('on', b.dataset.tool === tool);
       b.setAttribute('aria-pressed', String(b.dataset.tool === tool));
