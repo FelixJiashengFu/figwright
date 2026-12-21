@@ -17,7 +17,8 @@ from urllib.parse import unquote
 import pytest
 from fastapi.testclient import TestClient
 
-from figwright import chart_project, plot, scene as S
+from figwright import chart_project, plot
+from figwright import scene as S
 from figwright.server import TOKEN_HEADER, ApiError, Jobs, TableStore, create_app
 
 HOME_URL = "http://127.0.0.1:8765"  # the server only answers to a local address

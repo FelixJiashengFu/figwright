@@ -251,7 +251,7 @@ function flushRaf() {
 
 const here = dirname(fileURLToPath(import.meta.url));
 const webDir = join(here, '..', '..', 'src', 'figwright', 'web');
-const { state } = await import(pathToFileURL(join(webDir, 'app.js')).href);
+const { state } = await import(pathToFileURL(join(webDir, 'core', 'state.js')).href);
 const { Editor } = await import(pathToFileURL(join(webDir, 'editor.js')).href);
 
 state.meta = {
@@ -328,7 +328,9 @@ function assertSynchronized(label) {
     assert.ok(ed.edgesByNode.get(e.to)?.has(e), `${label}: edgesByNode[${e.to}] has ${e.id}`);
   }
   const layersBox = byId.get('layers');
-  assert.equal(layersBox.children.length, sc.nodes.length + sc.edges.length, `${label}: layers row count`);
+  const layerList = layersBox.children[0];
+  const layerRows = layerList?.tag === 'ul' || layerList?.tagName?.toLowerCase() === 'ul' ? layerList.children : layersBox.children;
+  assert.equal(layerRows.length, sc.nodes.length + sc.edges.length, `${label}: layers row count`);
 }
 
 ed.load(makeTestScene(), { silent: true });

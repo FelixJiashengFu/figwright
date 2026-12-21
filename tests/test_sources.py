@@ -101,7 +101,7 @@ def test_corrupted_docx_deflate_stream_raises_source_error():
     # Corrupt compressed payload bytes right after the local file header + filename.
     data_offset = 30 + len(b"word/document.xml")
     raw[data_offset : data_offset + 8] = b"\xff\xfe\xfd\xfc\xfb\xfa\xf9\xf8"
-    with pytest.raises(sources.SourceError, match="does not look like a .docx"):
+    with pytest.raises(sources.SourceError, match=r"does not look like a \.docx"):
         sources.extract_text("corrupt.docx", bytes(raw))
 
 

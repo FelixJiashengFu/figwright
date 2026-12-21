@@ -13,6 +13,7 @@ const BROWSER_GLOBALS = {
   DOMParser: "readonly",
   Element: "readonly",
   Event: "readonly",
+  EventTarget: "readonly",
   File: "readonly",
   FileReader: "readonly",
   FormData: "readonly",
@@ -66,7 +67,7 @@ export default [
     ignores: ["src/figwright/web/vendor/**"],
   },
   {
-    files: ["src/figwright/web/*.js"],
+    files: ["src/figwright/web/*.js", "src/figwright/web/core/*.js"],
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: "module",

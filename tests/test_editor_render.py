@@ -18,6 +18,6 @@ pytestmark = pytest.mark.skipif(not node, reason="node is not installed")
 
 
 def test_editor_incremental_patching_and_sync():
-    proc = subprocess.run([node, str(SCRIPT)], capture_output=True, text=True, timeout=60)
+    proc = subprocess.run([node, str(SCRIPT)], check=False, capture_output=True, text=True, timeout=60)
     assert proc.returncode == 0, f"stdout:\n{proc.stdout}\nstderr:\n{proc.stderr}"
     assert "ALL EDITOR PATCHING TESTS PASSED" in proc.stdout

@@ -2,21 +2,21 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 import re
+from pathlib import Path
 
 WEB = Path(__file__).resolve().parents[1] / "src" / "figwright" / "web"
 
 
 def test_native_modal_dialog_shell_and_focusable_selectors():
     html = (WEB / "index.html").read_text(encoding="utf-8")
-    app_js = (WEB / "app.js").read_text(encoding="utf-8")
+    dom_js = (WEB / "core" / "dom.js").read_text(encoding="utf-8")
     css = (WEB / "style.css").read_text(encoding="utf-8")
 
     assert '<dialog class="dialog" id="dialog"' in html
     assert 'id="overlay"' not in html
-    assert "box.showModal()" in app_js
-    assert "summary" in app_js and '[tabindex]:not([tabindex="-1"])' in app_js
+    assert "box.showModal()" in dom_js
+    assert "summary" in dom_js and '[tabindex]:not([tabindex="-1"])' in dom_js
     assert ".dialog::backdrop" in css
     assert ".dialog:has(.proof-body)" in css
 

@@ -67,7 +67,7 @@ def test_web_modules_have_no_circular_dependencies():
             dep_state = state.get(dep, 0)
             if dep_state == 1:
                 idx = stack.index(dep)
-                cycle = [p.relative_to(WEB_DIR).as_posix() for p in stack[idx:] + [dep]]
+                cycle = [p.relative_to(WEB_DIR).as_posix() for p in [*stack[idx:], dep]]
                 cycles.append(" -> ".join(cycle))
             elif dep_state == 0:
                 dfs(dep)
@@ -87,6 +87,7 @@ def test_web_node_unit_tests():
     assert test_files, "expected Node test files under tests/web/"
     proc = subprocess.run(
         [NODE, "--test", *test_files],
+        check=False,
         capture_output=True,
         text=True,
         timeout=60,

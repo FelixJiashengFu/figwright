@@ -917,7 +917,7 @@ def _parse_plot_params(prompt: str, columns: list[dict]) -> dict[str, Any]:
     for cname in col_names:
         esc = re.escape(cname)
         if any(
-            re.search(pat, text, re.I)
+            re.search(pat, text, re.IGNORECASE)
             for pat in (
                 rf"(?<![xy]\s)(?<![xy]-)(?<!axis\s)\blabels?\s*(?:column|col)?\s*(?:by|with|from|using|as|to|=|:)?\s*[\"“「']?{esc}[\"”」']?(?!\w)",
                 rf"\buse\s+[\"“「']?{esc}[\"”」']?\s+(?:as|for)\s+(?:point\s+)?labels?\b",
@@ -1011,11 +1011,11 @@ _PLOT_EDIT_KEYS = ("stats", "error", "logy", "logx", "fit")
 _FILTER_INTENT_RE = re.compile(
     r"\b(?:filter|subset|only|keep|exclude|without|where|top\s+\d+|first\s+\d+|above|below|greater|less|between)\b"
     r"|筛选|过滤|只看|只保留|仅保留|排除|去掉.*组|大于|小于|高于|低于|前\s*\d+",
-    re.I,
+    re.IGNORECASE,
 )
 _CLEAR_FILTER_RE = re.compile(
     r"(?:clear|remove|reset|no|drop)\s+(?:all\s+)?filters?|(?:清除|取消|去掉|重置)(?:所有|全部)?筛选",
-    re.I,
+    re.IGNORECASE,
 )
 
 
@@ -1035,25 +1035,24 @@ def _parse_offline_filters(prompt: str, columns: list[dict], current: dict | Non
     # 1. Numeric range: "<col> between A and B" or "<col> >= A" / "<= B" / "> A" / "< B"
     for col in sorted(num_cols, key=len, reverse=True):
         esc = re.escape(col)
-        m = re.search(rf"{esc}\s*(?:between|介于|在)\s*([+-]?\d+(?:\.\d+)?)\s*(?:and|to|~|-|到|和|至)\s*([+-]?\d+(?:\.\d+)?)", text, re.I)
+        m = re.search(rf"{esc}\s*(?:between|介于|在)\s*([+-]?\d+(?:\.\d+)?)\s*(?:and|to|~|-|到|和|至)\s*([+-]?\d+(?:\.\d+)?)", text, re.IGNORECASE)
         if m:
             lo, hi = float(m.group(1)), float(m.group(2))
             if lo <= hi:
                 found.append({"column": col, "op": "range", "min": lo, "max": hi})
                 continue
         lo = hi = None
-        m_lo = re.search(rf"{esc}\s*(?:>=|>|≥|above|greater than|over|at least|大于等于|大于|高于|不低于|>=)\s*([+-]?\d+(?:\.\d+)?)", text, re.I)
-        m_hi = re.search(rf"{esc}\s*(?:<=|<|≤|below|less than|under|at most|小于等于|小于|低于|不超过|<=)\s*([+-]?\d+(?:\.\d+)?)", text, re.I)
+        m_lo = re.search(rf"{esc}\s*(?:>=|>|≥|above|greater than|over|at least|大于等于|大于|高于|不低于|>=)\s*([+-]?\d+(?:\.\d+)?)", text, re.IGNORECASE)
+        m_hi = re.search(rf"{esc}\s*(?:<=|<|≤|below|less than|under|at most|小于等于|小于|低于|不超过|<=)\s*([+-]?\d+(?:\.\d+)?)", text, re.IGNORECASE)
         if m_lo:
             lo = float(m_lo.group(1))
         if m_hi:
             hi = float(m_hi.group(1))
-        if lo is not None or hi is not None:
-            if lo is None or hi is None or lo <= hi:
-                found.append({"column": col, "op": "range", "min": lo, "max": hi})
+        if (lo is not None or hi is not None) and (lo is None or hi is None or lo <= hi):
+            found.append({"column": col, "op": "range", "min": lo, "max": hi})
 
     # 2. Top N rows or categories: "top 10", "first 20 rows", "前 10 行"
-    m_top = re.search(r"(?:\b(?:top|first)\s+(\d+)(?:\s+(rows?|groups?|categories?))?\b|前\s*(\d+)\s*(行|个?分组|个?类别)?)", text, re.I)
+    m_top = re.search(r"(?:\b(?:top|first)\s+(\d+)(?:\s+(rows?|groups?|categories?))?\b|前\s*(\d+)\s*(行|个?分组|个?类别)?)", text, re.IGNORECASE)
     if m_top:
         n = int(m_top.group(1) or m_top.group(3))
         unit = (m_top.group(2) or m_top.group(4) or "").lower()
@@ -1066,13 +1065,13 @@ def _parse_offline_filters(prompt: str, columns: list[dict], current: dict | Non
     # 3. Categorical inclusion / exclusion: "col = a, b", "col != a", or "only/keep/exclude <vals>"
     for col in sorted(all_cols, key=len, reverse=True):
         esc = re.escape(col)
-        m_ne = re.search(rf"{esc}\s*(?:!=|not in|排除)\s*([^\.;；\n]+)", text, re.I)
+        m_ne = re.search(rf"{esc}\s*(?:!=|not in|排除)\s*([^\.;；\n]+)", text, re.IGNORECASE)
         if m_ne:
             vals = [v.strip(" '\"“”「」") for v in re.split(r"[,，、]|\band\b|\bor\b|和|与", m_ne.group(1)) if v.strip(" '\"“”「」")]
             if vals:
                 found.append({"column": col, "op": "not_in", "values": vals})
                 continue
-        m_eq = re.search(rf"{esc}\s*(?:=|==|\bin\b)\s*([^\.;；\n]+)", text, re.I)
+        m_eq = re.search(rf"{esc}\s*(?:=|==|\bin\b)\s*([^\.;；\n]+)", text, re.IGNORECASE)
         if m_eq:
             raw_rhs = m_eq.group(1).strip()
             if not re.match(r"^[<>]", raw_rhs):
@@ -1085,12 +1084,12 @@ def _parse_offline_filters(prompt: str, columns: list[dict], current: dict | Non
             ("not_in", r"(?:\b(?:exclude|without)\b|排除)\s+([^\.;；\n]+)"),
             ("in", r"(?:\b(?:only|keep)\b|只保留|仅保留|只看)\s+([^\.;；\n]+)"),
         ):
-            m = re.search(pat, text, re.I)
+            m = re.search(pat, text, re.IGNORECASE)
             if not m:
                 continue
-            rhs = re.sub(r"^(?:rows?\s+where|groups?|categories?)\s+", "", m.group(1).strip(), flags=re.I)
+            rhs = re.sub(r"^(?:rows?\s+where|groups?|categories?)\s+", "", m.group(1).strip(), flags=re.IGNORECASE)
             # Ignore phrases that are actually chart-setting toggles like "without error bars" or "without points"
-            if re.match(r"^(?:error ?bars?|stats?|significan|points?|dots?|brackets?|log|误差|显著|散点|数据点)", rhs, re.I):
+            if re.match(r"^(?:error ?bars?|stats?|significan|points?|dots?|brackets?|log|误差|显著|散点|数据点)", rhs, re.IGNORECASE):
                 continue
             vals = [v.strip(" '\"“”「」") for v in re.split(r"[,，、]|\band\b|\bor\b|和|与", rhs) if v.strip(" '\"“”「」")]
             if not vals:
@@ -1111,7 +1110,7 @@ def _parse_offline_filters(prompt: str, columns: list[dict], current: dict | Non
     if found:
         return found, False
     # Check if the user asked to filter something we couldn't parse (ignoring non-filter "without error bars/points/stats").
-    cleaned = re.sub(r"(?:no|without|remove)\s+(?:error ?bars?|stats?|significan\w*|points?|dots?|brackets?|log\w*)", "", text, flags=re.I)
+    cleaned = re.sub(r"(?:no|without|remove)\s+(?:error ?bars?|stats?|significan\w*|points?|dots?|brackets?|log\w*)", "", text, flags=re.IGNORECASE)
     if _FILTER_INTENT_RE.search(cleaned):
         return None, True
     return None, False

@@ -165,6 +165,7 @@ def test_ids_in_the_svg_are_unique(flow):
 
 def _png_center_pixel(png_data: bytes) -> tuple[int, int, int, int]:
     from io import BytesIO
+
     from PIL import Image
 
     with Image.open(BytesIO(png_data)) as im:
@@ -174,7 +175,9 @@ def _png_center_pixel(png_data: bytes) -> tuple[int, int, int, int]:
 
 def _imported_png_bytes(svg: str) -> tuple[int, bytes | None]:
     import base64
+
     from fastapi.testclient import TestClient
+
     from figwright.server import create_app
 
     with TestClient(create_app(), base_url="http://127.0.0.1:8765") as client:
@@ -293,6 +296,7 @@ def test_sanitizer_strips_event_handlers_disallowed_elements_and_css_external_re
 def test_valid_svg_with_local_refs_and_raster_data_uri_renders_cleanly():
     import base64
     from io import BytesIO
+
     from PIL import Image
 
     buf = BytesIO()

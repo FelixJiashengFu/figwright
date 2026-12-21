@@ -127,9 +127,7 @@ def _is_forbidden_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     if ip.is_link_local or ip.is_multicast or ip.is_unspecified:
         return True
     # Python's ipaddress module marks ::1 as is_reserved=True; exempt loopback here.
-    if ip.is_reserved and not ip.is_loopback:
-        return True
-    return False
+    return bool(ip.is_reserved and not ip.is_loopback)
 
 
 def _is_blocked_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address, *, allow_local: bool = False) -> bool:
@@ -142,7 +140,7 @@ def _is_blocked_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address, *, allow_l
 
 def _is_local(host: str) -> bool:
     h = host.strip().lower().rstrip(".")
-    if h in ("localhost", "host.docker.internal") or h.endswith(".localhost") or h.endswith(".local"):
+    if h in ("localhost", "host.docker.internal") or h.endswith((".localhost", ".local")):
         return True
     ip = _parse_ip(h)
     if ip is None or _is_forbidden_ip(ip):

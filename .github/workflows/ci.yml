@@ -28,13 +28,14 @@ jobs:
         run: ruff check src tests scripts
 
       - name: Lint JavaScript
-        run: npx --yes eslint@10 src/figwright/web/*.js
+        run: npx --yes eslint@10 src/figwright/web/*.js src/figwright/web/core/*.js
 
       - name: Check file sizes
         run: python scripts/check_file_sizes.py
 
   pytest:
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:

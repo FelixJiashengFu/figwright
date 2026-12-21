@@ -364,8 +364,7 @@ def _client_stream_cm(client: httpx.Client, url: str):
 
     @contextmanager
     def _cm():
-        with client:
-            with client.stream("GET", url, follow_redirects=False) as resp:
-                yield resp
+        with client, client.stream("GET", url, follow_redirects=False) as resp:
+            yield resp
 
     return _cm()

@@ -53,10 +53,10 @@ def test_inline_canvas_editor_has_localized_label():
 
 
 def test_shared_helpers_exported_and_ids_preserved():
-    app_js = (WEB / "app.js").read_text(encoding="utf-8")
+    dom_js = (WEB / "core" / "dom.js").read_text(encoding="utf-8")
     for fn in ("uid", "labeledField", "fieldGroup", "iconButton", "toggleButton"):
-        assert f"export function {fn}(" in app_js
-    assert "heading.id = 'dialog-heading'" in app_js
+        assert f"export function {fn}(" in dom_js
+    assert "heading.id = 'dialog-heading'" in dom_js
 
     imagelab_js = (WEB / "imagelab.js").read_text(encoding="utf-8")
     assert "id = `lab-${c.id}`" in imagelab_js

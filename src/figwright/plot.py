@@ -325,10 +325,10 @@ def parse_filter_expr(expr: str) -> dict:
         if not isinstance(obj, dict):
             raise PlotError("A JSON filter must be an object.")
         return obj
-    m = re.fullmatch(r"top:(\d+)(?::(.+))?", text, re.I)
+    m = re.fullmatch(r"top:(\d+)(?::(.+))?", text, re.IGNORECASE)
     if m:
         return {"op": "top_n", "n": int(m.group(1)), "column": None, "by": m.group(2).strip() if m.group(2) else None}
-    m = re.fullmatch(r"([^:=!<>]+?):top:(\d+)(?::(.+))?", text, re.I)
+    m = re.fullmatch(r"([^:=!<>]+?):top:(\d+)(?::(.+))?", text, re.IGNORECASE)
     if m:
         return {"op": "top_n", "n": int(m.group(2)), "column": m.group(1).strip(), "by": m.group(3).strip() if m.group(3) else None}
     m = re.fullmatch(r"([^=!<>]+?)!=(.+)", text)
@@ -484,7 +484,7 @@ def _describe_filter(rule: dict) -> str:
             return f"{rule['column']} ≥ {lo:g}"
         return f"{rule['column']} ≤ {hi:g}"
     n, cname, by = rule["n"], rule.get("column"), rule.get("by")
-    target = cname if cname else "rows"
+    target = cname or "rows"
     return f"top {n} {target}" + (f" by {by}" if by else "")
 
 
@@ -492,7 +492,7 @@ def apply_filters(df, spec: dict) -> tuple[Any, dict]:
     """Apply canonical spec['filters'] using structured pandas Series operations."""
     import pandas as pd
 
-    total = int(len(df))
+    total = len(df)
     filters = spec.get("filters") or []
     if not filters:
         return df, {"total_rows": total, "kept_rows": total, "rules": [], "active": False}
@@ -544,7 +544,7 @@ def apply_filters(df, spec: dict) -> tuple[Any, dict]:
             else:
                 present = sub[cname].notna()
                 num_col = is_number(sub[cname])
-                labels = sub.loc[present, cname].map(lambda v: _format_value(v, num_col))
+                labels = sub.loc[present, cname].map(lambda v, _n=num_col: _format_value(v, _n))
                 if len(labels):
                     first_order = {lab: idx for idx, lab in enumerate(dict.fromkeys(labels.tolist()))}
                     if by is not None:
@@ -555,14 +555,14 @@ def apply_filters(df, spec: dict) -> tuple[Any, dict]:
                         counts = labels.value_counts(sort=False)
                         ranked = sorted(counts.index.tolist(), key=lambda k: (-int(counts[k]), first_order[k]))
                     keep_cats = set(ranked[:n])
-                    all_labels = sub[cname].map(lambda v: _format_value(v, num_col) if pd.notna(v) else "")
+                    all_labels = sub[cname].map(lambda v, _n=num_col: _format_value(v, _n) if pd.notna(v) else "")
                     sub = sub[present & all_labels.isin(keep_cats)]
                 else:
                     sub = sub.iloc[0:0]
         if sub.empty:
             raise PlotError(f"No rows match the active filters ({'; '.join(rules)}). Adjust or clear the filters.")
 
-    return sub.reset_index(drop=True), {"total_rows": total, "kept_rows": int(len(sub)), "rules": rules, "active": True}
+    return sub.reset_index(drop=True), {"total_rows": total, "kept_rows": len(sub), "rules": rules, "active": True}
 
 
 def normalize_spec(spec: Any, df) -> dict:

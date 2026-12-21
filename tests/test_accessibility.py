@@ -212,7 +212,7 @@ def test_share_page_contrast():
     ("selector", "props"),
     [
         (".swatches button", ("width", "min-height")),
-        (".layer button", ("min-width", "min-height")),
+        (".layer .layer-act", ("min-width", "min-height")),
         (".check", ("min-height",)),
         (".inline-help summary", ("min-height",)),
     ],
