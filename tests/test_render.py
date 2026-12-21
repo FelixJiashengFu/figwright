@@ -161,3 +161,158 @@ def test_ids_in_the_svg_are_unique(flow):
     svg = render.render_svg(flow)
     ids = re.findall(r'\sid="([^"]+)"', svg)
     assert len(ids) == len(set(ids))
+
+
+def _png_center_pixel(png_data: bytes) -> tuple[int, int, int, int]:
+    from io import BytesIO
+    from PIL import Image
+
+    with Image.open(BytesIO(png_data)) as im:
+        rgba = im.convert("RGBA")
+        return rgba.getpixel((rgba.width // 2, rgba.height // 2))
+
+
+def _imported_png_bytes(svg: str) -> tuple[int, bytes | None]:
+    import base64
+    from fastapi.testclient import TestClient
+    from figwright.server import create_app
+
+    with TestClient(create_app(), base_url="http://127.0.0.1:8765") as client:
+        resp = client.post("/api/import", files={"file": ("attack.svg", svg.encode("utf-8"), "image/svg+xml")})
+        if resp.status_code != 200:
+            return resp.status_code, None
+        nodes = resp.json()["scene"]["nodes"]
+        href = next(n["href"] for n in nodes if n.get("type") == "image")
+        _, b64 = href.split(",", 1)
+        return resp.status_code, base64.b64decode(b64)
+
+
+def test_comment_quote_href_bypass_cannot_read_local_file(tmp_path):
+    from PIL import Image
+
+    canary = tmp_path / "canary.png"
+    Image.new("RGBA", (10, 10), (255, 0, 0, 255)).save(canary)
+    svg_local_read = (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">'
+        f'<!-- href=\'# --><image href="{canary}" width="10" height="10"/>'
+        "</svg>"
+    )
+    cleaned = render.sanitize_foreign_svg(svg_local_read)
+    assert str(canary) not in cleaned
+
+    png = render.foreign_svg_to_png(svg_local_read)
+    assert _png_center_pixel(png) != (255, 0, 0, 255)
+
+    status, imported_png = _imported_png_bytes(svg_local_read)
+    assert status in (200, 400)
+    if status == 200:
+        assert imported_png is not None
+        assert _png_center_pixel(imported_png) != (255, 0, 0, 255)
+
+
+def test_namespace_aliased_xlink_href_is_sanitized(tmp_path):
+    from PIL import Image
+
+    canary = tmp_path / "canary.png"
+    Image.new("RGBA", (10, 10), (255, 0, 0, 255)).save(canary)
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" xmlns:x="http://www.w3.org/1999/xlink" width="10" height="10">'
+        f'<defs><rect id="ok" width="10" height="10" fill="#00ff00"/></defs>'
+        f'<use x:href="#ok"/><image x:href="{canary}" width="10" height="10"/>'
+        "</svg>"
+    )
+    cleaned = render.sanitize_foreign_svg(svg)
+    assert str(canary) not in cleaned
+    assert "#ok" in cleaned
+
+    png = render.foreign_svg_to_png(svg)
+    assert _png_center_pixel(png) == (0, 255, 0, 255)
+
+
+def test_nested_svg_data_uri_with_entity_is_stripped():
+    import base64
+
+    nested_svg = (
+        '<!DOCTYPE svg [<!ENTITY fillcolor "#ff0000">]>'
+        '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">'
+        '<rect width="10" height="10" fill="&fillcolor;"/>'
+        "</svg>"
+    )
+    data_uri = "data:image/svg+xml;base64," + base64.b64encode(nested_svg.encode("utf-8")).decode("ascii")
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">'
+        f'<image href="{data_uri}" width="10" height="10"/>'
+        "</svg>"
+    )
+    cleaned = render.sanitize_foreign_svg(svg)
+    assert "data:image/svg" not in cleaned.lower()
+
+    png = render.foreign_svg_to_png(svg)
+    assert _png_center_pixel(png) != (255, 0, 0, 255)
+
+    status, imported_png = _imported_png_bytes(svg)
+    assert status in (200, 400)
+    if status == 200:
+        assert imported_png is not None
+        assert _png_center_pixel(imported_png) != (255, 0, 0, 255)
+
+
+def test_sanitizer_strips_event_handlers_disallowed_elements_and_css_external_refs():
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" xmlns:svg="http://www.w3.org/2000/svg" '
+        'width="20" height="20" onload="alert(1)">'
+        "<style>@import url('http://evil.example/a.css'); "
+        ".a { fill: url(http://evil.example/g); stroke: url(#localStroke); }</style>"
+        "<svg:SCRIPT>evil()</svg:SCRIPT>"
+        "<foreignObject/>"
+        '<animate attributeName="href" to="file:///etc/passwd"/>'
+        '<set attributeName="href" to="file:///etc/passwd"/>'
+        '<mpath href="file:///etc/passwd"/>'
+        '<rect width="20" height="20" onclick="boom()" '
+        'style="fill: url(http://evil.example/x); clip-path: url(#okClip)" '
+        'filter="url(http://evil.example/f)" mask="url(#okMask)" '
+        'marker-end="url(http://evil.example/m)"/>'
+        "</svg>"
+    )
+    cleaned = render.sanitize_foreign_svg(svg)
+    low = cleaned.lower()
+    assert "onload" not in low
+    assert "onclick" not in low
+    assert "<script" not in low
+    assert "foreignobject" not in low
+    assert "<animate" not in low
+    assert "<set" not in low
+    assert "<mpath" not in low
+    assert "@import" not in low
+    assert "evil.example" not in low
+    assert "url(#localStroke)" in cleaned
+    assert "url(#okClip)" in cleaned
+    assert "url(#okMask)" in cleaned
+
+
+def test_valid_svg_with_local_refs_and_raster_data_uri_renders_cleanly():
+    import base64
+    from io import BytesIO
+    from PIL import Image
+
+    buf = BytesIO()
+    Image.new("RGBA", (10, 10), (0, 0, 255, 255)).save(buf, format="PNG")
+    png_uri = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20">'
+        '<defs><linearGradient id="g"><stop offset="0%" stop-color="#00ff00"/></linearGradient></defs>'
+        '<rect width="20" height="20" fill="url(#g)"/>'
+        f'<image href="{png_uri}" x="5" y="5" width="10" height="10"/>'
+        "</svg>"
+    )
+    png = render.foreign_svg_to_png(svg)
+    assert _png_center_pixel(png) == (0, 0, 255, 255)
+
+
+def test_malformed_svg_returns_400_on_import():
+    bad_svg = '<svg xmlns="http://www.w3.org/2000/svg"><rect></svg>'
+    with pytest.raises(ValueError):
+        render.sanitize_foreign_svg(bad_svg)
+    status, _ = _imported_png_bytes(bad_svg)
+    assert status == 400
+

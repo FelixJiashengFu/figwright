@@ -226,8 +226,8 @@ def _safe_href(href: str) -> str:
     how a tracking pixel would get in.
     """
     h = (href or "").strip()
-    low = h.lower()
-    if low.startswith("data:image/") and not low.startswith("data:image/svg"):
+    compact = re.sub(r"[\x00-\x20]+", "", h).lower()
+    if compact.startswith("data:image/") and not compact.startswith("data:image/svg"):
         return h
     return ""
 
@@ -429,38 +429,127 @@ def extract_scene_from_svg(svg_text: str) -> dict | None:
     return scene
 
 
-def sanitize_foreign_svg(svg_text: str) -> str:
-    """Make somebody else's SVG safe to rasterise: no DTD, no scripts, no references outside the file."""
+_SVG_NS = "http://www.w3.org/2000/svg"
+_XLINK_NS = "http://www.w3.org/1999/xlink"
+_DISALLOWED_SVG_TAGS = frozenset({
+    "script",
+    "foreignobject",
+    "animate",
+    "animatemotion",
+    "animatetransform",
+    "set",
+    "mpath",
+    "handler",
+    "iframe",
+    "object",
+    "embed",
+    "applet",
+})
+_URL_PRESENTATION_ATTRS = frozenset({
+    "fill",
+    "stroke",
+    "filter",
+    "clip-path",
+    "mask",
+    "marker",
+    "cursor",
+})
+_CSS_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
+_CSS_IMPORT_RE = re.compile(
+    r"""@import\s+(?:url\(\s*(?:"[^"]*"|'[^']*'|[^)]*)\s*\)|"[^"]*"|'[^']*'|\S+)[^;]*(?:;|$)""",
+    re.IGNORECASE | re.DOTALL,
+)
+_CSS_URL_RE = re.compile(r"""url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*))\s*\)""", re.IGNORECASE | re.DOTALL)
+
+
+def _local_name(name: str) -> str:
+    return name.rsplit("}", 1)[1] if "}" in name else name
+
+
+def _sanitize_svg_href(value: str) -> str:
+    h = (value or "").strip()
+    if h.startswith("#"):
+        return h
+    return _safe_href(h)
+
+
+def _sanitize_css_urls(value: str) -> str:
+    def keep_local_css(m: re.Match) -> str:
+        target = next((group for group in m.groups() if group is not None), "")
+        return m.group(0) if target.strip().startswith("#") else "none"
+
+    return _CSS_URL_RE.sub(keep_local_css, value)
+
+
+def _sanitize_css(css: str) -> str:
+    cleaned = _CSS_COMMENT_RE.sub("", css)
+    cleaned = _CSS_IMPORT_RE.sub("", cleaned)
+    return _sanitize_css_urls(cleaned)
+
+
+def _sanitize_svg_element(elem: ElementTree.Element) -> None:
+    for attr, val in list(elem.attrib.items()):
+        local = _local_name(attr).lower()
+        if local.startswith("on"):
+            del elem.attrib[attr]
+        elif local in ("href", "src"):
+            safe = _sanitize_svg_href(val)
+            if safe:
+                elem.attrib[attr] = safe
+            else:
+                del elem.attrib[attr]
+        elif local == "style":
+            elem.attrib[attr] = _sanitize_css(val)
+        elif local in _URL_PRESENTATION_ATTRS or local.startswith("marker-"):
+            elem.attrib[attr] = _sanitize_css_urls(val)
+
+    is_style = _local_name(elem.tag).lower() == "style"
+    if is_style and elem.text:
+        elem.text = _sanitize_css(elem.text)
+
+    for child in list(elem):
+        if _local_name(child.tag).lower() in _DISALLOWED_SVG_TAGS:
+            elem.remove(child)
+            continue
+        _sanitize_svg_element(child)
+        if is_style and child.tail:
+            child.tail = _sanitize_css(child.tail)
+
+
+def _serialize_svg(root: ElementTree.Element) -> str:
+    ElementTree.register_namespace("", _SVG_NS)
+    ElementTree.register_namespace("xlink", _XLINK_NS)
+    return ElementTree.tostring(root, encoding="unicode")
+
+
+def _sanitize_foreign_svg_tree(svg_text: str) -> ElementTree.Element:
     if re.search(r"<!DOCTYPE|<!ENTITY", svg_text, re.IGNORECASE):
         # Checked before the DTD is stripped: an entity can name a local file or
         # expand without end, and a file that uses one is not worth repairing.
         if re.search(r"<!ENTITY", svg_text, re.IGNORECASE):
             raise ValueError("This SVG declares XML entities, which are not accepted.")
         svg_text = re.sub(r"<!DOCTYPE[^>\[]*(\[[^\]]*\])?[^>]*>", "", svg_text, flags=re.IGNORECASE | re.DOTALL)
-    svg_text = re.sub(r"<script\b.*?</script\s*>|<script\b[^>]*/>", "", svg_text, flags=re.IGNORECASE | re.DOTALL)
-    svg_text = re.sub(r"<foreignObject\b.*?</foreignObject\s*>", "", svg_text, flags=re.IGNORECASE | re.DOTALL)
+        if re.search(r"<!DOCTYPE|<!ENTITY", svg_text, re.IGNORECASE):
+            raise ValueError("This SVG declares a DTD that cannot be safely stripped.")
+    try:
+        root = ElementTree.fromstring(svg_text.lstrip("\ufeff \t\r\n"))
+    except ElementTree.ParseError as exc:
+        raise ValueError("This file does not look like a valid SVG.") from exc
+    if _local_name(root.tag).lower() in _DISALLOWED_SVG_TAGS:
+        raise ValueError("This file does not look like an SVG.")
+    _sanitize_svg_element(root)
+    return root
 
-    def keep_local(m: re.Match) -> str:
-        value = m.group(2).strip()
-        return m.group(0) if value.startswith("#") or value.lower().startswith("data:image/") else f'{m.group(1)}=""'
 
-    def keep_local_css(m: re.Match) -> str:
-        value = next((group for group in m.groups() if group is not None), "")
-        return m.group(0) if value.strip().startswith("#") else "none"
-
-    svg_text = re.sub(r"""((?:xlink:)?href)\s*=\s*["']([^"']*)["']""", keep_local, svg_text, flags=re.IGNORECASE)
-    svg_text = re.sub(r"""url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*))\s*\)""", keep_local_css, svg_text, flags=re.IGNORECASE)
-    return svg_text
+def sanitize_foreign_svg(svg_text: str) -> str:
+    """Make somebody else's SVG safe to rasterise: no DTD, no scripts, no references outside the file."""
+    return _serialize_svg(_sanitize_foreign_svg_tree(svg_text))
 
 
 def foreign_svg_to_png(svg_text: str, max_side: int = 2400) -> bytes:
     """Rasterise an SVG that did not come from Figwright (for importing it as a picture)."""
-    clean = sanitize_foreign_svg(svg_text)
-    try:
-        root = ElementTree.fromstring(clean)
-    except ElementTree.ParseError as exc:
-        raise ValueError("This file does not look like a valid SVG.") from exc
-    if root.tag not in ("svg", "{http://www.w3.org/2000/svg}svg"):
+    root = _sanitize_foreign_svg_tree(svg_text)
+    if root.tag not in ("svg", f"{{{_SVG_NS}}}svg"):
         raise ValueError("This file does not look like an SVG.")
     units = {"": 1, "px": 1, "in": 96, "cm": 96 / 2.54, "mm": 96 / 25.4, "pt": 96 / 72, "pc": 16}
     dims = []
@@ -475,7 +564,7 @@ def foreign_svg_to_png(svg_text: str, max_side: int = 2400) -> bytes:
                 dims.extend(float(v) for v in vb[2:])
     side = max((v for v in dims if math.isfinite(v) and v > 0), default=float(max_side))
     fit = max(1, round(min(max_side, side * 4)))
-    return svg_to_png(clean, fit=fit)
+    return svg_to_png(_serialize_svg(root), fit=fit)
 
 
 def svg_to_png(svg: str, scale: float = 2.0, background: str | None = None, *, fit: int | None = None) -> bytes:
