@@ -151,6 +151,11 @@ function show(dataUrl) {
   syncRegionInputs();
   const view = document.getElementById('lab-view');
   view.replaceChildren();
+  const hasImage = Boolean(dataUrl);
+  const toCanvasBtn = document.getElementById('lab-to-canvas');
+  const dlBtn = document.getElementById('lab-download');
+  if (toCanvasBtn) toCanvasBtn.disabled = !hasImage;
+  if (dlBtn) dlBtn.disabled = !hasImage;
   if (!dataUrl) return;
   const img = el('img', { src: dataUrl, alt: previewAlt() });
   img.addEventListener('load', () => {

@@ -395,7 +395,7 @@ export function setupDraw() {
     gallery.replaceChildren(...meta.templates.map((tpl, i) => el('button', {
       title: tpl.desc?.[getLang()] || tpl.label[getLang()], onclick: () => useTemplate(tpl),
     }, [
-      el('span', { class: 'template-icon', style: `background:${theme.bg}`, html: iconMarkup(tpl.icon, theme, i % theme.strong.length) }),
+      el('span', { class: 'template-icon', style: `background:color-mix(in srgb, ${theme.bg} 74%, ${theme.soft[i % theme.soft.length]})`, html: iconMarkup(tpl.icon, theme, i % theme.strong.length) }),
       el('span', { text: tpl.label[getLang()] }),
     ])));
   };

@@ -68,12 +68,19 @@ function drawRoles() {
 function drawProviders() {
   const box = document.getElementById('providers');
   box.replaceChildren();
-  for (const p of state.config.providers) {
-    if (p.id === 'mock') continue;
-    const row = el('div', { class: 'pane', style: 'margin-bottom:8px' });
+  const isReady = (p) => Boolean(p.key_set || p.base_url_overridden);
+  const providers = [...state.config.providers]
+    .filter((p) => p.id !== 'mock')
+    .sort((a, b) => Number(isReady(b)) - Number(isReady(a)));
+  for (const p of providers) {
+    const configured = isReady(p);
+    const row = el('div', { class: 'pane provider-card', 'data-configured': configured ? 'true' : 'false' });
     const providerName = p.label[getLang()] || p.label.zh;
+    const statusChip = configured
+      ? el('span', { class: 'provider-badge', text: p.key_from_env ? (zh() ? '环境变量' : 'env') : (zh() ? '已配置' : 'ready') })
+      : null;
     const head = el('div', { class: 'pane-head' }, [
-      el('b', { text: providerName }),
+      el('div', { class: 'provider-title' }, [el('b', { text: providerName }), statusChip]),
       el('span', { class: 'muted', text: p.roles.join(' · ') }),
     ]);
     row.append(head);
@@ -104,7 +111,7 @@ function drawProviders() {
     }));
     box.append(row);
   }
-  box.append(el('p', { class: 'note', text: `${zh() ? '设置文件' : 'Settings file'}: ${state.config.config_path}` }));
+  box.append(el('p', { class: 'note providers-path', text: `${zh() ? '设置文件' : 'Settings file'}: ${state.config.config_path}` }));
 }
 
 function drawHouse() {

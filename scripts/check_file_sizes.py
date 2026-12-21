@@ -26,7 +26,7 @@ BASELINE_MAX_LINES: dict[str, int] = {
     "tests/test_server.py": 746,
     "src/figwright/web/editor.js": 1274,
     "src/figwright/web/scene.js": 891,
-    "src/figwright/web/plot.js": 886,
+    "src/figwright/web/plot.js": 892,
 }
 
 

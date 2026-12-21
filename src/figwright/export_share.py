@@ -99,25 +99,25 @@ def provenance_report(scene: dict) -> dict:
 _PAGE_CSS = """
 :root{color-scheme:light}
 *{box-sizing:border-box}
-body{margin:0;background:#f4f5f8;color:#1f2a44;font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",Arial,sans-serif}
-main{max-width:1100px;margin:0 auto;padding:28px 20px 60px}
-h1{font-size:22px;margin:0 0 4px}
-.sub{color:#66708a;font-size:13px;margin-bottom:18px}
-.card{background:#fff;border:1px solid #dfe3ec;border-radius:12px;padding:18px;margin-bottom:18px}
-.fig{overflow:auto;text-align:center}
+body{margin:0;background:#f3f5f8;color:#172338;font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",Arial,sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:1080px;margin:0 auto;padding:34px 22px 64px}
+h1{font-size:24px;letter-spacing:-.025em;margin:0 0 6px;line-height:1.25}
+.sub{color:#5a657d;font-size:13px;margin-bottom:20px;font-variant-numeric:tabular-nums}
+.card{background:#fff;border:1px solid #d9e0ea;border-radius:14px;padding:20px;margin-bottom:18px;box-shadow:0 1px 2px rgba(23,35,56,.04),0 8px 24px rgba(23,35,56,.05)}
+.fig{overflow:auto;text-align:center;padding:8px 0}
 .fig svg{max-width:100%;height:auto}
-.bar{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
-button{font:inherit;padding:7px 14px;border-radius:8px;border:1px solid #768096;background:#fff;color:#1f2a44;cursor:pointer}
+.bar{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px;padding-top:14px;border-top:1px solid #e9edf3}
+button{font:inherit;font-size:13px;font-weight:600;padding:8px 15px;border-radius:9px;border:1px solid #768096;background:#fff;color:#1f2a44;cursor:pointer;transition:background .14s ease,border-color .14s ease}
 button:hover{background:#eef1f7}
-h2{font-size:15px;margin:0 0 10px}
-table{border-collapse:collapse;width:100%;font-size:13px}
-td,th{text-align:left;padding:6px 8px;border-bottom:1px solid #eceff5;vertical-align:top}
-th{color:#66708a;font-weight:600}
-.note{color:#66708a;font-size:12.5px;margin-top:10px}
-code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;word-break:break-all}
-blockquote{margin:8px 0;padding:8px 12px;background:#f6f7fb;border-left:3px solid #e2a23b;border-radius:4px}
+h2{font-size:15px;letter-spacing:-.01em;margin:0 0 12px}
+table{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
+td,th{text-align:left;padding:7px 9px;border-bottom:1px solid #eceff5;vertical-align:top}
+th{color:#5a657d;font-weight:600;font-size:12px}
+.note{color:#5a657d;font-size:12.5px;margin-top:12px;line-height:1.55}
+code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;word-break:break-all;background:#f2f4f8;padding:1px 5px;border-radius:4px}
+blockquote{margin:8px 0;padding:10px 14px;background:#f6f8fb;border-left:3px solid #c98924;border-radius:6px}
 ul{margin:6px 0;padding-left:20px}
-@media print{body{background:#fff}.bar{display:none}.card{border:none;padding:0}}
+@media print{body{background:#fff}.bar{display:none}.card{border:none;padding:0;box-shadow:none}}
 """
 
 _T = {

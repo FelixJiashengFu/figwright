@@ -34,15 +34,20 @@ function showTable() {
   }
   table.append(body);
   box.replaceChildren(table);
-  const info = el('p', { class: 'note', text: `${out.rows} ${zh() ? '行' : 'rows'} × ${out.columns.length} ${zh() ? '列' : 'columns'}` });
-  box.append(info);
+  let metaHost = document.getElementById('table-meta-bar');
+  if (!metaHost) {
+    metaHost = el('div', { id: 'table-meta-bar', class: 'table-meta-bar' });
+    box.after(metaHost);
+  }
+  const metaParts = [el('span', { class: 'table-dims', text: `${out.rows} ${zh() ? '行' : 'rows'} × ${out.columns.length} ${zh() ? '列' : 'columns'}` })];
   if (plot.template?.desc) {
     const text = plot.template.desc[getLang()];
     const source = plot.template.source;
-    box.append(el('p', { class: 'note' }, [
+    metaParts.push(el('p', { class: 'note' }, [
       source ? el('a', { text, href: source, target: '_blank', rel: 'noopener noreferrer' }) : text,
     ]));
   }
+  metaHost.replaceChildren(...metaParts);
   const sheetSel = document.getElementById('sheet');
   sheetSel.classList.toggle('hidden', out.sheets.length < 2);
   options(sheetSel, out.sheets, null, plot.sheet || out.sheets[0]);
@@ -50,7 +55,7 @@ function showTable() {
   let summaryHost = document.getElementById('table-summary-box');
   if (!summaryHost) {
     summaryHost = el('div', { id: 'table-summary-box' });
-    box.after(summaryHost);
+    metaHost.after(summaryHost);
   }
   const prevOpen = document.getElementById('table-summary')?.open;
   const details = el('details', { class: 'inline-help table-summary', id: 'table-summary', open: prevOpen ?? true }, [
@@ -751,9 +756,10 @@ function drawStats(out) {
     ])]));
     const body = el('tbody');
     for (const c of comparisons) {
+      const pv = pval(c.p_adj ?? c.p);
       body.append(el('tr', {}, [
         el('td', { text: `${c.a} vs ${c.b}` }),
-        el('td', { text: `p = ${pval(c.p_adj ?? c.p)}` }),
+        el('td', { class: 'num', text: pv === '—' ? pv : (pv.includes('e') || Number(pv) >= 0.0001 ? pv : '< 0.0001') }),
         el('td', { class: 'sig', text: c.stars || 'ns' }),
       ]));
     }
@@ -807,7 +813,7 @@ export function setupPlot() {
   on(EVENTS.LANG, syncStyle);
   syncStyle();
   for (const fmt of ['svg', 'png', 'pdf', 'pptx']) {
-    bar.append(el('button', { text: fmt.toUpperCase(), class: fmt === 'pptx' ? 'primary' : '', 'data-chart-action': '', disabled: true, onclick: () => exportChart(fmt) }));
+    bar.append(el('button', { text: fmt.toUpperCase(), class: fmt === 'svg' ? 'primary' : '', 'data-chart-action': '', disabled: true, onclick: () => exportChart(fmt) }));
   }
 
   const fileInput = document.getElementById('table-file');

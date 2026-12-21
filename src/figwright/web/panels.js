@@ -302,20 +302,26 @@ export function drawLayers(ed) {
       el('span', { class: 'kind', text: name('node', n.type) }),
       el('span', { class: 't', text: label }),
     ]);
+    const eyeSvg = n.hidden
+      ? '<svg class="layer-glyph" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.2 8s2.2-3.8 5.8-3.8c1.1 0 2 .3 2.8.8M13.8 8s-2.2 3.8-5.8 3.8c-1.1 0-2-.3-2.8-.8M2.5 2.5l11 11" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/></svg>'
+      : '<svg class="layer-glyph" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.8 8S4.2 3.8 8 3.8 14.2 8 14.2 8 11.8 12.2 8 12.2 1.8 8 1.8 8z" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/><circle cx="8" cy="8" r="1.8" fill="currentColor"/></svg>';
     const hideLabel = t('layer.hide', { name: label });
     const hideBtn = el('button', {
       type: 'button', class: 'layer-act',
-      text: n.hidden ? '○' : '●',
+      html: eyeSvg,
       'aria-pressed': String(Boolean(n.hidden)),
       'aria-label': hideLabel, title: hideLabel,
       'data-layer-id': n.id, 'data-layer-act': 'hide',
       onclick: () => ed.change(() => { n.hidden = !n.hidden; }),
       onkeydown: onRowKey(row, 'hide', n.id),
     });
+    const lockSvg = n.locked
+      ? '<svg class="layer-glyph" viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="7" width="9" height="6.2" rx="1.4" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.35"/><path d="M5.5 7V5.1a2.5 2.5 0 0 1 5 0V7" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/></svg>'
+      : '<svg class="layer-glyph" viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="7.2" width="9" height="6" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.35"/><path d="M5.5 7.2V5a2.5 2.5 0 0 1 4.6-1.3" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/></svg>';
     const lockLabel = t('layer.lock', { name: label });
     const lockBtn = el('button', {
       type: 'button', class: 'layer-act',
-      text: n.locked ? '🔒' : '🔓',
+      html: lockSvg,
       'aria-pressed': String(Boolean(n.locked)),
       'aria-label': lockLabel, title: lockLabel,
       'data-layer-id': n.id, 'data-layer-act': 'lock',

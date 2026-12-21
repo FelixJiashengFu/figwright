@@ -43,7 +43,7 @@ export async function refresh() {
     const box = document.getElementById('project-list');
     box.replaceChildren();
     if (!out.projects.length) {
-      box.append(el('p', { class: 'note', text: zh() ? '还没有存过项目。画好一张图，点工具栏的“存档”。' : 'Nothing saved yet. Draw a figure and press Save on the toolbar.' }));
+      box.append(el('p', { class: 'empty-inline', text: zh() ? '还没有存过项目。画好一张图后，点击画布右上角的「存档」即可在这里管理多个版本。' : 'Nothing saved yet. Draw a figure and press Save in the header to track revisions here.' }));
     }
     for (const p of out.projects) {
       const card = el('div', { class: 'card' });
@@ -97,7 +97,10 @@ async function versions() {
   document.getElementById('proj-current').textContent = project?.name || '';
   const box = document.getElementById('version-list');
   box.replaceChildren();
-  if (!project) return;
+  if (!project) {
+    box.append(el('p', { class: 'empty-inline compact', text: zh() ? '打开或保存一个项目后，这里会列出它的每一次存档快照。' : 'Open or save a project to browse its revision snapshots here.' }));
+    return;
+  }
   try {
     const out = await api.get(`/api/projects/${project.id}/versions`);
     if (request !== versionRequest) return;

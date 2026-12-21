@@ -148,11 +148,13 @@
     </div>
     <div class="pane" id="connect-pane">
       <div class="pane-head"><h2><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#connect"></use></svg><span data-i="draw.connect">连接节点</span></h2></div>
-      <div class="prop"><label for="connect-from" data-i="connect.from">起点</label><select id="connect-from"></select></div>
-      <div class="prop"><label for="connect-to" data-i="connect.to">终点</label><select id="connect-to"></select></div>
-      <div class="prop"><label for="connect-from-side" data-i="connect.fromSide">起点边</label><select id="connect-from-side"></select></div>
-      <div class="prop"><label for="connect-to-side" data-i="connect.toSide">终点边</label><select id="connect-to-side"></select></div>
-      <div class="row"><button type="button" id="connect-go" class="primary grow" data-i="connect.go">连接</button></div>
+      <div class="connect-grid">
+        <div class="connect-field"><label for="connect-from" data-i="connect.from">起点</label><select id="connect-from"></select></div>
+        <div class="connect-field"><label for="connect-from-side" data-i="connect.fromSide">起点边</label><select id="connect-from-side"></select></div>
+        <div class="connect-field"><label for="connect-to" data-i="connect.to">终点</label><select id="connect-to"></select></div>
+        <div class="connect-field"><label for="connect-to-side" data-i="connect.toSide">终点边</label><select id="connect-to-side"></select></div>
+      </div>
+      <div class="row"><button type="button" id="connect-go" class="grow" data-i="connect.go">连接</button></div>
     </div>
     <div class="pane">
       <div class="pane-head"><h2><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#settings"></use></svg><span data-i="draw.appearance">画布选项</span></h2></div>
@@ -226,14 +228,14 @@
     <div class="pane">
       <div class="pane-head"><h2><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#tune"></use></svg><span data-i="image.clean">清理</span></h2></div>
       <div id="lab-controls"></div>
-      <div class="row"><button id="lab-apply" class="primary grow" data-i="image.apply">处理</button><button id="lab-reset" class="ghost" data-i="image.reset">还原</button></div>
+      <div class="row"><button id="lab-apply" class="grow" data-i="image.apply">处理</button><button id="lab-reset" class="ghost" data-i="image.reset">还原</button></div>
     </div>
     <div class="pane">
       <div class="pane-head"><h2><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#draw"></use></svg><span data-i="image.vector">转矢量</span></h2></div>
       <div class="row"><label for="vec-colors" data-i="image.colors">颜色数</label><input type="range" id="vec-colors" min="2" max="16" value="6"><span id="vec-colors-v">6</span></div>
       <div class="row"><label for="vec-detail" data-i="image.detail">细节</label><select id="vec-detail"></select></div>
       <label class="check"><input type="checkbox" id="vec-split"><span data-i="image.split">每块一个形状</span></label>
-      <div class="row"><button id="vec-go" class="primary grow" data-i="image.vgo">描成矢量</button></div>
+      <div class="row"><button id="vec-go" class="grow" data-i="image.vgo">描成矢量</button></div>
     </div>
     <div class="pane">
       <div class="pane-head"><h2><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#sketch"></use></svg><span data-i="image.redraw">局部重绘</span></h2></div>
@@ -254,15 +256,15 @@
       </fieldset>
       <textarea id="redraw-prompt" data-i-label="field.redraw" aria-label="重绘指令" rows="2" data-i-ph="image.redraw.ph" placeholder="例如：把这块背景换成浅灰"></textarea>
       <div class="row"><select id="redraw-style" data-i-label="field.illStyle" aria-label="插画样式"></select></div>
-      <div class="row"><button id="redraw-go" class="primary grow" data-i="image.redraw.go">重绘选中区域</button></div>
+      <div class="row"><button id="redraw-go" class="grow" data-i="image.redraw.go">重绘选中区域</button></div>
     </div>
   </aside>
   <div class="stage">
     <div class="stage-heading">
       <div class="stage-title"><span class="heading-mark" aria-hidden="true"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#image"></use></svg></span><h1 data-i="tab.image">图片工坊</h1></div>
       <div class="stage-actions">
-        <button id="lab-to-canvas" data-i="image.tocanvas">放到画布</button>
-        <button id="lab-download" class="action primary" data-i-ctrl="image.download"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/docc-icons.svg#export"></use></svg><span data-i="image.download">下载</span></button>
+        <button id="lab-to-canvas" data-i="image.tocanvas" disabled>放到画布</button>
+        <button id="lab-download" class="action primary" data-i-ctrl="image.download" disabled><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/docc-icons.svg#export"></use></svg><span data-i="image.download">下载</span></button>
       </div>
     </div>
     <div class="canvas-wrap plain" id="lab-wrap"><div id="lab-view" class="lab-view" tabindex="0" data-i-label="image.preview" aria-label="图片预览，可用方向键微调重绘区域"></div>
