@@ -14,7 +14,7 @@ from .. import __version__, export_share, generate, raster, render, variants
 from ..lint import autofix, lint
 from ..scene import normalize_scene
 from ..themes import retheme
-from .common import ApiError, _file, _json, _lang, _scene, _table, _theme, _upload, call
+from .common import ApiError, _file, _json, _lang, _scene, _table, _theme, _upload, call, get_tables
 
 router = APIRouter()
 
@@ -49,14 +49,17 @@ async def api_retheme(request: Request) -> dict:
 
 @router.post("/api/styles/proofs")
 async def style_proofs(request: Request) -> Response:
+    tables = get_tables(request)
     b = await _json(request)
 
     def work() -> Response:
-        if "scene" in b and "csv" not in b:
+        has_table = "table_id" in b or "csv" in b
+        has_scene = "scene" in b
+        if has_scene and not has_table:
             data = variants.svg_proofs(b.get("themes"), scene=_scene(b))
-        elif "csv" in b and "scene" not in b:
+        elif has_table and not has_scene:
             spec = b.get("spec") if isinstance(b.get("spec"), dict) else {}
-            data = variants.svg_proofs(b.get("themes"), table=_table(b), spec=spec)
+            data = variants.svg_proofs(b.get("themes"), table=_table(b, tables), spec=spec)
         else:
             raise ApiError(400, "bad_input", "Choose one figure or table for the proofs.")
         return _file(data, "application/zip", "figwright-styles", "zip")

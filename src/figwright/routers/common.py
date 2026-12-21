@@ -11,6 +11,7 @@ import sys
 import threading
 import time
 import traceback
+from collections import OrderedDict
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -183,6 +184,75 @@ def get_jobs(request: Request) -> Jobs:
     return request.app.state.jobs
 
 
+class TableStore:
+    """Bounded, thread-safe LRU cache of parsed plot DataFrames and their cleaned CSV text."""
+
+    MAX_ENTRIES = 16
+    MAX_BYTES = 256 * 1024 * 1024
+
+    def __init__(self, max_entries: int = MAX_ENTRIES, max_bytes: int = MAX_BYTES) -> None:
+        self._max_entries = max(1, int(max_entries))
+        self._max_bytes = max(1, int(max_bytes))
+        self._entries: OrderedDict[str, tuple[Any, str, int]] = OrderedDict()
+        self._total_bytes = 0
+        self._lock = threading.Lock()
+
+    @staticmethod
+    def _estimate_bytes(df, csv_text: str) -> int:
+        try:
+            df_bytes = int(df.memory_usage(index=True, deep=True).sum())
+        except Exception:  # noqa: BLE001
+            df_bytes = 0
+        return max(1, df_bytes + len(csv_text.encode("utf-8")))
+
+    def put(self, df, csv_text: str) -> str:
+        size = self._estimate_bytes(df, csv_text)
+        table_id = secrets.token_urlsafe(16)
+        with self._lock:
+            while self._entries and (len(self._entries) >= self._max_entries or self._total_bytes + size > self._max_bytes):
+                _old_id, (_old_df, _old_csv, old_size) = self._entries.popitem(last=False)
+                self._total_bytes -= old_size
+            self._entries[table_id] = (df, csv_text, size)
+            self._total_bytes += size
+        return table_id
+
+    def get(self, table_id: str) -> tuple[Any, str]:
+        with self._lock:
+            entry = self._entries.get(table_id)
+            if entry is None:
+                raise ApiError(410, "table_expired", "This table is no longer in server memory. Reload the table and try again.")
+            self._entries.move_to_end(table_id)
+            df, csv_text, _size = entry
+            return df.copy(deep=False), csv_text
+
+    def evict(self, table_id: str) -> bool:
+        with self._lock:
+            entry = self._entries.pop(table_id, None)
+            if entry is None:
+                return False
+            self._total_bytes -= entry[2]
+            return True
+
+    def clear(self) -> None:
+        with self._lock:
+            self._entries.clear()
+            self._total_bytes = 0
+
+    def __len__(self) -> int:
+        with self._lock:
+            return len(self._entries)
+
+    @property
+    def total_bytes(self) -> int:
+        with self._lock:
+            return self._total_bytes
+
+
+def get_tables(request: Request) -> TableStore:
+    """Return the ``TableStore`` attached to ``app.state``."""
+    return request.app.state.tables
+
+
 def max_json_bytes() -> int:
     """Read ``MAX_JSON`` from ``figwright.server`` so tests can monkeypatch it."""
     server_mod = sys.modules.get("figwright.server")
@@ -309,11 +379,31 @@ def _from_data_url(value: Any) -> bytes:
     return data
 
 
-def _table(body: dict):
+def _table(body: dict, tables: TableStore | None = None):
+    table_id = body.get("table_id")
+    if isinstance(table_id, str) and table_id.strip():
+        if tables is None:
+            raise ApiError(410, "table_expired", "This table is no longer in server memory. Reload the table and try again.")
+        df, _csv = tables.get(table_id)
+        return df
+    if table_id is not None and not isinstance(table_id, str):
+        raise ApiError(400, "bad_table_id", "Invalid table handle.")
     csv = body.get("csv")
     if not isinstance(csv, str) or not csv.strip():
         raise ApiError(400, "no_table", "Load a table first.")
     return plot.load_table("table.csv", csv.encode("utf-8"))
+
+
+def _table_csv(body: dict, tables: TableStore | None = None):
+    table_id = body.get("table_id")
+    if isinstance(table_id, str) and table_id.strip():
+        if tables is None:
+            raise ApiError(410, "table_expired", "This table is no longer in server memory. Reload the table and try again.")
+        _df, csv_text = tables.get(table_id)
+        return csv_text
+    if table_id is not None and not isinstance(table_id, str):
+        raise ApiError(400, "bad_table_id", "Invalid table handle.")
+    return body.get("csv")
 
 
 def meta_payload(cfg: dict) -> dict:

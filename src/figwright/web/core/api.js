@@ -91,6 +91,39 @@ export const api = {
   },
 };
 
+const tableRefresh = new WeakMap();
+
+async function refreshPlotTable(table) {
+  let inflight = tableRefresh.get(table);
+  if (!inflight) {
+    const form = new FormData();
+    form.append('file', new Blob([table.csv], { type: 'text/csv' }), 'table.csv');
+    inflight = api.form('/api/plot/table', form)
+      .then((fresh) => {
+        table.table_id = fresh.table_id;
+        return fresh.table_id;
+      })
+      .finally(() => { tableRefresh.delete(table); });
+    tableRefresh.set(table, inflight);
+  }
+  return inflight;
+}
+
+/** Run a Plot API call using table_id, transparently re-registering table.csv once if the handle expired. */
+export async function withPlotTable(table, request) {
+  const sentId = table?.table_id || null;
+  const source = () => (table?.table_id ? { table_id: table.table_id } : { csv: table?.csv });
+  try {
+    return await request(source());
+  } catch (err) {
+    if (!(err instanceof ApiError) || err.code !== 'table_expired' || !table?.csv) throw err;
+    if (!table.table_id || table.table_id === sentId) {
+      await refreshPlotTable(table);
+    }
+    return request(source());
+  }
+}
+
 /** Start a background job and wait for it, showing progress. */
 let jobRunning = false;
 export async function runJob(start, label, opts = {}) {

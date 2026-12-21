@@ -37,6 +37,7 @@ from .routers.common import (
     WEB_DIR,
     ApiError,
     Jobs,
+    TableStore,
     _host_of,
     error_payload,
     meta_payload,
@@ -91,6 +92,7 @@ def create_app(token: str | None = None, allow_remote: bool = False) -> FastAPI:
     if allow_remote and not token:
         raise ValueError("Remote access needs an access token.")
     jobs = Jobs()
+    tables = TableStore()
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -98,9 +100,11 @@ def create_app(token: str | None = None, allow_remote: bool = False) -> FastAPI:
             yield
         finally:
             jobs.close()
+            tables.clear()
 
     app = FastAPI(title="Figwright", version=__version__, docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.jobs = jobs
+    app.state.tables = tables
 
     @app.middleware("http")
     async def guard(request: Request, call_next):
