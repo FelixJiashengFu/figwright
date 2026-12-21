@@ -1,6 +1,7 @@
 /* The right-hand panels: properties of whatever is selected, and the layer list. */
 
-import { el, fillIconSelect, state } from './app.js';
+import { el, fillIconSelect } from './core/dom.js';
+import { state } from './core/state.js';
 import { getLang, name, t } from './i18n.js';
 import * as S from './scene.js';
 

@@ -1,11 +1,13 @@
 /* Portable chart projects contain all the rows. Nothing is stored between visits. */
-import { api, busy, el, fail, saveBlob } from './app.js';
+import { api } from './core/api.js';
+import { busy, el, fail, saveBlob } from './core/dom.js';
+import { EVENTS, on } from './core/events.js';
 import { getLang } from './i18n.js';
 import { styleButton } from './styles.js';
 
 const zh = () => getLang() === 'zh';
 
-function sourceLabel(plot) {
+export function sourceLabel(plot) {
   const { table, sheet, template, lastFile } = plot;
   if (table.project) return table.project.source;
   if (template) return template.source || template.desc?.[getLang()] || template.id;
@@ -57,7 +59,7 @@ export function setupChartProject(plot, chartTheme) {
     open.title = save.title = 'Figwright · .fwchart.json';
   };
   localize();
-  window.addEventListener('fw:lang', localize);
+  on(EVENTS.LANG, localize);
   document.getElementById('table-preview').after(
     el('div', { class: 'hidden', id: 'plot-source-row' }, [
       el('div', { class: 'row' }, [label, version]),

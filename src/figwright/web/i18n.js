@@ -189,6 +189,7 @@ let lang = 'zh';
 
 export function setLang(value) {
   lang = value === 'en' ? 'en' : 'zh';
+  if (typeof document === 'undefined') return lang;
   document.documentElement.lang = lang;
   for (const el of document.querySelectorAll('[data-i]')) {
     const s = STRINGS[lang][el.dataset.i];

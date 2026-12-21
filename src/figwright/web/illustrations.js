@@ -1,6 +1,8 @@
 /* Local artwork and a prompt draft for the two image-model tools. No model is
  * called here. Only the existing Draw / Redraw actions submit a request. */
-import { dialog, el, state } from './app.js';
+import { dialog, el } from './core/dom.js';
+import { EVENTS, on } from './core/events.js';
+import { state } from './core/state.js';
 import { getLang, name, t } from './i18n.js';
 import { themeById } from './styles.js';
 
@@ -253,7 +255,7 @@ export function setupIllustrations() {
     ]);
     const localize = () => { label.textContent = tr('浏览风格与提示词', 'Browse styles & prompts'); };
     localize();
-    window.addEventListener('fw:lang', localize);
+    on(EVENTS.LANG, localize);
     select.closest('.row').after(button);
   }
 }

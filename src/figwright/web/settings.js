@@ -1,6 +1,9 @@
 /* Settings: which model does what, provider keys, and the locked house style. */
 
-import { api, el, fail, state, toast } from './app.js';
+import { api } from './core/api.js';
+import { el, fail, toast } from './core/dom.js';
+import { EVENTS, on } from './core/events.js';
+import { state } from './core/state.js';
 import { getLang, t } from './i18n.js';
 
 const zh = () => getLang() === 'zh';
@@ -120,6 +123,6 @@ function draw() {
 
 export function setupSettings() {
   draw();
-  window.addEventListener('fw:lang', draw);
-  window.addEventListener('fw:tab', (e) => { if (e.detail === 'settings') draw(); });
+  on(EVENTS.LANG, draw);
+  on(EVENTS.TAB, (e) => { if (e.detail === 'settings') draw(); });
 }

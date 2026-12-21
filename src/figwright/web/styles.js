@@ -1,5 +1,7 @@
 /* Local style proofs. A selection remains a preview until Apply is pressed. */
-import { api, dialog, el, saveBlob, state } from './app.js';
+import { api } from './core/api.js';
+import { dialog, el, saveBlob } from './core/dom.js';
+import { state } from './core/state.js';
 import { getLang, name, t } from './i18n.js';
 import { say } from './notes.js';
 import { iconSvg, renderSvg } from './scene.js';

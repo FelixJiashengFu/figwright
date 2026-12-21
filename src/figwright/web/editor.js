@@ -3,7 +3,10 @@
  * redraws, refreshes the panels and pushes an undo step.
  */
 
-import { api, state, status } from './app.js';
+import { api } from './core/api.js';
+import { status } from './core/dom.js';
+import { EVENTS, emit, on } from './core/events.js';
+import { state } from './core/state.js';
 import { themeById } from './styles.js';
 import { getLang, t } from './i18n.js';
 import * as S from './scene.js';
@@ -73,7 +76,7 @@ export class Editor {
     if (opts.notes && opts.notes.length) status(opts.notes.map(say).join('  ·  '));
     this.setIssues(opts.issues || []);
     this.checkLater(!opts.issues);
-    window.dispatchEvent(new Event('fw:scene-loaded'));
+    emit(EVENTS.SCENE_LOADED);
   }
 
   get dirty() { return this.revision !== this.savedRevision; }
@@ -137,7 +140,7 @@ export class Editor {
     const sc = this.scene;
     if (this.currentTheme !== sc.style.theme) {
       this.currentTheme = sc.style.theme;
-      window.dispatchEvent(new CustomEvent('fw:theme', { detail: this.currentTheme }));
+      emit(EVENTS.THEME, this.currentTheme);
     }
     this.wrap.dataset.empty = !sc.nodes.length && !sc.edges.length;
     const title = document.getElementById('canvas-title');
@@ -748,7 +751,7 @@ export class Editor {
       if (this.issues && this.issues.length) status(this.issues.map((i) => say(i.message)).join('  ·  '));
     });
     window.addEventListener('resize', () => { this.fit(); this.render(); });
-    window.addEventListener('fw:tab', (e) => { if (e.detail === 'draw' && this.needsFit) { this.fit(); this.render(); } });
+    on(EVENTS.TAB, (e) => { if (e.detail === 'draw' && this.needsFit) { this.fit(); this.render(); } });
     this.wrap.addEventListener('dragover', (e) => e.preventDefault());
     this.wrap.addEventListener('drop', async (e) => {
       e.preventDefault();
@@ -787,7 +790,7 @@ export class Editor {
     }, title || '');
     this.fit();
     this.render();
-    window.dispatchEvent(new Event('fw:scene-loaded'));
+    emit(EVENTS.SCENE_LOADED);
     return node;
   }
 }

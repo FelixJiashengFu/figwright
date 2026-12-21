@@ -1,0 +1,478 @@
+/* Figwright web app bootstrap, draw tab wiring, panels, and export dialogs.
+ * No top-level execution on import so modules can be imported in Node.js.
+ */
+
+import { api, runJob } from './core/api.js';
+import { busy, cancelBusy, dialog, el, fail, fillIconSelect, options, saveBlob, showTab, status, toast } from './core/dom.js';
+import { EVENTS, emit, on } from './core/events.js';
+import { state } from './core/state.js';
+import { getLang, setLang, t } from './i18n.js';
+import { say } from './notes.js';
+import * as S from './scene.js';
+import { chooseStyle, styleButton, themeById, workflowSample } from './styles.js';
+import { Editor } from './editor.js';
+import { setupPlot } from './plot.js';
+import { setupImageLab } from './imagelab.js';
+import { setupIllustrations } from './illustrations.js';
+import { setupSettings } from './settings.js';
+import { importFigure, setupProjects } from './projects.js';
+
+function applyDrawResult(out, revision, opts = {}) {
+  if (!out) return false;
+  const ed = state.editor;
+  if (!ed.isCurrent(revision)) {
+    toast(getLang() === 'zh' ? '运行期间图稿已改变，结果未应用' : 'The figure changed while this operation ran. Its result was skipped.', true);
+    return false;
+  }
+  ed.load(out.scene, { notes: out.notes, issues: out.issues, ...opts });
+  return true;
+}
+
+/* ---------------------------------------------------------------- export */
+const RASTER = ['png', 'jpeg', 'tiff', 'webp', 'pdf'];
+
+export async function exportDialog(scene) {
+  const sizes = state.meta.sizes[getLang()];
+  const pick = { format: 'pptx', size: 'double', dpi: 300, transparent: false, notes: false, embed: true, disclosure: true };
+  const formats = [
+    ['pptx', 'PowerPoint', getLang() === 'zh' ? '形状和文字都能继续改' : 'editable shapes and text'],
+    ['svg', 'SVG', getLang() === 'zh' ? 'Illustrator、Inkscape 都认；再打开还能编辑' : 'opens in Illustrator or Inkscape, and reopens here'],
+    ['png', 'PNG', getLang() === 'zh' ? '投稿最常要的位图' : 'the usual bitmap for submission'],
+    ['tiff', 'TIFF', getLang() === 'zh' ? '很多期刊点名要' : 'asked for by many journals'],
+    ['jpeg', 'JPEG', getLang() === 'zh' ? '有损，给幻灯片用' : 'lossy, fine for slides'],
+    ['webp', 'WebP', getLang() === 'zh' ? '网页位图，支持透明' : 'web bitmap with optional transparency'],
+    ['pdf', 'PDF', getLang() === 'zh' ? '位图 PDF；要矢量用下面的打印' : 'bitmap PDF; use Print below for vector'],
+    ['html', getLang() === 'zh' ? '分享页' : 'Share page', getLang() === 'zh' ? '单个 HTML，发给别人直接看' : 'one HTML file anyone can open'],
+    ['record', getLang() === 'zh' ? '制作记录' : 'Provenance record', getLang() === 'zh' ? '这张图是怎么来的' : 'how this figure was made'],
+    ['record-json', getLang() === 'zh' ? '制作记录 JSON' : 'Provenance JSON', getLang() === 'zh' ? '供脚本读取的制作记录' : 'machine-readable provenance'],
+    ['json', 'JSON', getLang() === 'zh' ? '原始数据，方便脚本处理' : 'the raw scene, for scripts'],
+  ];
+  await dialog((box, close) => {
+    box.append(el('h2', { text: t('export.title') }));
+    const fmtWrap = el('div', { class: 'opts' });
+    const sizeSet = el('fieldset');
+    const embed = el('input', { type: 'checkbox', checked: true });
+    embed.addEventListener('change', () => { pick.embed = embed.checked; });
+    const embedLabel = el('label', { class: 'check' }, [embed, el('span', {
+      text: getLang() === 'zh' ? '嵌入可重新编辑的图稿数据及制作记录' : 'Embed editable scene data and provenance',
+    })]);
+    const disc = el('input', { type: 'checkbox', checked: true });
+    disc.addEventListener('change', () => { pick.disclosure = disc.checked; });
+    const disclosureLabel = el('label', { class: 'check' }, [disc, el('span', { text: t('export.disclosure') })]);
+    const notes = el('input', { type: 'checkbox' });
+    notes.addEventListener('change', () => { pick.notes = notes.checked; });
+    const notesLabel = el('label', { class: 'check' }, [notes, el('span', { text: t('export.notes') })]);
+    const refresh = () => {
+      for (const b of fmtWrap.children) {
+        b.classList.toggle('on', b.dataset.v === pick.format);
+        b.setAttribute('aria-pressed', String(b.dataset.v === pick.format));
+      }
+      sizeSet.classList.toggle('hidden', !RASTER.includes(pick.format));
+      embedLabel.classList.toggle('hidden', pick.format !== 'svg');
+      disclosureLabel.classList.toggle('hidden', pick.format !== 'pptx');
+      notesLabel.classList.toggle('hidden', !['pptx', 'svg', 'html'].includes(pick.format));
+    };
+    for (const [id, label, hint] of formats) {
+      fmtWrap.append(el('button', { 'data-v': id, onclick: () => { pick.format = id; refresh(); } }, [
+        el('b', { text: label }), el('small', { text: hint }),
+      ]));
+    }
+    box.append(el('fieldset', {}, [el('legend', { text: t('export.format') }), fmtWrap]));
+
+    const sizeSel = el('select');
+    for (const s of sizes) sizeSel.append(el('option', { value: s.id, text: `${s.label} — ${s.mm} mm` }));
+    sizeSel.value = pick.size;
+    sizeSel.addEventListener('change', () => { pick.size = sizeSel.value; });
+    const dpiSel = el('select');
+    for (const d of [150, 300, 600, 1200]) dpiSel.append(el('option', { value: d, text: `${d} dpi`, selected: d === 300 }));
+    dpiSel.addEventListener('change', () => { pick.dpi = Number(dpiSel.value); });
+    const tr = el('input', { type: 'checkbox' });
+    tr.addEventListener('change', () => { pick.transparent = tr.checked; });
+    sizeSet.append(el('legend', { text: t('export.size') }), el('div', { class: 'row' }, [sizeSel, dpiSel]),
+      el('label', { class: 'check' }, [tr, el('span', { text: t('export.transparent') })]));
+    box.append(sizeSet);
+
+    box.append(el('div', { class: 'row' }, [notesLabel, disclosureLabel, embedLabel]));
+
+    box.append(el('div', { class: 'actions' }, [
+      el('button', { class: 'ghost', text: t('export.print'), onclick: () => { close(); printVector(scene); } }),
+      el('button', { class: 'ghost', text: t('cancel'), onclick: () => close() }),
+      el('button', {
+        class: 'primary', text: t('export.go'),
+        onclick: async () => {
+          close();
+          const size = sizes.find((s) => s.id === pick.size);
+          try {
+            busy(t('export.go'));
+            const body = {
+              scene, format: pick.format, lang: getLang(), include_notes: pick.notes,
+              disclosure: pick.disclosure, embed: pick.embed, name: scene.title || 'figure',
+            };
+            if (RASTER.includes(pick.format)) { body.dpi = pick.dpi; body.width_mm = size?.mm; body.transparent = pick.transparent; }
+            const out = await api.download('/api/export', body);
+            saveBlob(out.blob, out.filename);
+            if (out.info && out.info.width) status(`${out.filename}  ${out.info.width} x ${out.info.height} px`);
+            for (const n of out.notes) toast(n);
+          } catch (err) { fail(err); } finally { busy(null); }
+        },
+      }),
+    ]));
+    refresh();
+  });
+}
+
+/** Vector PDF without a server round trip: print a page that holds only the figure. */
+export function printVector(scene) {
+  const root = document.getElementById('print-root');
+  root.innerHTML = S.renderSvg(scene, false);
+  const mm = (px) => (px / 96) * 25.4;
+  const sheet = el('style', { text: `@page { size: ${mm(scene.width).toFixed(1)}mm ${mm(scene.height).toFixed(1)}mm; margin: 0 }` });
+  document.head.append(sheet);
+  const cleanup = () => { sheet.remove(); root.replaceChildren(); window.removeEventListener('afterprint', cleanup); };
+  window.addEventListener('afterprint', cleanup);
+  setTimeout(() => window.print(), 60);
+}
+
+/* ---------------------------------------------------------------- panels */
+function showPanel(tab, view) {
+  if (tab.dataset.view === view) return;
+  tab.dataset.view = view;
+  for (const b of tab.querySelectorAll('[data-panel]')) {
+    b.setAttribute('aria-pressed', String(b.dataset.panel === view));
+  }
+  const editor = state.editor;
+  if (tab.id === 'tab-draw' && view === 'canvas' && editor?.needsFit && editor.wrap.clientWidth) {
+    editor.fit();
+    editor.render();
+  }
+}
+
+export function setupPanels() {
+  for (const button of document.querySelectorAll('[data-panel]')) {
+    button.addEventListener('click', () => showPanel(button.closest('.tab'), button.dataset.panel));
+  }
+  for (const button of document.querySelectorAll('[data-pick]')) {
+    button.addEventListener('click', () => document.getElementById(button.dataset.pick).click());
+  }
+  const events = { [EVENTS.SCENE_LOADED]: 'draw', [EVENTS.CHART_LOADED]: 'plot', [EVENTS.IMAGE_LOADED]: 'image' };
+  for (const [event, id] of Object.entries(events)) {
+    on(event, () => {
+      if (!matchMedia('(max-width: 980px)').matches) return;
+      const tab = document.getElementById(`tab-${id}`);
+      const active = document.activeElement;
+      const focusMoves = tab.contains(active) && active.closest('.side');
+      showPanel(tab, 'canvas');
+      if (focusMoves) tab.querySelector('[data-panel="canvas"]').focus();
+    });
+  }
+}
+
+/* ------------------------------------------------------------------ boot */
+export async function boot() {
+  const [meta, icons, config] = await Promise.all([api.get('/api/meta'), api.get('/api/icons'), api.get('/api/config')]);
+  state.meta = meta;
+  state.config = config;
+  S.setIcons(icons.icons);
+  state.icons = icons;
+  setLang(meta.lang);
+  document.getElementById('version').textContent = `v${meta.version}`;
+  document.getElementById('offline-flag').classList.toggle('hidden', !meta.offline.text);
+
+  state.editor = new Editor(document.getElementById('canvas'), document.getElementById('canvas-wrap'));
+  setupDraw();
+  setupIllustrations();
+  setupPlot();
+  setupImageLab();
+  setupSettings();
+  setupProjects();
+  setupPanels();
+
+  for (const b of document.querySelectorAll('#tabs button')) b.addEventListener('click', () => showTab(b.dataset.go));
+  document.getElementById('lang-btn').addEventListener('click', () => {
+    const next = setLang(getLang() === 'zh' ? 'en' : 'zh');
+    api.send('/api/config', { lang: next }, 'PUT').catch(() => {});
+    emit(EVENTS.LANG);
+  });
+  document.getElementById('busy-cancel').addEventListener('click', () => { cancelBusy(); });
+  window.addEventListener('beforeunload', (e) => {
+    if (state.editor && state.editor.dirty) { e.preventDefault(); e.returnValue = ''; }
+  });
+  state.editor.blank();
+}
+
+/* ------------------------------------------------------------- draw tab */
+export function setupDraw() {
+  const meta = state.meta;
+  const ed = state.editor;
+  const drawControls = [
+    ['kind', ['auto', ...meta.kinds], 'kind', 'auto'],
+    ['quality', meta.qualities, 'quality', 'balanced'],
+    ['redraw-style', meta.image_styles, 'style', 'flat'],
+    ['ill-style', meta.image_styles, 'style', 'flat'],
+    ['cvd', ['', ...meta.cvd_kinds], 'cvd', ''],
+    ['add-shape', ['', ...meta.node_types.filter((n) => !['path', 'image'].includes(n))], 'node', ''],
+    ['theme', meta.themes, null, meta.default_theme],
+  ];
+  const localizeControls = (first = false) => {
+    for (const [id, values, group, initial] of drawControls) {
+      const select = document.getElementById(id);
+      options(select, values, group, first ? initial : select.value);
+    }
+    document.getElementById('add-shape').firstChild.textContent = t('field.shape') + '…';
+    const iconSel = document.getElementById('add-icon');
+    const icon = iconSel.value;
+    iconSel.replaceChildren(el('option', { value: '', text: t('field.icon') + '…' }));
+    fillIconSelect(iconSel, icon);
+    document.getElementById('refine-help').textContent = meta.refine_help[getLang()] || meta.refine_help.zh || '';
+  };
+  localizeControls(true);
+
+  const themeSel = document.getElementById('theme');
+  const kindSel = document.getElementById('kind');
+  const promptBox = document.getElementById('prompt');
+  const sourceNote = document.getElementById('source-note');
+  const sourceClear = document.getElementById('source-clear');
+  let source = '';
+  let sourceRequest = 0;
+
+  sourceClear?.addEventListener('click', () => {
+    sourceRequest++;
+    source = '';
+    sourceNote.textContent = '';
+    sourceNote.classList.add('hidden');
+    sourceClear.classList.add('hidden');
+    document.getElementById('source-file').focus();
+  });
+
+  document.getElementById('go').addEventListener('click', async () => {
+    const text = promptBox.value.trim();
+    if (!text && !source) { promptBox.focus(); return; }
+    const revision = ed.revision;
+    try {
+      const out = await runJob(() => api.send('/api/generate', {
+        prompt: text, kind: kindSel.value, theme: themeSel.value,
+        quality: document.getElementById('quality').value, source,
+      }), getLang() === 'zh' ? '正在画…' : 'Drawing...');
+      applyDrawResult(out, revision);
+    } catch (err) { fail(err); }
+  });
+
+  document.getElementById('example').addEventListener('click', () => {
+    const kind = kindSel.value === 'auto' ? meta.kinds[Math.floor(Math.random() * meta.kinds.length)] : kindSel.value;
+    const list = (meta.examples[kind] || {})[getLang()] || [];
+    if (list.length) { promptBox.value = list[Math.floor(Math.random() * list.length)]; kindSel.value = kind; }
+  });
+
+  document.getElementById('source-file').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    e.target.value = '';
+    const request = ++sourceRequest;
+    try {
+      const data = new FormData();
+      data.append('file', file);
+      busy(file.name);
+      const out = await api.form('/api/source', data);
+      if (request !== sourceRequest) return;
+      source = out.text;
+      sourceNote.classList.remove('hidden');
+      sourceClear?.classList.remove('hidden');
+      sourceNote.textContent = `${out.name}: ${out.chars} ${getLang() === 'zh' ? '字' : 'characters'}${out.notes.length ? '  ·  ' + out.notes.map(say).join(' ') : ''}`;
+    } catch (err) { if (request === sourceRequest) fail(err); } finally { busy(null); }
+  });
+
+  document.getElementById('sketch-file').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    e.target.value = '';
+    const data = new FormData();
+    data.append('file', file);
+    data.append('prompt', promptBox.value.trim());
+    data.append('theme', themeSel.value);
+    const revision = ed.revision;
+    try {
+      const out = await runJob(() => api.form('/api/sketch', data), getLang() === 'zh' ? '看草图…' : 'Reading the sketch...');
+      applyDrawResult(out, revision);
+    } catch (err) { fail(err); }
+  });
+
+  document.getElementById('import-file').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (file) await importFigure(file);
+  });
+
+  document.getElementById('ill-go').addEventListener('click', async () => {
+    const text = document.getElementById('ill-prompt').value.trim();
+    if (!text) return;
+    const data = new FormData();
+    data.append('prompt', text);
+    data.append('style', document.getElementById('ill-style').value);
+    data.append('theme', themeSel.value);
+    const revision = ed.revision;
+    try {
+      const out = await runJob(() => api.form('/api/illustrate', data), getLang() === 'zh' ? '作画…' : 'Painting...');
+      applyDrawResult(out, revision);
+    } catch (err) { fail(err); }
+  });
+
+  document.getElementById('refine').addEventListener('click', async () => {
+    const box = document.getElementById('instruct');
+    const instruction = box.value.trim();
+    if (!instruction) return;
+    const revision = ed.revision;
+    try {
+      const out = await runJob(() => api.send('/api/refine', {
+        scene: ed.scene, instruction, selection: [...ed.selection],
+      }), getLang() === 'zh' ? '修改中…' : 'Editing...');
+      if (applyDrawResult(out, revision, { keepSelection: true })) {
+        if (box.value.trim() === instruction) box.value = '';
+        if (out.summary) status(out.summary);
+      }
+    } catch (err) { fail(err); }
+  });
+
+  document.getElementById('tidy').addEventListener('click', async () => {
+    const revision = ed.revision;
+    try {
+      busy(t('draw.tidy'));
+      const out = await api.send('/api/autofix', { scene: ed.scene, snap: true });
+      applyDrawResult(out, revision, { keepSelection: true });
+    } catch (err) { fail(err); } finally { busy(null); }
+  });
+
+  document.getElementById('polish').addEventListener('click', async () => {
+    const revision = ed.revision;
+    try {
+      const out = await runJob(() => api.send('/api/polish', { scene: ed.scene }), t('draw.polish'));
+      applyDrawResult(out, revision, { keepSelection: true });
+    } catch (err) { fail(err); }
+  });
+
+  const styles = document.getElementById('figure-styles');
+  styles.addEventListener('click', async () => {
+    const id = await chooseStyle(themeSel.value);
+    if (!id || id === themeSel.value) return;
+    themeSel.value = id;
+    themeSel.dispatchEvent(new Event('change'));
+  });
+  themeSel.addEventListener('change', async () => {
+    const revision = ed.revision;
+    styles.disabled = themeSel.disabled = true;
+    try {
+      const out = await api.send('/api/retheme', { scene: ed.scene, theme: themeSel.value });
+      applyDrawResult(out, revision, { keepSelection: true });
+    } catch (err) { fail(err); } finally {
+      styles.disabled = themeSel.disabled = false;
+      themeSel.value = ed.scene.style.theme || meta.default_theme;
+    }
+  });
+
+  document.getElementById('export').addEventListener('click', () => exportDialog(ed.scene));
+  document.getElementById('show-notes').addEventListener('change', (e) => ed.setShowNotes(e.target.checked));
+  document.getElementById('cvd').addEventListener('change', (e) => ed.setCvd(e.target.value));
+  document.getElementById('lock-style').addEventListener('change', async (e) => {
+    const style = e.target.checked ? ed.scene.style : null;
+    try {
+      await api.send('/api/config', { house_style: style }, 'PUT');
+      state.config.house_style = style;
+      toast(e.target.checked
+        ? (getLang() === 'zh' ? '以后生成的图都沿用这套样式' : 'New figures will follow this style')
+        : (getLang() === 'zh' ? '已解除锁定' : 'Unlocked'));
+    } catch (err) { e.target.checked = !e.target.checked; fail(err); }
+  });
+
+  // Templates gallery
+  const gallery = document.getElementById('templates');
+  const drawGallery = () => {
+    const theme = themeById(themeSel.value);
+    styleButton(styles, theme.id);
+    const empty = document.getElementById('empty-workflow');
+    empty.innerHTML = workflowSample(theme);
+    empty.style.background = theme.bg;
+    gallery.replaceChildren(...meta.templates.map((tpl, i) => el('button', {
+      title: tpl.desc?.[getLang()] || tpl.label[getLang()], onclick: () => useTemplate(tpl),
+    }, [
+      el('span', { class: 'template-icon', style: `background:${theme.bg}`, html: iconMarkup(tpl.icon, theme, i % theme.strong.length) }),
+      el('span', { text: tpl.label[getLang()] }),
+    ])));
+  };
+  on(EVENTS.THEME, (e) => {
+    themeSel.value = e.detail || meta.default_theme;
+    drawGallery();
+  });
+  document.getElementById('open-workflow').addEventListener('click', () => {
+    const workflow = meta.templates.find((tpl) => tpl.kind === 'flowchart');
+    if (workflow) useTemplate(workflow);
+  });
+  on(EVENTS.LANG, () => {
+    localizeControls();
+    if (ed.scene) ed.render();
+    drawGallery();
+  });
+}
+
+function iconMarkup(iconName, theme, index) {
+  const body = S.iconSvg(iconName, 0, 0, 26, theme.soft[index], theme.line, theme.strong[index], 2);
+  return `<svg viewBox="0 0 26 26" width="26" height="26" aria-hidden="true">${body}</svg>`;
+}
+
+async function useTemplate(tpl) {
+  const ed = state.editor;
+  const theme = document.getElementById('theme').value;
+  if (tpl.type === 'illustrate') {
+    document.getElementById('ill-prompt').value = tpl.prompt?.[getLang()] || '';
+    document.getElementById('ill-style').value = tpl.style || 'flat';
+    document.getElementById('ill-go').click();
+    return;
+  }
+  if (tpl.type === 'plot') {
+    showTab('plot');
+    emit(EVENTS.TEMPLATE_PLOT, tpl);
+    return;
+  }
+  if (tpl.form === 'prisma') {
+    const content = await prismaDialog(tpl);
+    if (!content) return;
+    const revision = ed.revision;
+    try {
+      busy(tpl.label[getLang()]);
+      const out = await api.send('/api/template', { kind: tpl.kind, content, theme });
+      applyDrawResult(out, revision);
+    } catch (err) { fail(err); } finally { busy(null); }
+    return;
+  }
+  const revision = ed.revision;
+  try {
+    busy(tpl.label[getLang()]);
+    const out = await api.send('/api/template', { kind: tpl.kind, content: tpl.content[getLang()] || tpl.content.en, theme });
+    if (applyDrawResult(out, revision)) toast(getLang() === 'zh' ? '模板已放好，直接在画布上改文字' : 'Template ready: edit the text straight on the canvas');
+  } catch (err) { fail(err); } finally { busy(null); }
+}
+
+/** PRISMA asks for counts, so it gets a small form instead of a canned example. */
+function prismaDialog(tpl) {
+  const fields = tpl.fields || [];
+  const base = tpl.content[getLang()] || tpl.content.en || {};
+  return dialog((box, close) => {
+    box.append(el('h2', { text: tpl.label[getLang()] }));
+    box.append(el('p', { class: 'note', text: getLang() === 'zh' ? '填你自己的数字，留空的行不会画出来。' : 'Put in your own counts; empty rows are left out.' }));
+    const inputs = {};
+    for (const f of fields) {
+      const input = el('input', { type: 'number', min: '0', value: base[f.id] ?? '' });
+      inputs[f.id] = input;
+      box.append(el('div', { class: 'prop' }, [el('label', { text: f.label[getLang()] || f.id, style: 'width:200px' }), input]));
+    }
+    box.append(el('div', { class: 'actions' }, [
+      el('button', { class: 'ghost', text: t('cancel'), onclick: () => close(undefined) }),
+      el('button', {
+        class: 'primary', text: t('ok'),
+        onclick: () => {
+          const content = {};
+          for (const [k, input] of Object.entries(inputs)) if (input.value !== '') content[k] = Number(input.value);
+          close(content);
+        },
+      }),
+    ]));
+  });
+}
