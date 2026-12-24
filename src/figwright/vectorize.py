@@ -363,7 +363,7 @@ def vectorize(data: bytes, colors: int = 6, detail: str = "medium", smooth: bool
     if error > 9.0:
         notes.append("this image has gradients or photographic detail, so the tracing looks posterised; vectorising suits line art, logos and flat-colour diagrams")
     if scale < 1.0:
-        notes.append(f"traced at {w} x {h} px (the original is {src_w} x {src_h}); raise max_side for finer detail")
+        notes.append(f"traced at {w} x {h} px (the original is {src_w} x {src_h})")
     if has_transparency:
         notes.append("transparent areas were kept transparent")
     notes.append("text in the image becomes outlines, not editable text: retype labels as text boxes if they must stay editable")

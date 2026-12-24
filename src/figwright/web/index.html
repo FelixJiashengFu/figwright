@@ -3,151 +3,86 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="dark light">
 <title>Figwright 图匠</title>
 <link rel="icon" href="/favicon.ico">
 <link rel="stylesheet" href="/static/vendor/docc-tokens.css">
 <link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/backdrops.css">
+<link rel="stylesheet" href="/static/workbench.css">
+<link rel="stylesheet" href="/static/inspector.css">
 <link rel="stylesheet" href="/static/illustrations.css">
+<script src="/static/theme-boot.js"></script>
 </head>
 <body data-tab="draw">
-<a href="#main" class="skip-link" data-i="nav.skip">跳到工作区</a>
+<a href="#main" class="skip-link" data-i="nav.skip">跳到主要内容</a>
 <header class="bar">
-  <div class="brand">
-    <img src="/favicon.ico" alt="" width="34" height="34">
-    <span class="brand-title"><b>Figwright</b><span class="zh-only">图匠</span></span>
-    <span class="ver" id="version"></span>
+  <div class="dock dock-left">
+    <button type="button" id="toggle-left" class="icon-button side-toggle" aria-pressed="true" data-i-ctrl="dock.left" title="显示或隐藏左侧面板" aria-label="显示或隐藏左侧面板"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#sidebar"></use></svg></button>
+    <div class="brand">
+      <img src="/favicon.ico" alt="" width="28" height="28">
+      <span class="brand-title"><b>Figwright</b><span class="zh-only">图匠</span></span>
+    </div>
+    <nav class="tabs lens" id="tabs" data-i-label="nav.label" aria-label="主导航">
+      <button type="button" data-go="draw" aria-controls="tab-draw" class="on" aria-current="page"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#draw"></use></svg><span data-i="tab.draw">画图</span></button>
+      <button type="button" data-go="plot" aria-controls="tab-plot"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#charts"></use></svg><span data-i="tab.plot">数据图</span></button>
+      <button type="button" data-go="image" aria-controls="tab-image"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#image"></use></svg><span data-i="tab.image">图片工坊</span></button>
+      <button type="button" data-go="projects" aria-controls="tab-projects"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#projects"></use></svg><span data-i="tab.projects">项目</span></button>
+      <button type="button" data-go="settings" aria-controls="tab-settings"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#settings"></use></svg><span data-i="tab.settings">设置</span></button>
+    </nav>
   </div>
-  <nav class="tabs" id="tabs" data-i-label="nav.label" aria-label="工作区">
-    <button type="button" data-go="draw" aria-controls="tab-draw" class="on" aria-current="page"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#draw"></use></svg><span data-i="tab.draw">画图</span></button>
-    <button type="button" data-go="plot" aria-controls="tab-plot"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#charts"></use></svg><span data-i="tab.plot">数据图</span></button>
-    <button type="button" data-go="image" aria-controls="tab-image"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#image"></use></svg><span data-i="tab.image">图片工坊</span></button>
-    <button type="button" data-go="projects" aria-controls="tab-projects"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#projects"></use></svg><span data-i="tab.projects">项目</span></button>
-    <button type="button" data-go="settings" aria-controls="tab-settings"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#settings"></use></svg><span data-i="tab.settings">设置</span></button>
-  </nav>
-  <div class="bar-actions">
+  <div class="dock dock-right bar-actions">
     <span id="offline-flag" class="flag hidden"><span data-i="flag.offline">离线模式</span></span>
-    <button id="lang-btn" class="ghost" title="中文 / English" aria-label="Switch language / 切换语言">EN</button>
-    <a class="ghost github-link" href="https://github.com/FelixJiashengFu/figwright" target="_blank" rel="noopener noreferrer" aria-label="GitHub"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#external"></use></svg><span>GitHub</span></a>
+    <button id="open-palette" class="palette-button" data-i-ctrl="cmd.title" title="搜索操作" aria-label="搜索操作"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#search"></use></svg><span data-i="cmd.button">搜索</span><span class="keys" aria-hidden="true"><kbd data-ctrl>Ctrl</kbd><kbd>K</kbd></span></button>
+    <button id="shortcuts" class="icon-button wide-only" data-i-ctrl="keys.title" title="键盘快捷键" aria-label="键盘快捷键"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#help"></use></svg></button>
+    <button id="lang-btn" class="chip" title="中文 / English" aria-label="EN，切换到英文">EN</button>
+    <button id="appearance" class="icon-button" aria-haspopup="dialog" popovertarget="appearance-pop" data-i-ctrl="appearance.title" title="外观" aria-label="外观"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#contrast"></use></svg></button>
+    <button type="button" id="toggle-right" class="icon-button side-toggle" aria-pressed="true" data-i-ctrl="dock.right" title="显示或隐藏右侧面板" aria-label="显示或隐藏右侧面板"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#sidebar-right"></use></svg></button>
   </div>
 </header>
+<div id="appearance-pop" class="appearance-pop glass" popover="auto" role="dialog" data-i-label="appearance.title" aria-label="外观"></div>
 <main id="main" tabindex="-1">
 <!-- ------------------------------------------------------------------ draw -->
 <section id="tab-draw" class="tab on" data-i-label="tab.draw" aria-label="画图" data-view="canvas">
-  <div class="panel-switch" role="group" data-i-label="panel.label" aria-label="工作区面板">
-    <button type="button" data-panel="canvas" aria-pressed="true"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#canvas"></use></svg><span data-i="panel.canvas">工作区</span></button>
-    <button type="button" data-panel="tools" aria-pressed="false"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/docc-icons.svg#sidebar"></use></svg><span data-i="panel.tools">工具</span></button>
-    <button type="button" data-panel="inspect" aria-pressed="false"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#tune"></use></svg><span data-i="panel.inspect">检查器</span></button>
+  <div class="panel-switch lens" role="group" data-i-label="panel.label" aria-label="面板">
+    <button type="button" data-panel="canvas" aria-pressed="true"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#canvas"></use></svg><span data-i="panel.canvas">画布</span></button>
+    <button type="button" data-panel="tools" aria-pressed="false"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#sidebar"></use></svg><span data-i="panel.tools">工具</span></button>
+    <button type="button" data-panel="inspect" aria-pressed="false"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#tune"></use></svg><span data-i="panel.inspect">属性</span></button>
   </div>
-  <aside class="side left" data-i-label="aside.drawTools" aria-label="画图工具">
+  <aside class="side left glass" data-i-label="aside.drawTools" aria-label="画图工具">
+    <div class="lens panel-tabs" role="tablist" data-i-label="aside.drawTools" aria-label="画图工具">
+      <button type="button" role="tab" id="pane-make-tab" aria-controls="pane-make" class="on" aria-selected="true"><span data-i="pane.make">开始</span></button>
+      <button type="button" role="tab" id="pane-layers-tab" aria-controls="pane-layers" aria-selected="false" tabindex="-1"><span data-i="draw.layers">图层</span></button>
+      <button type="button" role="tab" id="pane-illustrate-tab" aria-controls="pane-illustrate" aria-selected="false" tabindex="-1"><span data-i="pane.illustrate">插画</span></button>
+    </div>
+    <div class="pane-group" id="pane-make" role="tabpanel" aria-labelledby="pane-make-tab">
     <div class="pane">
-      <div class="pane-head"><h2><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#spark"></use></svg><span data-i="draw.make">生成</span></h2></div>
       <textarea id="prompt" data-i-label="field.prompt" aria-label="图稿描述" rows="5" data-i-ph="draw.prompt.ph" placeholder="描述你要的图，例如：样本采集 → DNA 提取 → 质检，如果合格则建库测序，否则重新提取 → 数据分析"></textarea>
       <div class="row">
-        <select id="kind" data-i-label="field.kind" aria-label="图的种类" title="图的种类"></select>
-        <select id="quality" data-i-label="field.quality" aria-label="生成质量" title="质量"></select>
+        <select id="kind" data-i-label="field.kind" aria-label="图稿类型" title="图稿类型"></select>
+        <select id="quality" data-i-label="field.quality" aria-label="生成质量" title="生成质量"></select>
       </div>
       <div class="row">
-        <button id="go" class="action primary grow" data-i-ctrl="draw.go"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#spark"></use></svg><span data-i="draw.go">生成图稿</span></button>
-        <button id="example" class="ghost" data-i="draw.example">来个例子</button>
+        <button id="go" class="action primary grow" data-i-ctrl="draw.go"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#spark"></use></svg><span data-i="draw.go">生成</span></button>
+        <button id="example" data-i="draw.example">填入示例</button>
       </div>
-      <div class="row small file-actions">
-        <label class="file ghost"><input type="file" id="source-file" accept=".pdf,.docx,.txt,.md,.tex,.csv,.json"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#upload"></use></svg><span data-i="draw.source">读入资料</span></label>
-        <label class="file ghost"><input type="file" id="sketch-file" accept="image/*"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#sketch"></use></svg><span data-i="draw.sketch">草图转图</span></label>
-        <label class="file ghost"><input type="file" id="import-file" accept=".svg,.json,.figwright,image/*"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#open"></use></svg><span data-i="draw.import">打开文件</span></label>
+      <div class="file-actions">
+        <label class="file"><input type="file" id="source-file" accept=".pdf,.docx,.txt,.md,.tex,.csv,.json"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#upload"></use></svg><span data-i="draw.source">读入资料</span></label>
+        <label class="file"><input type="file" id="sketch-file" accept="image/*"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#sketch"></use></svg><span data-i="draw.sketch">草图转图</span></label>
+        <label class="file"><input type="file" id="import-file" accept=".svg,.json,.figwright,image/*"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#open"></use></svg><span data-i="draw.import">打开文件</span></label>
       </div>
       <p id="source-note" class="note hidden"></p>
       <button id="source-clear" type="button" class="ghost hidden" data-i="draw.sourceClear">移除资料</button>
     </div>
-
     <div class="pane">
-      <div class="pane-head"><h2><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#templates"></use></svg><span data-i="draw.templates">模板</span></h2></div>
-      <div id="templates" class="grid"></div>
+      <div class="pane-head"><h2><span data-i="draw.templates">模板</span></h2></div>
+      <div id="templates" class="template-grid"></div>
     </div>
-
-    <div class="pane">
-      <div class="pane-head"><h2><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#image"></use></svg><span data-i="draw.illustrate">AI 插画</span></h2></div>
-      <textarea id="ill-prompt" data-i-label="field.illustration" aria-label="插画描述" rows="2" data-i-ph="draw.ill.ph" placeholder="一个线粒体的示意图，扁平风格"></textarea>
-      <div class="row"><select id="ill-style" data-i-label="field.illStyle" aria-label="插画样式"></select><button id="ill-go" class="ghost" data-i="draw.ill.go">画</button></div>
     </div>
-  </aside>
-
-  <div class="stage">
-    <div class="stage-heading">
-      <div class="stage-title">
-        <span class="heading-mark" aria-hidden="true"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#draw"></use></svg></span>
-        <div><p data-i="draw.canvas">图稿画布</p><h1 id="canvas-title">未命名图稿</h1></div>
-      </div>
-      <div class="stage-actions">
-        <button id="figure-styles" class="style-button" type="button" aria-haspopup="dialog"></button>
-        <button id="new-figure" class="icon-button" data-i-ctrl="draw.new" title="新建图稿" aria-label="新建图稿"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#new"></use></svg></button>
-        <button id="save-project" class="action" data-i-ctrl="draw.save"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#save"></use></svg><span data-i="draw.save">存档</span></button>
-        <button id="save-project-copy" class="icon-button" data-i-ctrl="draw.saveCopy" title="另存项目" aria-label="另存项目"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/docc-icons.svg#copy"></use></svg></button>
-        <button id="export" class="action primary" data-i-ctrl="draw.export"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/docc-icons.svg#export"></use></svg><span data-i="draw.export">导出</span></button>
-      </div>
-    </div>
-    <div class="toolbar" id="toolbar">
-      <div class="group">
-        <button data-tool="select" class="on" aria-pressed="true" data-i-ctrl="tool.select" title="选择 (V)" aria-label="选择 (V)"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#select"></use></svg></button>
-        <button data-tool="connect" aria-pressed="false" data-i-ctrl="tool.connect" title="连线 (C)" aria-label="连线 (C)"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#connect"></use></svg></button>
-        <button data-tool="text" aria-pressed="false" data-i-ctrl="tool.text" title="文字 (T)" aria-label="文字 (T)"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#text"></use></svg></button>
-        <button data-tool="note" aria-pressed="false" data-i-ctrl="tool.note" title="批注 (N)" aria-label="批注 (N)"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#note"></use></svg></button>
-      </div>
-      <div class="group">
-        <select id="add-shape" data-i-label="field.shape" aria-label="添加形状"></select>
-        <select id="add-icon" data-i-label="field.icon" aria-label="添加图标"></select>
-      </div>
-      <div class="group">
-        <button id="undo" class="icon-button" data-i-ctrl="tool.undo" title="撤销 (Ctrl+Z)" aria-label="撤销 (Ctrl+Z)"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#undo"></use></svg></button>
-        <button id="redo" class="icon-button" data-i-ctrl="tool.redo" title="重做 (Ctrl+Shift+Z)" aria-label="重做 (Ctrl+Shift+Z)"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#redo"></use></svg></button>
-      </div>
-      <div class="group">
-        <button id="tidy" data-i="draw.tidy">整理版面</button>
-        <button id="polish" data-i="draw.polish">AI 润色</button>
-      </div>
-    </div>
-    <div class="canvas-frame">
-      <div class="canvas-wrap" id="canvas-wrap" tabindex="0" data-i-label="draw.canvas" aria-label="图稿画布" data-empty="true">
-        <div id="canvas"></div>
-        <div id="editing" class="editing hidden"><textarea spellcheck="false" data-i-label="field.inlineText" aria-label="画布文字编辑"></textarea></div>
-      </div>
-      <div class="empty-state" id="draw-empty">
-        <div id="empty-workflow" aria-hidden="true"></div>
-        <h2 data-i="draw.empty">新建一张图稿</h2>
-        <p data-i="draw.empty.hint">从模板开始，或用工具栏在画布上添加形状和文字。</p>
-        <button id="open-workflow" class="action ghost"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#templates"></use></svg><span data-i="draw.openExample">打开流程模板</span></button>
-      </div>
-    </div>
-    <div class="statusbar">
-      <span id="status" class="grow" role="status"></span>
-      <button id="issues" class="issues"></button>
-      <span id="size-label"></span>
-      <div class="zoom-controls">
-        <button id="zoom-out" class="icon-button" data-i-ctrl="tool.zoomOut" title="缩小" aria-label="缩小"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/docc-icons.svg#zoom-out"></use></svg></button>
-        <span id="zoom-label" class="zoom">100%</span>
-        <button id="zoom-in" class="icon-button" data-i-ctrl="tool.zoomIn" title="放大" aria-label="放大"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/docc-icons.svg#zoom-in"></use></svg></button>
-        <button id="zoom-fit" class="icon-button" data-i-ctrl="tool.fit" title="适应窗口" aria-label="适应窗口"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#fit"></use></svg></button>
-      </div>
-    </div>
-  </div>
-
-  <aside class="side right" data-i-label="aside.drawInspect" aria-label="画图属性与图层">
-    <div class="pane">
-      <div class="pane-head"><h2><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#chat"></use></svg><span data-i="draw.chat">对话修改</span></h2></div>
-      <textarea id="instruct" data-i-label="field.instruction" aria-label="修改指令" rows="2" data-i-ph="draw.chat.ph" placeholder="例如：把质检那个框改成橙色；在测序后面加一步 比对"></textarea>
-      <div class="row"><button id="refine" class="primary grow" data-i="draw.refine">修改</button></div>
-      <details class="inline-help"><summary data-i="draw.refine.help">离线编辑指令</summary><p class="note" id="refine-help"></p></details>
-    </div>
-    <div class="pane" id="props-pane">
-      <div class="pane-head"><h2><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#tune"></use></svg><span data-i="draw.props">属性</span></h2><span id="sel-count" class="muted"></span></div>
-      <div id="props"></div>
-    </div>
-    <div class="pane">
-      <div class="pane-head"><h2><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#layers"></use></svg><span data-i="draw.layers">图层</span></h2></div>
-      <div id="layers" class="layers"></div>
-    </div>
+    <div class="pane-group" id="pane-layers" role="tabpanel" aria-labelledby="pane-layers-tab" hidden>
+    <div class="pane"><div id="layers" class="layers"></div></div>
     <div class="pane" id="connect-pane">
-      <div class="pane-head"><h2><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#connect"></use></svg><span data-i="draw.connect">连接节点</span></h2></div>
+      <div class="pane-head"><h2><span data-i="draw.connect">连接对象</span></h2></div>
       <div class="connect-grid">
         <div class="connect-field"><label for="connect-from" data-i="connect.from">起点</label><select id="connect-from"></select></div>
         <div class="connect-field"><label for="connect-from-side" data-i="connect.fromSide">起点边</label><select id="connect-from-side"></select></div>
@@ -156,89 +91,189 @@
       </div>
       <div class="row"><button type="button" id="connect-go" class="grow" data-i="connect.go">连接</button></div>
     </div>
+    </div>
+    <div class="pane-group" id="pane-illustrate" role="tabpanel" aria-labelledby="pane-illustrate-tab" hidden>
     <div class="pane">
-      <div class="pane-head"><h2><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#settings"></use></svg><span data-i="draw.appearance">画布选项</span></h2></div>
+      <textarea id="ill-prompt" data-i-label="field.illustration" aria-label="插画描述" rows="2" data-i-ph="draw.ill.ph" placeholder="一个线粒体的示意图，扁平风格"></textarea>
+      <div class="row"><select id="ill-style" data-i-label="field.illStyle" aria-label="插画风格"></select><button id="ill-go" data-i="draw.ill.go">生成插画</button></div>
+    </div>
+    </div>
+  </aside>
+
+  <div class="stage">
+    <div class="stage-heading dock">
+      <div class="stage-title"><h1 id="canvas-title">未命名图稿</h1></div>
+      <div class="stage-actions">
+        <button id="figure-styles" class="style-button" type="button" aria-haspopup="dialog"></button>
+        <button id="new-figure" class="icon-button" data-i-ctrl="draw.new" title="新建图稿" aria-label="新建图稿"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#new"></use></svg></button>
+        <button id="save-project-copy" class="icon-button" data-i-ctrl="draw.saveCopy" title="另存一份" aria-label="另存一份"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#copy"></use></svg></button>
+        <button id="save-project" class="action" data-i-ctrl="draw.save"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#save"></use></svg><span data-i="draw.save">保存</span></button>
+        <button id="export" class="action primary" data-i-ctrl="draw.export"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#export"></use></svg><span data-i="draw.export">导出</span></button>
+      </div>
+    </div>
+    <div class="toolbar glass lens" id="toolbar" role="toolbar" aria-orientation="vertical" data-i-label="tool.rail" aria-label="绘图工具">
+      <div class="group">
+        <button data-tool="select" class="on" aria-pressed="true" data-i-ctrl="tool.select" title="选择 (V)" aria-label="选择 (V)"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#select"></use></svg></button>
+        <button data-tool="connect" aria-pressed="false" data-i-ctrl="tool.connect" title="连线 (C)" aria-label="连线 (C)"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#connect"></use></svg></button>
+        <button data-tool="text" aria-pressed="false" data-i-ctrl="tool.text" title="文字 (T)" aria-label="文字 (T)"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#text"></use></svg></button>
+        <button data-tool="note" aria-pressed="false" data-i-ctrl="tool.note" title="批注 (N)" aria-label="批注 (N)"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#note"></use></svg></button>
+      </div>
+      <div class="group">
+        <span class="rail-pick"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#shapes"></use></svg><select id="add-shape" data-i-ctrl="field.shape" title="添加形状" aria-label="添加形状"></select></span>
+        <span class="rail-pick"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#glyphs"></use></svg><select id="add-icon" data-i-ctrl="field.icon" title="添加图标" aria-label="添加图标"></select></span>
+      </div>
+      <div class="group">
+        <button id="undo" class="icon-button" data-i-ctrl="tool.undo" title="撤销 (Ctrl+Z)" aria-label="撤销 (Ctrl+Z)"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#undo"></use></svg></button>
+        <button id="redo" class="icon-button" data-i-ctrl="tool.redo" title="重做 (Ctrl+Shift+Z)" aria-label="重做 (Ctrl+Shift+Z)"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#redo"></use></svg></button>
+      </div>
+      <div class="group">
+        <button id="tidy" class="icon-button" data-i-ctrl="draw.tidy" title="整理版面" aria-label="整理版面"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#tidy"></use></svg></button>
+        <button id="polish" class="icon-button" data-i-ctrl="draw.polish" title="AI 润色" aria-label="AI 润色"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#spark"></use></svg></button>
+      </div>
+    </div>
+    <div id="draft-bar" class="draft-bar glass hidden" role="status"></div>
+    <div class="canvas-frame ruled" id="draw-frame">
+      <div class="canvas-wrap" id="canvas-wrap" role="group" tabindex="0" data-i-label="draw.canvas" aria-label="图稿画布" data-empty="true">
+        <div id="canvas"></div>
+        <div id="editing" class="editing hidden"><textarea spellcheck="false" data-i-label="field.inlineText" aria-label="画布文字编辑"></textarea></div>
+      </div>
+      <div class="ruler ruler-x" id="strip-x" data-i-ctrl="ruler.hint" title="图印出来的尺寸，红线是期刊的栏宽"><canvas aria-hidden="true"></canvas><i hidden></i></div>
+      <div class="ruler ruler-y" id="strip-y" aria-hidden="true"><canvas></canvas><i hidden></i></div>
+      <div class="empty-state glass" id="draw-empty">
+        <div id="empty-workflow" aria-hidden="true"></div>
+        <h2 data-i="draw.empty">新建一张图稿</h2>
+        <p data-i="draw.empty.hint">从模板开始，或用工具栏在画布上添加形状和文字。</p>
+        <button id="open-workflow" class="action primary"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#templates"></use></svg><span data-i="draw.openExample">打开流程模板</span></button>
+      </div>
+    </div>
+    <p id="status" class="status-line" role="status"></p>
+    <div class="statusbar dock">
+      <button id="issues" class="issues"></button>
+      <button id="print-min" class="print-min hidden"></button>
+      <div class="print-size">
+        <select id="print-width" data-i-label="print.width" aria-label="印刷宽度" title="印刷宽度"></select>
+        <span id="print-height"></span>
+      </div>
+      <span id="size-label"></span>
+      <div class="zoom-controls">
+        <button id="zoom-out" class="icon-button" data-i-ctrl="tool.zoomOut" title="缩小" aria-label="缩小"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#zoom-out"></use></svg></button>
+        <span id="zoom-label" class="zoom">100%</span>
+        <button id="zoom-in" class="icon-button" data-i-ctrl="tool.zoomIn" title="放大" aria-label="放大"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#zoom-in"></use></svg></button>
+        <button id="zoom-fit" class="icon-button" data-i-ctrl="tool.fit" title="适应窗口" aria-label="适应窗口"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#fit"></use></svg></button>
+        <button id="zoom-print" class="icon-button" data-i-ctrl="print.actual" title="按印刷大小显示" aria-label="按印刷大小显示"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#ruler"></use></svg></button>
+      </div>
+    </div>
+  </div>
+
+  <aside class="side right glass" data-i-label="aside.drawInspect" aria-label="图稿属性、对话与画布">
+    <div class="lens panel-tabs" role="tablist" data-i-label="aside.drawInspect" aria-label="图稿属性、对话与画布">
+      <button type="button" role="tab" id="props-pane-tab" aria-controls="props-pane" class="on" aria-selected="true"><span data-i="draw.props">属性</span><span id="sel-count" class="count"></span></button>
+      <button type="button" role="tab" id="pane-chat-tab" aria-controls="pane-chat" aria-selected="false" tabindex="-1"><span data-i="pane.chat">对话</span></button>
+      <button type="button" role="tab" id="pane-canvas-tab" aria-controls="pane-canvas" aria-selected="false" tabindex="-1"><span data-i="pane.canvas">画布</span></button>
+    </div>
+    <div class="pane-group" id="props-pane" role="tabpanel" aria-labelledby="props-pane-tab">
+    <div class="pane"><div id="props"></div></div>
+    </div>
+    <div class="pane-group" id="pane-chat" role="tabpanel" aria-labelledby="pane-chat-tab" hidden>
+    <div class="pane">
+      <p class="note lead" data-i="draw.chat.lead">写一句话，说清楚要改哪里、改成什么。</p>
+      <textarea id="instruct" data-i-label="field.instruction" aria-label="修改指令" rows="3" data-i-ph="draw.chat.ph" placeholder="例如：把质检那个框改成橙色；在测序后面加一步 比对"></textarea>
+      <div class="row"><button id="refine" class="primary grow" data-i="draw.refine">修改</button></div>
+      <details class="inline-help"><summary data-i="draw.refine.help">离线编辑指令</summary><p class="note" id="refine-help"></p></details>
+    </div>
+    </div>
+    <div class="pane-group" id="pane-canvas" role="tabpanel" aria-labelledby="pane-canvas-tab" hidden>
+    <div class="pane">
       <div class="prop"><label for="theme" data-i="field.theme">图稿风格</label><select id="theme" aria-label="图稿风格" data-i-label="field.theme"></select></div>
       <div class="prop"><label for="cvd" data-i="field.cvd">色觉模拟</label><select id="cvd" aria-label="色觉模拟" data-i-label="field.cvd"></select></div>
-      <label class="check"><input type="checkbox" id="lock-style"><span data-i="draw.lock">锁定样式</span></label>
-      <label class="check"><input type="checkbox" id="show-notes" checked><span data-i="draw.notes">显示批注</span></label>
+      <div class="checks">
+        <label class="check"><input type="checkbox" id="show-rulers" checked><span data-i="ruler.show">显示标尺（红线是期刊栏宽）</span></label>
+        <label class="check"><input type="checkbox" id="show-notes" checked><span data-i="draw.notes">显示批注</span></label>
+        <label class="check"><input type="checkbox" id="lock-style"><span data-i="draw.lock">锁定统一样式</span></label>
+      </div>
+    </div>
     </div>
   </aside>
 </section>
 
 <!-- ------------------------------------------------------------------ plot -->
 <section id="tab-plot" class="tab" data-i-label="tab.plot" aria-label="数据图" data-view="canvas">
-  <div class="panel-switch" role="group" data-i-label="panel.label" aria-label="工作区面板">
-    <button type="button" data-panel="canvas" aria-pressed="true"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#canvas"></use></svg><span data-i="panel.canvas">工作区</span></button>
-    <button type="button" data-panel="tools" aria-pressed="false"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/docc-icons.svg#sidebar"></use></svg><span data-i="panel.tools">工具</span></button>
-    <button type="button" data-panel="inspect" aria-pressed="false"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#tune"></use></svg><span data-i="panel.inspect">检查器</span></button>
+  <div class="panel-switch lens" role="group" data-i-label="panel.label" aria-label="面板">
+    <button type="button" data-panel="canvas" aria-pressed="true"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#canvas"></use></svg><span data-i="panel.chart">图表</span></button>
+    <button type="button" data-panel="tools" aria-pressed="false"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#sidebar"></use></svg><span data-i="panel.data">数据</span></button>
+    <button type="button" data-panel="inspect" aria-pressed="false"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#tune"></use></svg><span data-i="panel.settings">图表设置</span></button>
   </div>
-  <aside class="side left" data-i-label="aside.plotData" aria-label="图表数据">
+  <aside class="side left glass" data-i-label="aside.plotData" aria-label="图表数据">
     <div class="pane">
-      <div class="pane-head"><h2><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#charts"></use></svg><span data-i="plot.data">数据</span></h2></div>
+      <div class="pane-head"><h2><span data-i="plot.data">数据</span></h2></div>
       <div class="row">
-        <label class="file ghost grow"><input type="file" id="table-file" accept=".csv,.tsv,.txt,.xlsx,.xlsm,.json"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#upload"></use></svg><span data-i="plot.open">打开表格</span></label>
-        <button id="table-paste-btn" class="ghost" data-i="plot.paste">粘贴</button>
+        <label class="file grow"><input type="file" id="table-file" accept=".csv,.tsv,.txt,.xlsx,.xlsm,.json"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#upload"></use></svg><span data-i="plot.open">打开表格</span></label>
+        <button id="table-paste-btn" data-i="plot.paste">粘贴</button>
       </div>
       <textarea id="table-paste" data-i-label="field.tablePaste" aria-label="表格内容" rows="4" class="hidden" data-i-ph="plot.paste.ph" placeholder="直接粘贴几列数据，用逗号或制表符分隔"></textarea>
       <select id="sheet" data-i-label="field.sheet" aria-label="工作表" class="hidden"></select>
       <div id="table-preview" class="preview"></div>
     </div>
     <div class="pane">
-      <div class="pane-head"><h2><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#chat"></use></svg><span data-i="plot.ask">一句话改图</span></h2></div>
-      <textarea id="plot-ask" data-i-label="field.plotAsk" aria-label="图表修改指令" rows="2" data-i-ph="plot.ask.ph" placeholder="例如：改成箱线图，加显著性标记，纵轴改成对数"></textarea>
-      <div class="row"><button id="plot-ask-go" class="primary grow" data-i="plot.ask.go">改</button></div>
+      <div class="pane-head"><h2><span data-i="plot.ask">一句话改图</span></h2></div>
+      <textarea id="plot-ask" data-i-label="field.plotAsk" aria-label="图表修改指令" rows="3" data-i-ph="plot.ask.ph" placeholder="例如：改成箱线图，加显著性标记，纵轴改成对数"></textarea>
+      <div class="row"><button id="plot-ask-go" class="primary grow" disabled data-i="plot.ask.go">修改</button></div>
     </div>
   </aside>
   <div class="stage">
-    <div class="stage-heading">
-      <div class="stage-title"><span class="heading-mark" aria-hidden="true"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#charts"></use></svg></span><h1 data-i="tab.plot">数据图</h1></div>
+    <div class="stage-heading dock">
+      <div class="stage-title"><h1 data-i="tab.plot">数据图</h1></div>
       <div class="stage-actions" id="plot-toolbar">
         <button id="plot-styles" class="style-button" type="button" aria-haspopup="dialog"></button>
       </div>
     </div>
     <div class="canvas-wrap plain"><div id="chart"></div>
-      <div class="empty-state">
-        <span class="empty-icon" aria-hidden="true"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#charts"></use></svg></span>
+      <div class="empty-state glass" id="plot-empty">
         <h2 data-i="plot.empty">从表格生成图表</h2>
         <p data-i="plot.empty.hint">上传 CSV 或 Excel 文件，或直接粘贴数据。</p>
-        <button class="action ghost" data-pick="table-file"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#upload"></use></svg><span data-i="plot.open">打开表格</span></button>
+        <button class="action primary" data-pick="table-file"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#upload"></use></svg><span data-i="plot.open">打开表格</span></button>
+        <div id="chart-samples" class="chart-samples"></div>
       </div>
     </div>
-    <div class="statusbar"><span id="plot-caption" class="grow" role="status"></span></div>
+    <div class="statusbar dock caption-dock"><span id="plot-caption" class="grow"></span></div>
   </div>
-  <aside class="side right" data-i-label="aside.plotInspect" aria-label="图表设置与统计">
-    <div class="pane"><div class="pane-head"><h2><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#tune"></use></svg><span data-i="plot.spec">图形设置</span></h2></div><div id="plot-spec"></div></div>
-    <div class="pane"><div class="pane-head"><h2><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#charts"></use></svg><span data-i="plot.stats">统计</span></h2></div><div id="plot-stats" class="stats"></div></div>
+  <aside class="side right glass" data-i-label="aside.plotInspect" aria-label="图表设置与统计">
+    <div class="lens panel-tabs" role="tablist" data-i-label="aside.plotInspect" aria-label="图表设置与统计">
+      <button type="button" role="tab" id="pane-spec-tab" aria-controls="pane-spec" class="on" aria-selected="true"><span data-i="plot.spec">图表设置</span></button>
+      <button type="button" role="tab" id="pane-stats-tab" aria-controls="pane-stats" aria-selected="false" tabindex="-1"><span data-i="plot.stats">统计</span></button>
+    </div>
+    <div class="pane-group" id="pane-spec" role="tabpanel" aria-labelledby="pane-spec-tab"><div class="pane"><div id="plot-spec"></div></div></div>
+    <div class="pane-group" id="pane-stats" role="tabpanel" aria-labelledby="pane-stats-tab" hidden><div class="pane"><div id="plot-stats" class="stats"></div></div></div>
   </aside>
 </section>
 
 <!-- ----------------------------------------------------------------- image -->
 <section id="tab-image" class="tab" data-i-label="tab.image" aria-label="图片工坊" data-view="canvas">
-  <div class="panel-switch" role="group" data-i-label="panel.label" aria-label="工作区面板">
-    <button type="button" data-panel="canvas" aria-pressed="true"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#canvas"></use></svg><span data-i="panel.canvas">工作区</span></button>
-    <button type="button" data-panel="tools" aria-pressed="false"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/docc-icons.svg#sidebar"></use></svg><span data-i="panel.tools">工具</span></button>
+  <div class="panel-switch lens" role="group" data-i-label="panel.label" aria-label="面板">
+    <button type="button" data-panel="canvas" aria-pressed="true"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#canvas"></use></svg><span data-i="panel.picture">图片</span></button>
+    <button type="button" data-panel="tools" aria-pressed="false"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#sidebar"></use></svg><span data-i="panel.tools">工具</span></button>
   </div>
-  <aside class="side left" data-i-label="aside.imageTools" aria-label="图片处理工具">
-    <div class="pane">
-      <div class="pane-head"><h2><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#image"></use></svg><span data-i="image.open">打开图片</span></h2></div>
-      <label class="file ghost block"><input type="file" id="lab-file" accept="image/*"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#upload"></use></svg><span data-i="image.choose">选择照片、扫描件或截图</span></label>
-      <p class="note" data-i="image.hint">胶图、显微照片、手绘草图都行。处理都在你自己的电脑上完成。</p>
+  <aside class="side left glass" data-i-label="aside.imageTools" aria-label="图片处理工具">
+    <div class="pane pinned">
+      <label class="file block"><input type="file" id="lab-file" accept="image/*"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#upload"></use></svg><span data-i="image.choose">选择照片、扫描件或截图</span></label>
+      <p class="note" data-i="image.hint">可以处理胶图、显微照片和手绘草图，全部在这台电脑上完成。</p>
     </div>
-    <div class="pane">
-      <div class="pane-head"><h2><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#tune"></use></svg><span data-i="image.clean">清理</span></h2></div>
+    <div class="lens panel-tabs" role="tablist" data-i-label="aside.imageTools" aria-label="图片处理工具">
+      <button type="button" role="tab" id="pane-clean-tab" aria-controls="pane-clean" class="on" aria-selected="true"><span data-i="image.clean">清理</span></button>
+      <button type="button" role="tab" id="pane-trace-tab" aria-controls="pane-trace" aria-selected="false" tabindex="-1"><span data-i="pane.trace">转矢量</span></button>
+      <button type="button" role="tab" id="pane-redraw-tab" aria-controls="pane-redraw" aria-selected="false" tabindex="-1"><span data-i="pane.redraw">局部重绘</span></button>
+    </div>
+    <div class="pane-group" id="pane-clean" role="tabpanel" aria-labelledby="pane-clean-tab"><div class="pane">
       <div id="lab-controls"></div>
-      <div class="row"><button id="lab-apply" class="grow" data-i="image.apply">处理</button><button id="lab-reset" class="ghost" data-i="image.reset">还原</button></div>
-    </div>
-    <div class="pane">
-      <div class="pane-head"><h2><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#draw"></use></svg><span data-i="image.vector">转矢量</span></h2></div>
-      <div class="row"><label for="vec-colors" data-i="image.colors">颜色数</label><input type="range" id="vec-colors" min="2" max="16" value="6"><span id="vec-colors-v">6</span></div>
-      <div class="row"><label for="vec-detail" data-i="image.detail">细节</label><select id="vec-detail"></select></div>
+      <div class="row"><button id="lab-apply" class="primary grow" data-i="image.apply">处理</button><button id="lab-reset" data-i="image.reset">还原</button></div>
+    </div></div>
+    <div class="pane-group" id="pane-trace" role="tabpanel" aria-labelledby="pane-trace-tab" hidden><div class="pane">
+      <div class="prop"><label for="vec-colors" data-i="image.colors">颜色数</label><input type="range" id="vec-colors" min="2" max="16" value="6"><output id="vec-colors-v" for="vec-colors">6</output></div>
+      <div class="prop"><label for="vec-detail" data-i="image.detail">细节</label><select id="vec-detail"></select></div>
       <label class="check"><input type="checkbox" id="vec-split"><span data-i="image.split">每块一个形状</span></label>
       <div class="row"><button id="vec-go" class="grow" data-i="image.vgo">描成矢量</button></div>
-    </div>
-    <div class="pane">
-      <div class="pane-head"><h2><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#sketch"></use></svg><span data-i="image.redraw">局部重绘</span></h2></div>
+    </div></div>
+    <div class="pane-group" id="pane-redraw" role="tabpanel" aria-labelledby="pane-redraw-tab" hidden><div class="pane">
       <p class="note" data-i="image.redraw.hint">在图上拖一个框，或使用下方坐标与预设，写一句要改成什么。</p>
       <fieldset id="redraw-region" class="region-controls">
         <legend data-i="image.region">重绘区域（像素）</legend>
@@ -249,33 +284,32 @@
           <div class="region-field"><label for="redraw-h" data-i="image.region.h">高</label><input type="number" id="redraw-h" min="8" step="1" disabled></div>
         </div>
         <div class="row region-presets">
-          <button type="button" id="redraw-full" class="ghost" data-i="image.region.full" disabled>整张图</button>
-          <button type="button" id="redraw-center" class="ghost" data-i="image.region.center" disabled>居中 50%</button>
-          <button type="button" id="redraw-clear" class="ghost" data-i="image.region.clear" disabled>清除区域</button>
+          <button type="button" id="redraw-full" data-i="image.region.full" disabled>整张图</button>
+          <button type="button" id="redraw-center" data-i="image.region.center" disabled>居中 50%</button>
+          <button type="button" id="redraw-clear" data-i="image.region.clear" disabled>清除区域</button>
         </div>
       </fieldset>
       <textarea id="redraw-prompt" data-i-label="field.redraw" aria-label="重绘指令" rows="2" data-i-ph="image.redraw.ph" placeholder="例如：把这块背景换成浅灰"></textarea>
-      <div class="row"><select id="redraw-style" data-i-label="field.illStyle" aria-label="插画样式"></select></div>
+      <div class="row"><select id="redraw-style" data-i-label="field.illStyle" aria-label="插画风格"></select></div>
       <div class="row"><button id="redraw-go" class="grow" data-i="image.redraw.go">重绘选中区域</button></div>
-    </div>
+    </div></div>
   </aside>
   <div class="stage">
-    <div class="stage-heading">
-      <div class="stage-title"><span class="heading-mark" aria-hidden="true"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#image"></use></svg></span><h1 data-i="tab.image">图片工坊</h1></div>
+    <div class="stage-heading dock">
+      <div class="stage-title"><h1 data-i="tab.image">图片工坊</h1></div>
       <div class="stage-actions">
         <button id="lab-to-canvas" data-i="image.tocanvas" disabled>放到画布</button>
-        <button id="lab-download" class="action primary" data-i-ctrl="image.download" disabled><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/docc-icons.svg#export"></use></svg><span data-i="image.download">下载</span></button>
+        <button id="lab-download" class="action primary" data-i-ctrl="image.download" disabled><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#export"></use></svg><span data-i="image.download">下载</span></button>
       </div>
     </div>
     <div class="canvas-wrap plain" id="lab-wrap"><div id="lab-view" class="lab-view" tabindex="0" data-i-label="image.preview" aria-label="图片预览，可用方向键微调重绘区域"></div>
-      <div class="empty-state">
-        <span class="empty-icon" aria-hidden="true"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#image"></use></svg></span>
+      <div class="empty-state glass">
         <h2 data-i="image.empty">打开要处理的图片</h2>
-        <p data-i="image.empty.hint">裁切、清理和转成矢量都在本机服务上处理。</p>
-        <button class="action ghost" data-pick="lab-file"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#upload"></use></svg><span data-i="image.open">打开图片</span></button>
+        <p data-i="image.empty.hint">清理、裁边和转矢量都在本机完成。</p>
+        <button class="action primary" data-pick="lab-file"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#upload"></use></svg><span data-i="image.open">打开图片</span></button>
       </div>
     </div>
-    <div class="statusbar"><span id="lab-status" class="grow" role="status"></span><span id="lab-info" class="muted"></span></div>
+    <div class="statusbar dock caption-dock"><span id="lab-status" class="grow" role="status"></span><span id="lab-info" class="muted"></span></div>
   </div>
 </section>
 
@@ -283,40 +317,43 @@
 <section id="tab-projects" class="tab" data-i-label="tab.projects" aria-label="项目">
   <div class="wide">
     <div class="wide-heading">
-      <div class="stage-title"><span class="heading-mark" aria-hidden="true"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#projects"></use></svg></span><h1 data-i="tab.projects">项目</h1></div>
+      <h1 data-i="tab.projects">项目</h1>
+      <button id="proj-refresh" data-i="proj.refresh">刷新</button>
     </div>
-    <div class="pane">
-      <div class="pane-head"><h2><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#projects"></use></svg><span data-i="proj.title">项目</span></h2><button id="proj-refresh" class="ghost" data-i="proj.refresh">刷新</button></div>
-      <div id="project-list" class="cards"></div>
-    </div>
-    <div class="pane">
-      <div class="pane-head"><h2><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#undo"></use></svg><span data-i="proj.versions">历史版本</span></h2><span id="proj-current" class="muted"></span></div>
+    <div id="project-list" class="cards"></div>
+    <section class="wide-section glass">
+      <div class="pane-head"><h2><span data-i="proj.versions">历史版本</span></h2><span id="proj-current" class="muted"></span></div>
       <div id="version-list" class="versions"></div>
-    </div>
+    </section>
   </div>
 </section>
 
 <!-- -------------------------------------------------------------- settings -->
 <section id="tab-settings" class="tab" data-i-label="tab.settings" aria-label="设置">
   <div class="wide">
-    <div class="wide-heading">
-      <div class="stage-title"><span class="heading-mark" aria-hidden="true"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#settings"></use></svg></span><h1 data-i="tab.settings">设置</h1></div>
-    </div>
-    <div class="pane">
-      <div class="pane-head"><h2><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#tune"></use></svg><span data-i="set.roles">模型分工</span></h2></div>
-      <p class="note" data-i="set.roles.hint">不填也能用：离线模式用内置规则排版，只是不会动脑子。</p>
+    <div class="wide-heading"><h1 data-i="tab.settings">设置</h1>
+      <p class="about"><span id="version"></span><a href="https://github.com/FelixJiashengFu/figwright" target="_blank" rel="noopener noreferrer"><span>GitHub</span><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#external"></use></svg></a></p></div>
+    <section class="wide-section glass split">
+      <div class="section-intro">
+        <h2 data-i="set.roles">模型分工</h2>
+        <p class="note" data-i="set.roles.hint">不配置也能用：离线模式按内置规则排版。</p>
+      </div>
       <div id="roles"></div>
-    </div>
-    <div class="pane">
-      <div class="pane-head"><h2><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#settings"></use></svg><span data-i="set.providers">接口与密钥</span></h2></div>
-      <p class="note" data-i="set.keys.hint">密钥只存在这台电脑的 ~/.figwright/config.json 里，界面上永远只回显遮挡后的片段。</p>
-      <div id="providers"></div>
-    </div>
-    <div class="pane">
-      <div class="pane-head"><h2><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/vendor/material-icons.svg#draw"></use></svg><span data-i="set.house">统一样式</span></h2></div>
-      <p class="note" data-i="set.house.hint">锁定后，新生成的图都沿用同一套字体、线宽和圆角，一篇论文里的图就不会各长各的。</p>
+    </section>
+    <section class="wide-section glass split">
+      <div class="section-intro">
+        <h2 data-i="set.house">统一样式</h2>
+        <p class="note" data-i="set.house.hint">锁定后，新图沿用同一套字体、线宽和圆角，全文的图保持一致。</p>
+      </div>
       <div id="house"></div>
-    </div>
+    </section>
+    <section class="wide-section glass">
+      <div class="section-intro">
+        <h2 data-i="set.providers">接口与密钥</h2>
+        <p class="note" data-i="set.keys.hint">密钥只存在这台电脑的 ~/.figwright/config.json 里，界面上永远只回显遮挡后的片段。</p>
+      </div>
+      <div id="providers"></div>
+    </section>
   </div>
 </section>
 </main>

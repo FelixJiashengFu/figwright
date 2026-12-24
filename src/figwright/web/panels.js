@@ -1,12 +1,13 @@
 /* The right-hand panels: properties of whatever is selected, and the layer list. */
 
+import { colorField } from './color-field.js';
 import { el, fieldGroup, fillIconSelect, iconButton, labeledField, toggleButton } from './core/dom.js';
 import { state } from './core/state.js';
 import { getLang, name, t } from './i18n.js';
+import { glyph } from './inspector-glyphs.js';
+import { keepFocus, whenSettled } from './keep-place.js';
+import { choiceNames, edgeLabel, nodeLabel } from './object-names.js';
 import * as S from './scene.js';
-
-const ALIGNS = [['left', '⇤', 'align.left'], ['center', '⇔', 'align.center'], ['right', '⇥', 'align.right']];
-const VALIGNS = [['top', '⇡', 'valign.top'], ['middle', '⇕', 'valign.middle'], ['bottom', '⇣', 'valign.bottom']];
 
 function field(label, control, opts) {
   return labeledField(label, control, opts);
@@ -21,24 +22,15 @@ function numberInput(value, onChange, step = 1, ariaLabel = null) {
   return input;
 }
 
-function colorField(label, value, onChange, allowNone) {
-  const picker = el('input', { type: 'color', value: /^#[0-9a-f]{6}$/i.test(value || '') ? value : '#ffffff' });
-  picker.addEventListener('change', () => onChange(picker.value));
-  const style = state.editor.scene.style || {};
-  const swatches = el('div', { class: 'swatches' });
-  for (const c of [...(style.soft || []), ...(style.palette || [])].slice(0, 12)) {
-    swatches.append(iconButton('', t('color.swatch', { label, color: c }), () => onChange(c), { style: `background:${c}`, title: c }));
-  }
-  if (allowNone) swatches.append(iconButton('∅', t('color.none', { label }), () => onChange('none')));
-  return labeledField(label, picker, { idPrefix: 'color', extra: [swatches] });
+/** A button of the inspector that shows a drawn icon and says what it does. */
+function glyphToggle(shape, label, pressed, onClick) {
+  return toggleButton('', label, pressed, onClick, { html: glyph(shape), class: pressed ? 'on' : '' });
 }
 
-function segmented(label, items, current, onPick) {
-  const seg = el('div', { class: 'seg' });
-  for (const [value, glyph, labelKey] of items) {
-    seg.append(toggleButton(glyph, t(labelKey), value === current, () => onPick(value), { class: value === current ? 'on' : '' }));
-  }
-  return fieldGroup(label, seg, { idPrefix: 'seg' });
+/** One choice of three, each drawn. `group` is where the names are in i18n.js. */
+function segmented(label, group, values, current, onPick) {
+  const buttons = values.map((v) => glyphToggle(v, t(`${group}.${v}`), v === current, () => onPick(v)));
+  return fieldGroup(label, el('div', { class: 'seg' }, buttons), { idPrefix: 'seg' });
 }
 
 function selectField(label, values, group, current, onPick) {
@@ -48,9 +40,16 @@ function selectField(label, values, group, current, onPick) {
   return field(label, sel);
 }
 
+/** Where a connector may meet an object; '' lets the router choose. */
+const SIDES = ['', 'top', 'right', 'bottom', 'left'];
+const sideName = (s) => t(`connect.side.${s || 'auto'}`);
+
 export function drawProps(ed) {
   const box = document.getElementById('props');
-  if (!box) return;
+  if (box) whenSettled(box, () => keepFocus(box, () => fillProps(ed, box), ed.wrap));
+}
+
+function fillProps(ed, box) {
   ed._propInputs = null;
   box.replaceChildren();
   const zh = getLang() === 'zh';
@@ -64,7 +63,7 @@ export function drawProps(ed) {
   else if (edges.length === 1 && !nodes.length) drawEdgeProps(ed, box, edges[0]);
   else if (nodes.length > 1) {
     box.append(el('p', { class: 'note', text: zh ? `选中 ${nodes.length} 个对象` : `${nodes.length} objects selected` }));
-    const grid = el('div', { class: 'grid' });
+    const grid = el('div', { class: 'grid align-grid', role: 'group', 'aria-label': zh ? '对齐与分布' : 'Align and space' });
     for (const [how, label] of [['left', zh ? '左对齐' : 'Left'], ['hcenter', zh ? '水平居中' : 'Centre'], ['right', zh ? '右对齐' : 'Right'],
       ['top', zh ? '顶对齐' : 'Top'], ['vcenter', zh ? '垂直居中' : 'Middle'], ['bottom', zh ? '底对齐' : 'Bottom'],
       ['hspread', zh ? '横向等距' : 'Space across'], ['vspread', zh ? '纵向等距' : 'Space down']]) {
@@ -75,7 +74,7 @@ export function drawProps(ed) {
       el('button', { class: 'grow', text: zh ? '编组' : 'Group', onclick: () => ed.group() }),
       el('button', { class: 'grow', text: zh ? '取消编组' : 'Ungroup', onclick: () => ed.ungroup() }),
     ]));
-    box.append(commonPaint(ed, nodes));
+    box.append(...commonPaint(ed, nodes));
   }
   if (ids.length) {
     box.append(el('div', { class: 'row' }, [
@@ -87,11 +86,13 @@ export function drawProps(ed) {
 
 function commonPaint(ed, nodes) {
   const zh = getLang() === 'zh';
-  const wrap = el('div');
-  wrap.append(colorField(zh ? '填充' : 'Fill', nodes[0].fill, (v) => ed.change(() => { for (const n of nodes) n.fill = v; }), true));
-  wrap.append(colorField(zh ? '边框' : 'Outline', nodes[0].stroke, (v) => ed.change(() => { for (const n of nodes) n.stroke = v; }), true));
-  wrap.append(colorField(zh ? '文字' : 'Text', nodes[0].color, (v) => ed.change(() => { for (const n of nodes) n.color = v; })));
-  return wrap;
+  const shown = S.nodeStyle(nodes[0], ed.scene.style || {}); // what is drawn, theme defaults included
+  const paint = (key) => (v) => ed.change(() => { for (const n of nodes) n[key] = v; });
+  return [
+    colorField(zh ? '填充' : 'Fill', shown.fill, paint('fill'), true),
+    colorField(zh ? '边框' : 'Outline', shown.stroke, paint('stroke'), true),
+    colorField(zh ? '文字颜色' : 'Text colour', shown.color, paint('color')),
+  ];
 }
 
 function drawNodeProps(ed, box, node) {
@@ -108,24 +109,23 @@ function drawNodeProps(ed, box, node) {
   }
 
   if (!['image', 'bilayer', 'path'].includes(node.type)) {
-    const area = el('textarea', { rows: 2 });
-    area.value = node.text || '';
+    const area = el('textarea', { rows: 2, text: node.text || '' });
     area.addEventListener('change', () => set({ text: area.value }));
     box.append(field(zh ? '文字' : 'Text', area));
-    box.append(segmented(zh ? '对齐' : 'Align', ALIGNS, node.align || 'center', (v) => set({ align: v })));
-    box.append(segmented(zh ? '纵向' : 'Vertical', VALIGNS, node.valign || 'middle', (v) => set({ valign: v })));
-    const fs = numberInput(node.fontSize || (ed.scene.style.fontSize || 16), (v) => set({ fontSize: Math.max(6, v) }));
-    const isBold = node.fontWeight === 'bold';
+    box.append(segmented(zh ? '对齐' : 'Align', 'align', ['left', 'center', 'right'], node.align || 'center', (v) => set({ align: v })));
+    box.append(segmented(zh ? '纵向' : 'Vertical', 'valign', ['top', 'middle', 'bottom'], node.valign || 'middle', (v) => set({ valign: v })));
+    const fs = numberInput(+S.nodeStyle(node, ed.scene.style || {}).fs.toFixed(1), (v) => set({ fontSize: Math.max(6, v) }));
+    const isBold = S.nodeStyle(node, ed.scene.style || {}).bold;
     const isItalic = node.fontStyle === 'italic';
-    const bold = toggleButton('B', t('prop.bold'), isBold, () => set({ fontWeight: isBold ? 'normal' : 'bold' }), { class: isBold ? 'on' : '', style: 'font-weight:700' });
-    const italic = toggleButton('I', t('prop.italic'), isItalic, () => set({ fontStyle: isItalic ? 'normal' : 'italic' }), { class: isItalic ? 'on' : '', style: 'font-style:italic' });
-    box.append(field(zh ? '字号' : 'Size', fs, { extra: [el('div', { class: 'seg' }, [bold, italic])] }));
+    const bold = glyphToggle('bold', t('prop.bold'), isBold, () => set({ fontWeight: isBold ? 'normal' : 'bold' }));
+    const italic = glyphToggle('italic', t('prop.italic'), isItalic, () => set({ fontStyle: isItalic ? 'normal' : 'italic' }));
+    box.append(field(zh ? '字号' : 'Font size', fs, { extra: [el('div', { class: 'seg' }, [bold, italic])] }));
   }
 
-  box.append(commonPaint(ed, [node]));
+  box.append(...commonPaint(ed, [node]));
   const dash = el('input', { type: 'checkbox', checked: Boolean(node.dash) });
   dash.addEventListener('change', () => set({ dash: dash.checked }));
-  const sw = numberInput(node.strokeWidth ?? (ed.scene.style.strokeWidth || 2), (v) => set({ strokeWidth: Math.max(0, v) }));
+  const sw = numberInput(S.nodeStyle(node, ed.scene.style || {}).sw, (v) => set({ strokeWidth: Math.max(0, v) }));
   box.append(field(zh ? '线宽' : 'Line', sw, {
     extra: [el('label', { class: 'check' }, [dash, el('span', { text: zh ? '虚线' : 'Dashed' })])],
   }));
@@ -141,10 +141,10 @@ function drawNodeProps(ed, box, node) {
   const size = fieldGroup(zh ? '大小' : 'Size', [wInput, hInput]);
   box.append(geo, size);
   box.append(field(zh ? '旋转' : 'Rotate', rotInput, {
-    extra: [iconButton('↺', t('prop.rotateReset'), () => set({ rotation: 0 }))],
+    extra: [iconButton('', t('prop.rotateReset'), () => set({ rotation: 0 }), { html: glyph('unrotate'), class: 'icon-button' })],
   }));
 
-  const order = el('div', { class: 'row' }, [
+  const order = el('div', { class: 'row order' }, [
     el('button', { class: 'grow', text: zh ? '置顶' : 'Front', onclick: () => ed.order(Infinity) }),
     el('button', { class: 'grow', text: zh ? '上移' : 'Up', onclick: () => ed.order(1) }),
     el('button', { class: 'grow', text: zh ? '下移' : 'Down', onclick: () => ed.order(-1) }),
@@ -159,11 +159,9 @@ function drawEdgeProps(ed, box, edge) {
   const set = (patch) => ed.change(() => Object.assign(edge, patch));
   box.append(selectField(zh ? '箭头' : 'Head', meta.edge_heads, 'head', edge.head || 'arrow', (v) => set({ head: v })));
   box.append(selectField(zh ? '走线' : 'Route', meta.edge_routings, 'routing', edge.routing || 'straight', (v) => set({ routing: v })));
-  const sides = ['', 'top', 'right', 'bottom', 'left'];
-  const sideName = (s) => (s ? (zh ? { top: '上', right: '右', bottom: '下', left: '左' }[s] : s) : (zh ? '自动' : 'auto'));
   const from = el('select', { 'aria-label': t('prop.fromSide') });
   const to = el('select', { 'aria-label': t('prop.toSide') });
-  for (const s of sides) {
+  for (const s of SIDES) {
     from.append(el('option', { value: s, text: sideName(s), selected: (edge.fromSide || '') === s }));
     to.append(el('option', { value: s, text: sideName(s), selected: (edge.toSide || '') === s }));
   }
@@ -174,7 +172,7 @@ function drawEdgeProps(ed, box, edge) {
   const label = el('input', { type: 'text', value: edge.label || '' });
   label.addEventListener('change', () => set({ label: label.value }));
   box.append(field(zh ? '标注' : 'Label', label));
-  box.append(colorField(zh ? '颜色' : 'Colour', edge.color, (v) => set({ color: v })));
+  box.append(colorField(zh ? '颜色' : 'Colour', edge.color || ed.scene.style.edgeColor || '#3b4a66', (v) => set({ color: v })));
   const dash = el('input', { type: 'checkbox', checked: Boolean(edge.dash) });
   dash.addEventListener('change', () => set({ dash: dash.checked }));
   const ew = numberInput(edge.width || ed.scene.style.edgeWidth || 2, (v) => set({ width: Math.max(0.5, v) }));
@@ -187,11 +185,26 @@ function drawEdgeProps(ed, box, edge) {
   })]));
 }
 
+/** Shrink or grow the canvas to what is on it, with an even margin. */
+export function cropToContents(ed) {
+  const { scene } = ed;
+  const b = S.sceneBounds(scene);
+  if (!b) return;
+  const pad = 24;
+  ed.change(() => {
+    for (const n of scene.nodes) { n.x -= b[0] - pad; n.y -= b[1] - pad; }
+    scene.width = Math.ceil(b[2] - b[0] + pad * 2);
+    scene.height = Math.ceil(b[3] - b[1] + pad * 2);
+  });
+  ed.fit();
+  ed.render();
+}
+
 function drawSceneProps(ed, box) {
   const zh = getLang() === 'zh';
   const scene = ed.scene;
   const set = (patch) => ed.change(() => Object.assign(scene, patch));
-  box.append(el('p', { class: 'note', text: zh ? '没选中东西，这里是整张图的设置。' : 'Nothing selected, so these are the settings for the whole figure.' }));
+  box.append(el('p', { class: 'note', text: zh ? '未选中对象时，这里是整张图的设置。' : 'Nothing selected, so these are the settings for the whole figure.' }));
   const title = el('input', { type: 'text', value: scene.title || '' });
   title.addEventListener('change', () => set({ title: title.value }));
   box.append(field(zh ? '标题' : 'Title', title));
@@ -202,25 +215,16 @@ function drawSceneProps(ed, box) {
   box.append(colorField(zh ? '背景' : 'Background', scene.background, (v) => set({ background: v }), true));
   box.append(el('div', { class: 'row' }, [el('button', {
     class: 'grow', text: zh ? '裁到内容大小' : 'Crop to contents',
-    onclick: () => {
-      const b = S.sceneBounds(scene);
-      if (!b) return;
-      const pad = 24;
-      ed.change(() => {
-        for (const n of scene.nodes) { n.x -= b[0] - pad; n.y -= b[1] - pad; }
-        scene.width = Math.ceil(b[2] - b[0] + pad * 2);
-        scene.height = Math.ceil(b[3] - b[1] + pad * 2);
-      });
-      ed.fit();
-      ed.render();
-    },
+    onclick: () => cropToContents(ed),
   })]));
-  const counts = `${(scene.nodes || []).length} ${zh ? '个对象' : 'objects'} · ${(scene.edges || []).length} ${zh ? '条连线' : 'connectors'}`;
+  const [objects, links] = [scene.nodes, scene.edges].map((list) => (list || []).length);
+  const counts = zh ? `${objects} 个对象，${links} 条连线` : `${objects} ${objects === 1 ? 'object' : 'objects'}, ${links} ${links === 1 ? 'connector' : 'connectors'}`;
   box.append(el('p', { class: 'note', text: counts }));
   const prov = (scene.meta && scene.meta.provenance) || [];
   if (prov.length) {
     const last = prov[prov.length - 1];
-    box.append(el('p', { class: 'note', text: `${zh ? '最近一步' : 'Last step'}: ${last.action} · ${last.provider}${last.model ? ' ' + last.model : ''}` }));
+    const by = { local: '', mock: t('provider.offline') }[last.provider] ?? [last.provider, last.model].filter(Boolean).join(' ');
+    box.append(el('p', { class: 'note', text: `${zh ? '最近一步：' : 'Last step: '}${name('action', last.action)}${by ? `${zh ? '，' : ', '}${by}` : ''}` }));
   }
 }
 
@@ -255,10 +259,13 @@ export function syncLayerSelection(ed) {
 
 export function drawLayers(ed) {
   const box = document.getElementById('layers');
-  if (!box) return;
+  if (box) whenSettled(box, () => fillLayers(ed, box));
+}
+
+function fillLayers(ed, box) {
   const active = document.activeElement;
   const restore = active && box.contains(active) && active.dataset?.layerId
-    ? { id: active.dataset.layerId, act: active.dataset.layerAct || 'select' }
+    ? { id: active.dataset.layerId, act: active.dataset.layerAct || 'select', row: [...box.querySelectorAll('.layer')].findIndex((row) => row.contains(active)) }
     : null;
   box.replaceChildren();
   const rows = new Map();
@@ -267,7 +274,8 @@ export function drawLayers(ed) {
   const nodes = [...(ed.scene.nodes || [])].reverse();
   const edges = ed.scene.edges || [];
   if (!nodes.length && !edges.length) {
-    box.append(el('p', { class: 'note', text: zh ? '还是空的。左边写一句话，或者挑个模板。' : 'Empty. Describe a figure on the left, or pick a template.' }));
+    box.append(el('p', { class: 'note', text: zh ? '画布上还没有对象。请在「开始」里描述图稿，或选一个模板。' : 'No objects yet. Describe a figure or pick a template under Start.' }));
+    if (restore) ed.wrap.focus();
     return;
   }
 
@@ -288,19 +296,25 @@ export function drawLayers(ed) {
     }
   };
 
+  const pick = (e, id) => {
+    ed.select(id, e.shiftKey);
+    // After a click with the mouse the arrows move the object, as they do on the canvas.
+    if (e.detail > 0) ed.wrap.focus({ focusVisible: false });
+  };
+
   for (const n of nodes) {
-    const label = (n.text || '').split('\n')[0] || n.id;
+    const label = nodeLabel(ed.scene, n);
     const selected = ed.selection.has(n.id);
     const row = el('li', { class: `layer${selected ? ' on' : ''}` });
     const selectBtn = el('button', {
       type: 'button', class: 'layer-select',
       'aria-pressed': String(selected),
       'data-layer-id': n.id, 'data-layer-act': 'select',
-      onclick: (e) => ed.select(n.id, e.shiftKey),
+      onclick: (e) => pick(e, n.id),
       onkeydown: onRowKey(row, 'select', n.id),
     }, [
-      el('span', { class: 'kind', text: name('node', n.type) }),
       el('span', { class: 't', text: label }),
+      el('span', { class: 'kind', text: name('node', n.type) }),
     ]);
     const eyeSvg = n.hidden
       ? '<svg class="layer-glyph" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.2 8s2.2-3.8 5.8-3.8c1.1 0 2 .3 2.8.8M13.8 8s-2.2 3.8-5.8 3.8c-1.1 0-2-.3-2.8-.8M2.5 2.5l11 11" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/></svg>'
@@ -333,18 +347,18 @@ export function drawLayers(ed) {
     list.append(row);
   }
   for (const e of edges) {
-    const label = e.label || `${e.from} → ${e.to}`;
+    const label = edgeLabel(ed.scene, e);
     const selected = ed.selection.has(e.id);
     const row = el('li', { class: `layer${selected ? ' on' : ''}` });
     const selectBtn = el('button', {
       type: 'button', class: 'layer-select',
       'aria-pressed': String(selected),
       'data-layer-id': e.id, 'data-layer-act': 'select',
-      onclick: (ev) => ed.select(e.id, ev.shiftKey),
+      onclick: (ev) => pick(ev, e.id),
       onkeydown: onRowKey(row, 'select', e.id),
     }, [
-      el('span', { class: 'kind', text: t('layer.edge') || (zh ? '连线' : 'edge') }),
       el('span', { class: 't', text: label }),
+      el('span', { class: 'kind', text: t('layer.edge') }),
     ]);
     row.append(selectBtn);
     rows.set(e.id, row);
@@ -356,11 +370,11 @@ export function drawLayers(ed) {
     const match = [...box.querySelectorAll('button[data-layer-id]')].find(
       (btn) => btn.dataset.layerId === restore.id && btn.dataset.layerAct === restore.act,
     );
-    if (match) match.focus();
+    // The object may be gone: stay at its place in the list.
+    const near = list.children[Math.min(restore.row, list.children.length - 1)];
+    (match || near.querySelector('.layer-select')).focus();
   }
 }
-
-const CONNECT_SIDES = ['', 'top', 'right', 'bottom', 'left'];
 
 function updateConnectState() {
   const from = document.getElementById('connect-from');
@@ -400,16 +414,8 @@ export function drawConnect(ed) {
   const prevFromSide = fromSide.value || '';
   const prevToSide = toSide.value || '';
 
-  const fillNodes = (sel) => {
-    sel.replaceChildren();
-    for (const n of nodes) {
-      const text = (n.text || '').split('\n')[0].trim();
-      const label = text ? `${text} (${n.id})` : n.id;
-      sel.append(el('option', { value: n.id, text: label }));
-    }
-  };
-  fillNodes(from);
-  fillNodes(to);
+  const names = choiceNames(ed.scene);
+  for (const sel of [from, to]) sel.replaceChildren(...nodes.map((n, i) => el('option', { value: n.id, text: names[i] })));
 
   if (nodes.length) {
     const selectedNode = nodes.find((n) => ed.selection.has(n.id));
@@ -418,10 +424,9 @@ export function drawConnect(ed) {
     to.value = (prevTo && prevTo !== from.value) ? prevTo : (alt ? alt.id : nodes[0].id);
   }
 
-  const sideLabel = (s) => t(`connect.side.${s || 'auto'}`);
   const fillSides = (sel, current) => {
     sel.replaceChildren();
-    for (const s of CONNECT_SIDES) sel.append(el('option', { value: s, text: sideLabel(s), selected: s === current }));
+    for (const s of SIDES) sel.append(el('option', { value: s, text: sideName(s), selected: s === current }));
     sel.value = current;
   };
   fillSides(fromSide, prevFromSide);

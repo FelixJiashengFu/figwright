@@ -53,9 +53,9 @@ If `figwright` is inside a virtual environment, give the full path to it
 | `refine_figure` | An instruction applied to a saved figure; writes a new file and leaves the original alone. |
 | `build_template` | Structured content → figure, with no model involved. |
 | `describe_template` | A worked example of the content one template expects. |
-| `export_figure` | PPTX (editable shapes), SVG, PNG, TIFF, JPEG, WebP, PDF, at a dpi or a journal column width. |
-| `plot_table` | CSV/TSV/XLSX/JSON → chart, with error bars, group comparison and significance brackets. |
-| `describe_table` | The columns of a table, their types and example values. |
+| `export_figure` | PPTX (editable shapes), SVG, PNG, TIFF, JPEG, WebP, PDF. Bitmaps take a dpi, and every format a journal column width. |
+| `plot_table` | A CSV/TSV/XLSX/JSON table or a saved `.fwchart.json` project → chart as SVG, PNG, TIFF, PDF or PPTX, with error bars, group comparison and significance brackets. The kinds `survival` (x = time, y = [event], `event_value`, `at_risk`), `dose` (x = dose, y = [response]) and `forest` (x = study, y = [estimate, lower, upper]) also return their estimates under `analysis`. |
+| `describe_table` | The columns of a table, their types and example values, a note when a title above the header was left out, and the theme and spec of a chart project. |
 | `vectorize_image` | Bitmap → editable vector shapes. |
 | `enhance_image` | Clean up a photo, gel scan or screenshot; set its print size. |
 | `lint_figure` | Report overlaps, clipped text and crossing connectors, and optionally fix them. |

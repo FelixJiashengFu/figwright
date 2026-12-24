@@ -16,9 +16,11 @@ import io
 import math
 from typing import Any
 
+from .fonts import name_east_asian_font
 from .geometry import edge_geometry, side_anchor
 from .icons import ICON_BOX, ICONS, icon_stroke_units, role_paint
 from .pathutil import parse_path
+from .pptx_connectors import fit_connector, fit_curve
 from .render import (
     LINE_HEIGHT,
     NOTE_FILL,
@@ -34,6 +36,7 @@ from .text import text_width, wrap_text
 
 EMU_PX = 9525.0
 MAX_SLIDE_PX = 5300.0  # PowerPoint's limit is 56 inches
+MIN_SLIDE = 914400  # and one inch at the other end
 UNIT = 100  # custom-geometry units per pixel
 
 # Connection-site index for each side, per preset shape (from the OOXML preset shape definitions).
@@ -149,8 +152,6 @@ def _finish(shape, name: str, rotation: float | None = None) -> None:
 
 def _write_text(ctx: _Ctx, shape, text: str, fs_px: float, color: str, bold: bool, italic: bool, align: str, valign: str, insets: tuple[float, float, float, float], wrap: bool = True) -> None:
     from pptx.enum.text import MSO_ANCHOR, MSO_AUTO_SIZE, PP_ALIGN
-    from pptx.oxml import parse_xml
-    from pptx.oxml.ns import nsdecls, qn
     from pptx.util import Emu, Pt
 
     tf = shape.text_frame
@@ -158,7 +159,8 @@ def _write_text(ctx: _Ctx, shape, text: str, fs_px: float, color: str, bold: boo
     tf.auto_size = MSO_AUTO_SIZE.NONE
     tf.margin_left, tf.margin_top, tf.margin_right, tf.margin_bottom = (Emu(max(0, ctx.emu(v))) for v in insets)
     tf.vertical_anchor = {"top": MSO_ANCHOR.TOP, "bottom": MSO_ANCHOR.BOTTOM}.get(valign, MSO_ANCHOR.MIDDLE)
-    size = Pt(max(1.0, round(fs_px * ctx.k / 12700.0 * 2) / 2))
+    step = 2 if ctx.k >= EMU_PX else 10  # whole and half points, or tenths where a small page leaves less room
+    size = Pt(max(1.0, round(fs_px * ctx.k / 12700.0 * step) / step))
     rgb = _rgb(color)
     for i, para_text in enumerate(str(text).replace("\r\n", "\n").replace("\r", "\n").split("\n")):
         p = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
@@ -173,9 +175,7 @@ def _write_text(ctx: _Ctx, shape, text: str, fs_px: float, color: str, bold: boo
         f.name = ctx.font
         if rgb is not None:
             f.color.rgb = rgb
-        latin = run._r.rPr.find(qn("a:latin"))
-        if latin is not None:
-            latin.addnext(parse_xml(f'<a:ea {nsdecls("a")} typeface="Microsoft YaHei"/>'))
+        name_east_asian_font(run._r.rPr)
 
 
 def _custom_geometry(shape, subpaths: list[list[tuple]], w_px: float, h_px: float, filled: bool) -> None:
@@ -523,69 +523,6 @@ def _node(ctx: _Ctx, node: dict, include_notes: bool):
 
 
 # ------------------------------------------------------------------ connectors
-def _rot(v: tuple[float, float], quarter: int) -> tuple[float, float]:
-    """Rotate a vector clockwise (screen coordinates) by ``quarter`` x 90 degrees."""
-    x, y = v
-    for _ in range(quarter % 4):
-        x, y = -y, x
-    return x, y
-
-
-def _fit_connector(pts: list[tuple[float, float]], kind: str) -> dict | None:
-    """Placement of a bent connector preset whose route equals ``pts`` exactly, or ``None``.
-
-    A connector's own path starts at its top-left corner and ends at the
-    bottom-right one. Flips mirror it inside its box and the rotation turns the
-    box about its centre, so for each quarter turn there is exactly one box and
-    flip pair that joins the two end points; the route decides which turn fits.
-    """
-    s, e = pts[0], pts[-1]
-    cx, cy = (s[0] + e[0]) / 2.0, (s[1] + e[1]) / 2.0
-    for quarter in (0, 1, 3, 2):
-        d = _rot((e[0] - s[0], e[1] - s[1]), -quarter)
-        w, h = abs(d[0]), abs(d[1])
-        flip_h, flip_v = d[0] < -1e-6, d[1] < -1e-6
-        eu = _rot((-1.0 if flip_h else 1.0, 0.0), quarter)  # where the path's first leg points on the slide
-        ev = _rot((0.0, -1.0 if flip_v else 1.0), quarter)
-        adj = None
-        if kind == "bent2":
-            if len(pts) != 3 or w < 0.5 or h < 0.5:
-                return None
-            corner = (s[0] + eu[0] * w, s[1] + eu[1] * w)
-            if math.dist(corner, pts[1]) > 0.6:
-                continue
-        else:
-            if len(pts) != 4 or w < 0.5:
-                continue
-            x1 = (pts[1][0] - s[0]) * eu[0] + (pts[1][1] - s[1]) * eu[1]
-            p1 = (s[0] + eu[0] * x1, s[1] + eu[1] * x1)
-            p2 = (p1[0] + ev[0] * h, p1[1] + ev[1] * h)
-            if math.dist(p1, pts[1]) > 0.6 or math.dist(p2, pts[2]) > 0.6:
-                continue
-            adj = x1 / w
-            if abs(adj) > 40:
-                continue
-        return {"x": cx - w / 2.0, "y": cy - h / 2.0, "w": w, "h": h, "rot": quarter * 90, "flip_h": flip_h, "flip_v": flip_v, "adj": adj}
-    return None
-
-
-def _fit_curve(s: tuple[float, float], e: tuple[float, float], n1: tuple[float, float], n2: tuple[float, float]) -> tuple[str, dict] | None:
-    """Preset for a curved connector leaving along ``n1`` and arriving against ``n2``."""
-    d = (e[0] - s[0], e[1] - s[1])
-    ahead = d[0] * n1[0] + d[1] * n1[1]
-    if ahead <= 1.0:
-        return None
-    quarter = 0 if abs(n1[0]) > 0.5 else 1
-    local = _rot(d, -quarter)
-    w, h = abs(local[0]), abs(local[1])
-    place = {"x": (s[0] + e[0]) / 2.0 - w / 2.0, "y": (s[1] + e[1]) / 2.0 - h / 2.0, "w": w, "h": h, "rot": quarter * 90, "flip_h": local[0] < -1e-6, "flip_v": local[1] < -1e-6, "adj": None}
-    if abs(n1[0] + n2[0]) < 1e-6 and abs(n1[1] + n2[1]) < 1e-6:
-        return ("curvedConnector3", place) if w >= 0.5 else None
-    if abs(n1[0] * n2[0] + n1[1] * n2[1]) < 1e-6 and -(d[0] * n2[0] + d[1] * n2[1]) > 1.0 and w >= 0.5 and h >= 0.5:
-        return "curvedConnector2", place
-    return None
-
-
 def _place_connector(ctx: _Ctx, conn, prst: str, place: dict) -> None:
     from pptx.oxml import parse_xml
     from pptx.oxml.ns import nsdecls, qn
@@ -668,12 +605,12 @@ def _edge(ctx: _Ctx, edge: dict, nodes: dict[str, dict]) -> None:
         conn = shapes.add_connector(MSO_CONNECTOR.STRAIGHT, Emu(ctx.emu(pts[0][0])), Emu(ctx.emu(pts[0][1])), Emu(ctx.emu(pts[1][0])), Emu(ctx.emu(pts[1][1])))
     elif g["bezier"] is None and len(pts) in (3, 4):
         kind = "bent2" if len(pts) == 3 else "bent3"
-        place = _fit_connector(pts, kind)
+        place = fit_connector(pts, kind)
         if place:
             conn = shapes.add_connector(MSO_CONNECTOR.ELBOW, Emu(0), Emu(0), Emu(10), Emu(10))
             _place_connector(ctx, conn, "bentConnector2" if kind == "bent2" else "bentConnector3", place)
     elif g["bezier"] is not None and side_a and side_b:
-        fit = _fit_curve(pts[0], pts[-1], _SIDE_NORMAL[side_a], _SIDE_NORMAL[side_b])
+        fit = fit_curve(pts[0], pts[-1], _SIDE_NORMAL[side_a], _SIDE_NORMAL[side_b])
         if fit:
             conn = shapes.add_connector(MSO_CONNECTOR.CURVE, Emu(0), Emu(0), Emu(10), Emu(10))
             _place_connector(ctx, conn, fit[0], fit[1])
@@ -729,8 +666,8 @@ def pptx_font(style: dict) -> str:
     return family if family and family.lower() not in ("inter", "sans-serif", "system-ui") else "Arial"
 
 
-def scene_to_pptx(scene: dict, include_notes: bool = False, disclosure: str = "") -> tuple[bytes, list[str]]:
-    """Build a one-slide presentation. Returns ``(file bytes, notes about anything not exported natively)``."""
+def scene_to_pptx(scene: dict, include_notes: bool = False, disclosure: str = "", width_mm: float | None = None) -> tuple[bytes, list[str]]:
+    """Build a one-slide presentation, ``width_mm`` wide if given. Returns ``(file bytes, notes about anything not exported natively)``."""
     from pptx import Presentation
     from pptx.util import Emu
 
@@ -739,9 +676,10 @@ def scene_to_pptx(scene: dict, include_notes: bool = False, disclosure: str = ""
     if not include_notes:
         scene = without_notes(scene)
     w, h = float(scene.get("width", 1200)), float(scene.get("height", 800))
-    k = EMU_PX * min(1.0, MAX_SLIDE_PX / max(w, h))
+    wanted = width_mm * 36000 / w if width_mm else EMU_PX
+    k = min(wanted, EMU_PX * MAX_SLIDE_PX / max(w, h))
     prs = Presentation()
-    prs.slide_width, prs.slide_height = Emu(round(w * k)), Emu(round(h * k))
+    prs.slide_width, prs.slide_height = (Emu(max(MIN_SLIDE, round(side * k))) for side in (w, h))
     slide = prs.slides.add_slide(prs.slide_layouts[6])
     ctx = _Ctx(scene, slide, k, pptx_font(scene.get("style") or {}))
     bg = _rgb(scene.get("background"))
@@ -753,8 +691,10 @@ def scene_to_pptx(scene: dict, include_notes: bool = False, disclosure: str = ""
         _node(ctx, node, include_notes)
     for edge in scene.get("edges", []):
         _edge(ctx, edge, nodes)
-    if k < EMU_PX:
+    if k < wanted:
         ctx.note("the figure was scaled down to fit PowerPoint's maximum slide size")
+    if min(w, h) * k < MIN_SLIDE:
+        ctx.note("PowerPoint pages are at least 25.4 mm on each side, so this page is larger than the figure")
 
     lines = [str(scene.get("title") or "").strip()]
     comments = [n for n in scene.get("nodes", []) if n.get("type") == "note" and n.get("text")]
@@ -1033,6 +973,7 @@ def plot_to_pptx(df, spec: dict, theme: str | None = None, caption: str = "", di
                 notes.append("significance brackets are not part of a native chart; they are in the SVG / PNG export and the statistics are in the caption")
             if sp["points"] and kind == "bar":
                 notes.append("individual data points are shown in the SVG / PNG export only; the native chart holds the group means")
+        name_east_asian_font(chart._chartSpace)
 
     text = "\n".join(x for x in (title, caption, disclosure) if x)
     if text:

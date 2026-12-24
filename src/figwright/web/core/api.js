@@ -1,6 +1,6 @@
 /* HTTP API client, error class, and background job polling. */
 
-import { getLang } from '../i18n.js';
+import { getLang, t } from '../i18n.js';
 import { busy, busyText, toast } from './dom.js';
 
 const TOKEN_KEY = 'fw.token';
@@ -124,6 +124,13 @@ export async function withPlotTable(table, request) {
   }
 }
 
+/** The server's word for a step, as something to read. An unknown word keeps the job's own label. */
+export function stageText(stage, fallback) {
+  const key = `stage.${stage}`;
+  const text = t(key);
+  return text === key ? fallback : text;
+}
+
 /** Start a background job and wait for it, showing progress. */
 let jobRunning = false;
 export async function runJob(start, label, opts = {}) {
@@ -137,13 +144,18 @@ export async function runJob(start, label, opts = {}) {
   try {
     const { job } = await start();
     busy(label || '...', async () => { try { await api.del(`/api/jobs/${job}`); } catch { /* already gone */ } });
+    let said = '';
     for (let i = 0; ; i++) {
       const wait = typeof pollInterval === 'function'
         ? pollInterval(i)
         : (pollInterval ?? (i < 10 ? 220 : 600));
       await new Promise((r) => setTimeout(r, wait));
       const view = await api.get(`/api/jobs/${job}`);
-      if (view.stage) busyText(`${view.stage}${view.seconds > 2 ? `  ${Math.round(view.seconds)}s` : ''}`);
+      if (view.stage) {
+        const stage = stageText(view.stage, label || '...');
+        busyText(view.seconds > 2 ? t('stage.time', { stage, n: Math.round(view.seconds) }) : stage, stage === said ? '' : stage);
+        said = stage;
+      }
       if (view.status === 'done') return view.result;
       if (view.status === 'cancelled') return null;
       if (view.status === 'error') throw new ApiError(view.error?.message || 'failed', view.error?.code);

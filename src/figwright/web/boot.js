@@ -3,7 +3,7 @@
  */
 
 import { api, runJob } from './core/api.js';
-import { announce, busy, cancelBusy, dialog, el, fail, fillIconSelect, labeledField, options, saveBlob, showTab, status, toast } from './core/dom.js';
+import { announce, busy, cancelBusy, dialog, el, fail, fillIconSelect, markTall, options, saveBlob, showTab, status, toast } from './core/dom.js';
 import { EVENTS, emit, on } from './core/events.js';
 import { state } from './core/state.js';
 import { getLang, setLang, t } from './i18n.js';
@@ -16,6 +16,14 @@ import { setupImageLab } from './imagelab.js';
 import { setupIllustrations } from './illustrations.js';
 import { setupSettings } from './settings.js';
 import { importFigure, setupProjects } from './projects.js';
+import { setupDraft } from './draft.js';
+import { setupDrops } from './drops.js';
+import { setupPalette } from './palette.js';
+import { narrow, reveal, showPanel } from './panes.js';
+import { printHeight } from './print-size.js';
+import { prismaDialog } from './prisma-form.js';
+import { letteringNote, printWidth, setupRulers } from './rulers.js';
+import { setupShell } from './shell.js';
 
 function applyDrawResult(out, revision, opts = {}) {
   if (!out) return false;
@@ -30,19 +38,20 @@ function applyDrawResult(out, revision, opts = {}) {
 
 /* ---------------------------------------------------------------- export */
 const RASTER = ['png', 'jpeg', 'tiff', 'webp', 'pdf'];
+const EDITABLE = ['pptx', 'svg'];   // these take the printed width too, but have no dots to count
 
 export async function exportDialog(scene) {
   const sizes = state.meta.sizes[getLang()];
-  const pick = { format: 'pptx', size: 'double', dpi: 300, transparent: false, notes: false, embed: true, disclosure: true };
+  const pick = { format: 'pptx', size: printWidth().id, dpi: 300, transparent: false, notes: false, embed: true, disclosure: true };
   const formats = [
     ['pptx', 'PowerPoint', getLang() === 'zh' ? '形状和文字都能继续改' : 'editable shapes and text'],
-    ['svg', 'SVG', getLang() === 'zh' ? 'Illustrator、Inkscape 都认；再打开还能编辑' : 'opens in Illustrator or Inkscape, and reopens here'],
+    ['svg', 'SVG', getLang() === 'zh' ? 'Illustrator、Inkscape 可以打开，在这里也能继续编辑' : 'opens in Illustrator or Inkscape, and reopens here'],
     ['png', 'PNG', getLang() === 'zh' ? '投稿最常要的位图' : 'the usual bitmap for submission'],
-    ['tiff', 'TIFF', getLang() === 'zh' ? '很多期刊点名要' : 'asked for by many journals'],
+    ['tiff', 'TIFF', getLang() === 'zh' ? '许多期刊要求的格式' : 'asked for by many journals'],
     ['jpeg', 'JPEG', getLang() === 'zh' ? '有损，给幻灯片用' : 'lossy, fine for slides'],
     ['webp', 'WebP', getLang() === 'zh' ? '网页位图，支持透明' : 'web bitmap with optional transparency'],
     ['pdf', 'PDF', getLang() === 'zh' ? '位图 PDF；要矢量用下面的打印' : 'bitmap PDF; use Print below for vector'],
-    ['html', getLang() === 'zh' ? '分享页' : 'Share page', getLang() === 'zh' ? '单个 HTML，发给别人直接看' : 'one HTML file anyone can open'],
+    ['html', getLang() === 'zh' ? '分享页' : 'Share page', getLang() === 'zh' ? '单个 HTML 文件，用浏览器就能打开' : 'one HTML file anyone can open'],
     ['record', getLang() === 'zh' ? '制作记录' : 'Provenance record', getLang() === 'zh' ? '这张图是怎么来的' : 'how this figure was made'],
     ['record-json', getLang() === 'zh' ? '制作记录 JSON' : 'Provenance JSON', getLang() === 'zh' ? '供脚本读取的制作记录' : 'machine-readable provenance'],
     ['json', 'JSON', getLang() === 'zh' ? '原始数据，方便脚本处理' : 'the raw scene, for scripts'],
@@ -67,7 +76,9 @@ export async function exportDialog(scene) {
         b.classList.toggle('on', b.dataset.v === pick.format);
         b.setAttribute('aria-pressed', String(b.dataset.v === pick.format));
       }
-      sizeSet.classList.toggle('hidden', !RASTER.includes(pick.format));
+      sizeSet.classList.toggle('hidden', ![...RASTER, ...EDITABLE].includes(pick.format));
+      dpiSel.classList.toggle('hidden', !RASTER.includes(pick.format));
+      transparentLabel.classList.toggle('hidden', !RASTER.includes(pick.format));
       embedLabel.classList.toggle('hidden', pick.format !== 'svg');
       disclosureLabel.classList.toggle('hidden', pick.format !== 'pptx');
       notesLabel.classList.toggle('hidden', !['pptx', 'svg', 'html'].includes(pick.format));
@@ -80,39 +91,48 @@ export async function exportDialog(scene) {
     box.append(el('fieldset', {}, [el('legend', { text: t('export.format') }), fmtWrap]));
 
     const sizeSel = el('select', { 'aria-label': t('export.size') });
-    for (const s of sizes) sizeSel.append(el('option', { value: s.id, text: `${s.label} — ${s.mm} mm` }));
+    for (const s of sizes) sizeSel.append(el('option', { value: s.id, text: s.label }));
     sizeSel.value = pick.size;
-    sizeSel.addEventListener('change', () => { pick.size = sizeSel.value; });
+    // What the chosen width does to the lettering, before the file is made.
+    const lettering = el('p', { class: 'export-size-note', role: 'status' });
+    const chosenMm = () => sizes.find((s) => s.id === pick.size).mm;
+    const measure = () => {
+      const { small, text, hint } = letteringNote(scene, chosenMm());
+      lettering.classList.toggle('low', small.length > 0);
+      lettering.textContent = small.length ? hint : text;
+    };
+    sizeSel.addEventListener('change', () => { pick.size = sizeSel.value; measure(); });
+    measure();
     const dpiSel = el('select', { 'aria-label': t('export.dpi') });
     for (const d of [150, 300, 600, 1200]) dpiSel.append(el('option', { value: d, text: `${d} dpi`, selected: d === 300 }));
     dpiSel.addEventListener('change', () => { pick.dpi = Number(dpiSel.value); });
     const tr = el('input', { type: 'checkbox' });
     tr.addEventListener('change', () => { pick.transparent = tr.checked; });
-    sizeSet.append(el('legend', { text: t('export.size') }), el('div', { class: 'row' }, [sizeSel, dpiSel]),
-      el('label', { class: 'check' }, [tr, el('span', { text: t('export.transparent') })]));
+    const transparentLabel = el('label', { class: 'check' }, [tr, el('span', { text: t('export.transparent') })]);
+    sizeSet.append(el('legend', { text: t('export.size') }), el('div', { class: 'row' }, [sizeSel, dpiSel]), lettering, transparentLabel);
     box.append(sizeSet);
 
     box.append(el('div', { class: 'row' }, [notesLabel, disclosureLabel, embedLabel]));
 
     box.append(el('div', { class: 'actions' }, [
-      el('button', { class: 'ghost', text: t('export.print'), onclick: () => { close(); printVector(scene); } }),
+      el('button', { class: 'ghost', text: t('export.print'), onclick: () => { close(); printVector(scene, chosenMm()); } }),
       el('button', { class: 'ghost', text: t('cancel'), onclick: () => close() }),
       el('button', {
         class: 'primary', text: t('export.go'),
         onclick: async () => {
           close();
-          const size = sizes.find((s) => s.id === pick.size);
           try {
             busy(t('export.go'));
             const body = {
               scene, format: pick.format, lang: getLang(), include_notes: pick.notes,
               disclosure: pick.disclosure, embed: pick.embed, name: scene.title || 'figure',
             };
-            if (RASTER.includes(pick.format)) { body.dpi = pick.dpi; body.width_mm = size?.mm; body.transparent = pick.transparent; }
+            if (RASTER.includes(pick.format)) { body.dpi = pick.dpi; body.width_mm = chosenMm(); body.transparent = pick.transparent; }
+            if (EDITABLE.includes(pick.format)) body.print_width_mm = chosenMm();
             const out = await api.download('/api/export', body);
             saveBlob(out.blob, out.filename);
-            if (out.info && out.info.width) status(`${out.filename}  ${out.info.width} x ${out.info.height} px`);
-            for (const n of out.notes) toast(n);
+            if (out.info && out.info.width) status(`${out.filename}  ${out.info.width} × ${out.info.height} px`);
+            toast(out.notes);
           } catch (err) { fail(err); } finally { busy(null); }
         },
       }),
@@ -122,11 +142,10 @@ export async function exportDialog(scene) {
 }
 
 /** Vector PDF without a server round trip: print a page that holds only the figure. */
-export function printVector(scene) {
+export function printVector(scene, widthMm) {
   const root = document.getElementById('print-root');
   root.innerHTML = S.renderSvg(scene, false);
-  const mm = (px) => (px / 96) * 25.4;
-  const sheet = el('style', { text: `@page { size: ${mm(scene.width).toFixed(1)}mm ${mm(scene.height).toFixed(1)}mm; margin: 0 }` });
+  const sheet = el('style', { text: `@page { size: ${widthMm.toFixed(1)}mm ${printHeight(scene, widthMm).toFixed(1)}mm; margin: 0 }` });
   document.head.append(sheet);
   const cleanup = () => { sheet.remove(); root.replaceChildren(); window.removeEventListener('afterprint', cleanup); };
   window.addEventListener('afterprint', cleanup);
@@ -134,19 +153,6 @@ export function printVector(scene) {
 }
 
 /* ---------------------------------------------------------------- panels */
-function showPanel(tab, view) {
-  if (tab.dataset.view === view) return;
-  tab.dataset.view = view;
-  for (const b of tab.querySelectorAll('[data-panel]')) {
-    b.setAttribute('aria-pressed', String(b.dataset.panel === view));
-  }
-  const editor = state.editor;
-  if (tab.id === 'tab-draw' && view === 'canvas' && editor?.needsFit && editor.wrap.clientWidth) {
-    editor.fit();
-    editor.render();
-  }
-}
-
 export function setupPanels() {
   for (const button of document.querySelectorAll('[data-panel]')) {
     button.addEventListener('click', () => showPanel(button.closest('.tab'), button.dataset.panel));
@@ -157,7 +163,7 @@ export function setupPanels() {
   const events = { [EVENTS.SCENE_LOADED]: 'draw', [EVENTS.CHART_LOADED]: 'plot', [EVENTS.IMAGE_LOADED]: 'image' };
   for (const [event, id] of Object.entries(events)) {
     on(event, () => {
-      if (!matchMedia('(max-width: 980px)').matches) return;
+      if (!narrow()) return;
       const tab = document.getElementById(`tab-${id}`);
       const active = document.activeElement;
       const focusMoves = tab.contains(active) && active.closest('.side');
@@ -167,14 +173,27 @@ export function setupPanels() {
   }
 }
 
+/** The example request for a kind of figure; for "auto", that of any kind. */
+export function exampleFor(meta, chosen, lang, random = Math.random) {
+  const kinds = meta.kinds.filter((kind) => meta.examples[kind]?.[lang]);
+  const kind = chosen === 'auto' ? kinds[Math.floor(random() * kinds.length)] : chosen;
+  return { kind, text: meta.examples[kind]?.[lang] || '' };
+}
+
 /* ------------------------------------------------------------------ boot */
+/** Until somebody presses the language button, the browser says which language to open in. */
+export function firstLang({ lang, lang_chosen: chosen }, browser) {
+  if (chosen !== false) return lang;
+  return /^zh\b/i.test(browser || '') ? 'zh' : 'en';
+}
+
 export async function boot() {
   const [meta, icons, config] = await Promise.all([api.get('/api/meta'), api.get('/api/icons'), api.get('/api/config')]);
   state.meta = meta;
   state.config = config;
   S.setIcons(icons.icons);
   state.icons = icons;
-  setLang(meta.lang);
+  setLang(firstLang(meta, navigator.language));
   document.getElementById('version').textContent = `v${meta.version}`;
   document.getElementById('offline-flag').classList.toggle('hidden', !meta.offline.text);
 
@@ -186,6 +205,7 @@ export async function boot() {
   setupSettings();
   setupProjects();
   setupPanels();
+  setupShell();
 
   for (const b of document.querySelectorAll('#tabs button')) b.addEventListener('click', () => showTab(b.dataset.go));
   document.getElementById('lang-btn').addEventListener('click', () => {
@@ -198,6 +218,10 @@ export async function boot() {
     if (state.editor && state.editor.dirty) { e.preventDefault(); e.returnValue = ''; }
   });
   state.editor.blank();
+  setupRulers();
+  setupDrops();
+  setupPalette(useTemplate);
+  await setupDraft();
 }
 
 /* ------------------------------------------------------------- draw tab */
@@ -246,7 +270,7 @@ export function setupDraw() {
 
   document.getElementById('go').addEventListener('click', async () => {
     const text = promptBox.value.trim();
-    if (!text && !source) { promptBox.focus(); return; }
+    if (!text && !source) { reveal(promptBox).focus(); return; }
     const revision = ed.revision;
     try {
       const out = await runJob(() => api.send('/api/generate', {
@@ -258,9 +282,8 @@ export function setupDraw() {
   });
 
   document.getElementById('example').addEventListener('click', () => {
-    const kind = kindSel.value === 'auto' ? meta.kinds[Math.floor(Math.random() * meta.kinds.length)] : kindSel.value;
-    const list = (meta.examples[kind] || {})[getLang()] || [];
-    if (list.length) { promptBox.value = list[Math.floor(Math.random() * list.length)]; kindSel.value = kind; }
+    const { kind, text } = exampleFor(meta, kindSel.value, getLang());
+    if (text) { promptBox.value = text; kindSel.value = kind; }
   });
 
   document.getElementById('source-file').addEventListener('change', async (e) => {
@@ -293,7 +316,7 @@ export function setupDraw() {
     data.append('theme', themeSel.value);
     const revision = ed.revision;
     try {
-      const out = await runJob(() => api.form('/api/sketch', data), getLang() === 'zh' ? '看草图…' : 'Reading the sketch...');
+      const out = await runJob(() => api.form('/api/sketch', data), getLang() === 'zh' ? '正在识别草图…' : 'Reading the sketch...');
       applyDrawResult(out, revision);
     } catch (err) { fail(err); }
   });
@@ -313,7 +336,7 @@ export function setupDraw() {
     data.append('theme', themeSel.value);
     const revision = ed.revision;
     try {
-      const out = await runJob(() => api.form('/api/illustrate', data), getLang() === 'zh' ? '作画…' : 'Painting...');
+      const out = await runJob(() => api.form('/api/illustrate', data), getLang() === 'zh' ? '正在生成插画…' : 'Generating the illustration...');
       applyDrawResult(out, revision);
     } catch (err) { fail(err); }
   });
@@ -360,12 +383,14 @@ export function setupDraw() {
   });
   themeSel.addEventListener('change', async () => {
     const revision = ed.revision;
+    const focused = document.activeElement; // a control that is switched off loses the keyboard
     styles.disabled = themeSel.disabled = true;
     try {
       const out = await api.send('/api/retheme', { scene: ed.scene, theme: themeSel.value });
       applyDrawResult(out, revision, { keepSelection: true });
     } catch (err) { fail(err); } finally {
       styles.disabled = themeSel.disabled = false;
+      if (document.activeElement === document.body) focused.focus();
       themeSel.value = ed.scene.style.theme || meta.default_theme;
     }
   });
@@ -392,12 +417,9 @@ export function setupDraw() {
     const empty = document.getElementById('empty-workflow');
     empty.innerHTML = workflowSample(theme);
     empty.style.background = theme.bg;
-    gallery.replaceChildren(...meta.templates.map((tpl, i) => el('button', {
-      title: tpl.desc?.[getLang()] || tpl.label[getLang()], onclick: () => useTemplate(tpl),
-    }, [
-      el('span', { class: 'template-icon', style: `background:color-mix(in srgb, ${theme.bg} 74%, ${theme.soft[i % theme.soft.length]})`, html: iconMarkup(tpl.icon, theme, i % theme.strong.length) }),
-      el('span', { text: tpl.label[getLang()] }),
-    ])));
+    gallery.replaceChildren(...meta.templates.map((tpl) => templateButton(tpl, theme)));
+    document.getElementById('chart-samples').replaceChildren(
+      ...meta.templates.filter((tpl) => tpl.type === 'plot').map((tpl) => templateButton(tpl, theme)));
   };
   on(EVENTS.THEME, (e) => {
     themeSel.value = e.detail || meta.default_theme;
@@ -414,8 +436,22 @@ export function setupDraw() {
   });
 }
 
-function iconMarkup(iconName, theme, index) {
-  const body = S.iconSvg(iconName, 0, 0, 26, theme.soft[index], theme.line, theme.strong[index], 2);
+/** A template shown as the figure it makes, in the current style and language. */
+function templateButton(tpl, theme) {
+  const thumb = el('span', { class: 'thumb', style: `background:${theme.bg}` });
+  if (tpl.type === 'illustrate') thumb.innerHTML = iconMarkup(tpl.icon, theme);
+  else {
+    const query = new URLSearchParams({ theme: theme.id, lang: getLang(), v: state.meta.version });
+    const done = (e) => { thumb.classList.remove('waiting'); markTall(e); };
+    thumb.classList.add('waiting');
+    thumb.append(el('img', { src: `/api/templates/${tpl.id}/preview.svg?${query}`, alt: '', loading: 'lazy', decoding: 'async', onload: done, onerror: done }));
+  }
+  return el('button', { type: 'button', class: 'template', title: tpl.desc?.[getLang()] || null, onclick: () => useTemplate(tpl) },
+    [thumb, el('span', { text: tpl.label[getLang()] })]);
+}
+
+function iconMarkup(iconName, theme) {
+  const body = S.iconSvg(iconName, 0, 0, 26, theme.soft[0], theme.line, theme.strong[0], 2);
   return `<svg viewBox="0 0 26 26" width="26" height="26" aria-hidden="true">${body}</svg>`;
 }
 
@@ -439,7 +475,7 @@ async function useTemplate(tpl) {
     const revision = ed.revision;
     try {
       busy(tpl.label[getLang()]);
-      const out = await api.send('/api/template', { kind: tpl.kind, content, theme });
+      const out = await api.send('/api/template', { kind: tpl.kind, content: { ...content, lang: getLang() }, theme });
       applyDrawResult(out, revision);
     } catch (err) { fail(err); } finally { busy(null); }
     return;
@@ -450,31 +486,4 @@ async function useTemplate(tpl) {
     const out = await api.send('/api/template', { kind: tpl.kind, content: tpl.content[getLang()] || tpl.content.en, theme });
     if (applyDrawResult(out, revision)) toast(getLang() === 'zh' ? '模板已放好，直接在画布上改文字' : 'Template ready: edit the text straight on the canvas');
   } catch (err) { fail(err); } finally { busy(null); }
-}
-
-/** PRISMA asks for counts, so it gets a small form instead of a canned example. */
-function prismaDialog(tpl) {
-  const fields = tpl.fields || [];
-  const base = tpl.content[getLang()] || tpl.content.en || {};
-  return dialog((box, close) => {
-    box.append(el('h2', { text: tpl.label[getLang()] }));
-    box.append(el('p', { class: 'note', text: getLang() === 'zh' ? '填你自己的数字，留空的行不会画出来。' : 'Put in your own counts; empty rows are left out.' }));
-    const inputs = {};
-    for (const f of fields) {
-      const input = el('input', { type: 'number', min: '0', value: base[f.id] ?? '' });
-      inputs[f.id] = input;
-      box.append(labeledField(f.label[getLang()] || f.id, input, { labelStyle: 'width:200px', idPrefix: `prisma-${f.id}` }));
-    }
-    box.append(el('div', { class: 'actions' }, [
-      el('button', { class: 'ghost', text: t('cancel'), onclick: () => close(undefined) }),
-      el('button', {
-        class: 'primary', text: t('ok'),
-        onclick: () => {
-          const content = {};
-          for (const [k, input] of Object.entries(inputs)) if (input.value !== '') content[k] = Number(input.value);
-          close(content);
-        },
-      }),
-    ]));
-  });
 }

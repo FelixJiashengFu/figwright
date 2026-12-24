@@ -41,9 +41,34 @@ figwright plot examples/dose-response.csv -o dose.svg \
   --kind scatter --x concentration_uM --y response_percent --logx --fit
 ```
 
+### Survival, dose-response and forest plots
+
+Three published data sets ship with Figwright. Each command draws the picture
+shown in the main README.
+
+```bash
+figwright plot src/figwright/data/remission-6mp-1963.csv -o survival.png \
+  --kind survival --x weeks --y relapse --group treatment \
+  --xlabel "Weeks in remission" --ylabel "Proportion in remission" --dpi 200
+
+figwright plot src/figwright/data/ryegrass-ferulic-acid-2002.csv -o dose.png \
+  --kind dose --x ferulic_acid_mM --y root_length_cm --error sem \
+  --xlabel "Ferulic acid (mM)" --ylabel "Root length (cm)" --dpi 200
+
+figwright plot src/figwright/data/bcg-vaccine-trials-1994.csv -o forest.png \
+  --kind forest --x study --y risk_ratio --y ci_low --y ci_high --fit \
+  --xlabel "Risk ratio (log scale), below 1 favours vaccination" --dpi 200
+```
+
+| File | Contents | Source |
+| --- | --- | --- |
+| [remission-6mp-1963.csv](../src/figwright/data/remission-6mp-1963.csv) | Weeks in remission of 42 patients with acute leukaemia, on 6-mercaptopurine or placebo. `relapse` is 1 for a relapse and 0 for a censored time. | Freireich et al., *Blood* 21, 699–716 (1963). [DOI](https://doi.org/10.1182/blood.V21.6.699.699) |
+| [ryegrass-ferulic-acid-2002.csv](../src/figwright/data/ryegrass-ferulic-acid-2002.csv) | Root length of perennial ryegrass at seven concentrations of ferulic acid, 24 observations. | Inderjit, Streibig and Olofsdotter, *Physiologia Plantarum* 114, 422–428 (2002). [DOI](https://doi.org/10.1034/j.1399-3054.2002.1140312.x) |
+| [bcg-vaccine-trials-1994.csv](../src/figwright/data/bcg-vaccine-trials-1994.csv) | Risk ratios for tuberculosis in 13 trials of the BCG vaccine, with 95% limits computed from the case counts. | Colditz et al., *JAMA* 271, 698–702 (1994). [DOI](https://doi.org/10.1001/jama.1994.03510330076038) |
+
 ### Mauna Loa monthly atmospheric CO₂
 
-The Data tab's **Sample data** button and the template gallery load 34 observed
+The **Sample data** button in **Charts** loads 34 observed
 monthly means from January 2024 through October 2026, grouped by calendar year.
 The three columns are the source year and month and the original `average`
 column renamed to `co2_ppm`. The values are expressed in parts per million and

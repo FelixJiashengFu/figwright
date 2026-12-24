@@ -10,7 +10,8 @@ const zh = () => getLang() === 'zh';
 export function sourceLabel(plot) {
   const { table, sheet, template, lastFile } = plot;
   if (table.project) return table.project.source;
-  if (template) return template.source || template.desc?.[getLang()] || template.id;
+  // Never the description: it is advice to the user, not a statement of origin.
+  if (template) return template.source || (zh() ? 'Figwright 示例数据（虚构）' : 'Figwright sample data (made up)');
   if (lastFile) return [lastFile.name, sheet || table.sheets[0]].filter(Boolean).join(' · ');
   return zh() ? '粘贴的数据' : 'Pasted data';
 }
@@ -51,12 +52,12 @@ export function setupChartProject(plot, chartTheme) {
     },
   });
   const localize = () => {
-    open.textContent = zh() ? '打开图表工程' : 'Open project';
-    save.textContent = zh() ? '保存图表工程' : 'Save project';
+    open.textContent = zh() ? '打开图表工程' : 'Open chart';
+    save.textContent = zh() ? '保存图表工程' : 'Save chart';
     label.textContent = zh() ? '数据来源' : 'Source';
     source.placeholder = zh() ? '文件名、DOI 或来源说明' : 'Filename, DOI or credit';
     note.textContent = zh() ? '工程文件含完整导入表格（含未绘制列）和来源。分享前请检查。'
-      : 'Projects include the full imported table, even unused columns, and the source. Review before sharing.';
+      : 'The file holds the full imported table, unused columns included, and the source. Review it before sharing.';
     open.title = save.title = 'Figwright · .fwchart.json';
   };
   localize();

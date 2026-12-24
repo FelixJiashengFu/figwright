@@ -8,6 +8,7 @@ from .generation import router as generation_router
 from .imagelab import router as imagelab_router
 from .projects import router as projects_router
 from .scene import router as scene_router
+from .templates import router as templates_router
 
 ALL_ROUTERS = (
     basics_router,
@@ -16,6 +17,7 @@ ALL_ROUTERS = (
     charts_router,
     imagelab_router,
     projects_router,
+    templates_router,
 )
 
 __all__ = [
@@ -26,4 +28,5 @@ __all__ = [
     "imagelab_router",
     "projects_router",
     "scene_router",
+    "templates_router",
 ]

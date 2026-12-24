@@ -243,10 +243,44 @@ SKETCH MODE. The request comes with a photo or scan of a hand-drawn sketch. Recr
     )
 
 
+# -------------------------------------------------------------------- image models
+IMAGE_STYLES = {
+    "flat": "Clean flat vector-style scientific illustration, simple shapes, soft pastel colour palette, white background.",
+    "medical": "Professional medical illustration in the style of an anatomy atlas, accurate anatomy, soft shading, white background.",
+    "3d": "Soft 3D render for a scientific journal cover, smooth materials, gentle studio lighting, plain light background.",
+    "line": "Elegant black line-art scientific drawing with even stroke weight, no shading, white background.",
+    "isometric": "Isometric scientific diagram. Use parallel projection, consistent 30-degree axes, restrained teal and ochre planes, and short contact shadows on white.",
+    "engraving": "Natural history plate in fine black ink on warm ivory paper. Use tapered contours, stippling and sparse directional hatching to describe form.",
+    "blueprint": "Technical blueprint. Draw thin cyan contours and precise white section lines on deep navy, with a faint square grid behind the subject.",
+    "cutaway": "Scientific cutaway illustration. Expose internal structure with a single clean section plane, contrasting surface materials and a neutral background.",
+    "collage": "Layered cut-paper scientific illustration. Use broad silhouettes, subtle paper grain, shallow shadows and a limited indigo, coral and cream palette.",
+    "watercolor": "Delicate scientific watercolour illustration, light washes, white paper background.",
+    "exploded": "Exploded assembly illustration on white. Separate components along one common axis, preserve relative scale and orientation, and use faint dashed alignment guides.",
+    "molecular": "Ball-and-stick molecular schematic. Use matte colour-coded spheres, slim cylindrical bonds, clean silhouettes and an uncluttered white background. Follow the supplied connectivity.",
+    "contour": "Topographic diagram of a conceptual surface. Use a sequence of muted coloured bands, fine nested isolines and a plan view. Do not imply measured data.",
+    "fluorescence": "Stylised fluorescence illustration for a graphical abstract. Layer simplified luminous teal and magenta forms on charcoal with sparse highlights. Keep shapes plainly diagrammatic and omit scale bars.",
+    "wireframe": "Axonometric wireframe study. Describe curved surfaces with a clean mesh of fine indigo lines on pale paper. Omit hidden lines and keep the illustration conceptual.",
+    "silhouette": "Single-colour natural history silhouette. Define the subject by its outer contour, preserving diagnostic features and crisp negative space in black on white.",
+}
+# Image models cannot spell. Labels are added afterwards as real, editable text.
+NO_TEXT = "No text, no letters, no numbers, no labels, no captions, no watermark, no border."
+
+
+def image_prompt(prompt: str, style: str = "flat", *, redraw: bool = False) -> str:
+    """Build the image provider's text. An empty subject yields the preview prefix."""
+    instructions = (
+        "Redraw the attached picture, which is one region cut from a larger figure. "
+        "Keep its framing, perspective, lighting and colour palette so that it still "
+        "fits its surroundings, and change it as follows: "
+        if redraw else "Subject: "
+    )
+    return f"{IMAGE_STYLES.get(style, IMAGE_STYLES['flat'])} {NO_TEXT}\n\n{instructions}{prompt.strip()}"
+
+
 PLOT_SYSTEM = f"""You choose a chart for a researcher's table inside Figwright. You get the column list (name, type, a few example values) and an optional request. A plotting engine draws the chart from your answer.
 
 {_JSON_ONLY}
-Shape: {{"kind": "bar"|"line"|"scatter"|"box"|"violin"|"hist"|"heatmap"|"pie"|"volcano", "x": column, "y": [column, ...], "group": column|null, "label": column|null, "title": str, "xlabel": str, "ylabel": str, "error": "sd"|"sem"|"ci95"|null, "stats": bool, "fit": bool, "logx": bool, "logy": bool, "palette": "theme"|"okabe"|"viridis"|"mono", "bins": int, "fc_threshold": number, "p_threshold": number, "top_labels": int, "filters": [{{"column": column, "op": "in"|"not_in", "values": [str, ...]}} | {{"column": column, "op": "range", "min": number|null, "max": number|null}} | {{"op": "top_n", "n": int, "column": column|null, "by": column|null}}]}}
+Shape: {{"kind": "bar"|"line"|"scatter"|"box"|"violin"|"hist"|"heatmap"|"pie"|"volcano"|"survival"|"dose"|"forest", "x": column, "y": [column, ...], "group": column|null, "label": column|null, "title": str, "xlabel": str, "ylabel": str, "error": "sd"|"sem"|"ci95"|null, "stats": bool, "fit": bool, "logx": bool, "logy": bool, "palette": "theme"|"okabe"|"viridis"|"mono", "bins": int, "fc_threshold": number, "p_threshold": number, "top_labels": int, "at_risk": bool, "event_value": str|null, "filters": [{{"column": column, "op": "in"|"not_in", "values": [str, ...]}} | {{"column": column, "op": "range", "min": number|null, "max": number|null}} | {{"op": "top_n", "n": int, "column": column|null, "by": column|null}}]}}
 
 Rules:
 - Use column names exactly as given.
@@ -257,6 +291,9 @@ Rules:
 - line: x = the ordered or numeric axis. Supply several numeric y columns for a wide table, or one numeric y column and a group column for a long table.
 - hist: x = one numeric column, "bins" sets the bin count (0 for automatic). heatmap: y = the numeric columns, x = the row-label column.
 - volcano: x = log2 fold change, y = [p-value column], "label" = point-label column (optional), "fc_threshold" = |log2FC| cutoff (default 1.0), "p_threshold" = p-value cutoff in (0, 1] (default 0.05), "top_labels" = number of top hits to label (0–40, default 8), "group" unused.
+- survival: Kaplan-Meier curves. x = follow-up time, y = [event column], "group" = treatment arm or null, "stats" = log-rank test and hazard ratio (true unless the request asks to leave them out), "at_risk" = number-at-risk table (true unless the request asks to leave it out), "error" = "ci95" for the confidence band or null, "event_value" = the value that means the event happened when the coding is unusual, else null. Choose it whenever the table has a time and an event or status column.
+- dose: dose-response with a four-parameter logistic fit. x = dose or concentration as measured (not log-transformed), y = [response column], "group" = compound or null, "fit" true, "logx" true unless the request asks for a linear dose axis, "error" as for bar.
+- forest: x = the study or subgroup label, y = [estimate, lower limit, upper limit], "logx" true for ratios (RR, OR, HR) and false for differences, "fit" true only when independent studies should be pooled (random effects).
 - filters: optional list of structured filter rules when the request asks to subset rows, keep/exclude groups or values, filter by numeric range, or keep the top N rows/categories. Use [] to clear filters. Never emit Python expressions.
-- Set "stats" to true only when the request asks for a statistical comparison.
+- For bar, box and violin, set "stats" to true only when the request asks for a statistical comparison. "at_risk" and "event_value" are for survival only.
 - Axis labels: reuse the column names, adding a unit only if the column name or request states one. {HONESTY}"""

@@ -57,8 +57,8 @@ test('chart-project.sourceLabel resolves project, template, file, and pasted lab
       'NOAA',
     );
     assert.equal(
-      sourceLabel({ table: {}, template: { id: 'co2', desc: { en: 'Mauna Loa' } } }),
-      'Mauna Loa',
+      sourceLabel({ table: {}, template: { id: 'bars', desc: { en: 'Replace the numbers with your own' } } }),
+      'Figwright sample data (made up)',
     );
     assert.equal(
       sourceLabel({ table: { sheets: ['Sheet1'] }, lastFile: { name: 'data.xlsx' }, sheet: 'Summary' }),

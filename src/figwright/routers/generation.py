@@ -143,8 +143,10 @@ async def api_template(request: Request) -> dict:
     b = await _json(request)
     kind = str(b.get("kind") or "")
     content = b.get("content")
-    if kind not in BUILDERS or not isinstance(content, dict):
+    if kind not in BUILDERS:
         raise ApiError(400, "bad_template", "Unknown template.")
+    if not isinstance(content, dict):
+        raise ApiError(400, "bad_content", "The template content must be a JSON object.")
     theme = _theme(b.get("theme"))
 
     def work() -> dict:
@@ -153,7 +155,7 @@ async def api_template(request: Request) -> dict:
         scene = normalize_scene(scene)
         scene["kind"] = kind
         scene, fixes = autofix(scene, snap=False)
-        generate.stamp(scene, "generate", "local", "template", kind=kind)
+        generate.stamp(scene, "template", "local", "", kind=kind)
         return {"scene": scene, "kind": kind, "notes": fixes + [f"check: {w}" for w in warnings], "issues": lint(scene)}
 
     return await call(work)

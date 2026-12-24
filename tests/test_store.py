@@ -250,3 +250,42 @@ def test_get_thumbnail_uses_cache_and_rebuilds_on_miss(monkeypatch, tiny_scene):
     rebuilt_bytes, rebuilt_etag, _ = store.get_thumbnail(p["id"])
     assert rebuilt_bytes == svg_bytes and rebuilt_etag == etag
     assert (projects_dir() / "thumbs" / f"{p['id']}.svg").is_file()
+
+
+def test_a_figure_is_saved_although_another_program_holds_the_list(monkeypatch, tiny_scene):
+    """A virus scanner may hold index.json or a thumbnail. Both can be made again, the figure cannot."""
+    replace, held = store.os.replace, []
+
+    def blocked(tmp, path):
+        if path.name == "index.json" or path.parent.name == "thumbs":
+            held.append(path.name)
+            raise PermissionError(13, "in use")
+        replace(tmp, path)
+
+    monkeypatch.setattr("figwright.config.time.sleep", lambda _s: None)
+    monkeypatch.setattr(store.os, "replace", blocked)
+    pid = store.create_project("First", tiny_scene)["id"]
+    changed = {**tiny_scene, "title": "Changed"}
+    assert store.save_project(pid, changed, base_rev=1)["rev"] == 2
+    assert [p["rev"] for p in store.list_projects()] == [2]
+    assert "index.json" in held and len(set(held)) > 1
+
+    monkeypatch.setattr(store.os, "replace", replace)
+    svg, _etag, rev = store.get_thumbnail(pid)
+    assert rev == 2 and svg.startswith(b"<svg")
+    assert [p["rev"] for p in store.list_projects()] == [2]
+
+
+def test_a_file_held_for_a_moment_is_only_a_delay(monkeypatch, tiny_scene):
+    replace, tries = store.os.replace, []
+
+    def busy_once(tmp, path):
+        tries.append(path.name)
+        if len(tries) == 1:
+            raise PermissionError(13, "in use")
+        replace(tmp, path)
+
+    monkeypatch.setattr("figwright.config.time.sleep", lambda _s: None)
+    monkeypatch.setattr(store.os, "replace", busy_once)
+    pid = store.create_project("First", tiny_scene)["id"]
+    assert tries[:2] == [f"{pid}.json"] * 2 and store.load_project(pid)["rev"] == 1

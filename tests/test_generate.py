@@ -308,7 +308,7 @@ def test_a_chart_suggestion_in_demo_mode_uses_the_word_rules(monkeypatch, table_
     demo(monkeypatch)
     spec, info = generate.suggest_plot("画成箱线图并做组间检验", plot.describe(df))
     assert spec["kind"] == "box" and spec["stats"] is True
-    assert any("offline" in n or "rules" in n for n in info.get("notes", []))
+    assert info["notes"] == ["offline demo, no AI model used: box plot, x = group, y = value"]
 
 
 def test_suggest_plot_preserves_volcano_thresholds_and_histogram_bins(monkeypatch):

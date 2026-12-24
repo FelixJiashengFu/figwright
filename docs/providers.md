@@ -76,8 +76,8 @@ local servers and local-network addresses.
 list endpoint, enter the ID manually. A listed model may still require an
 entitlement or support a different set of modalities. **Test** sends a small
 chat request. For image-only models, try the illustration workflow to verify
-image generation. Local providers such as Ollama and LM Studio need the
-server running and the chosen model available before you start Figwright.
+image generation. Local providers such as Ollama and LM Studio must be
+running, with the chosen model available, when you use them.
 
 ## Running with no model at all
 

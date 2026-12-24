@@ -17,9 +17,23 @@ Rules that hold for every kind:
 
 - Unknown keys are ignored, so you can keep your own fields alongside.
 - Text is wrapped and the boxes are sized to fit; you do not set coordinates.
-- `title` is optional everywhere; leave it out and no title band is drawn.
-- Anything the builder cannot place is reported rather than dropped silently:
-  the CLI prints `check: …`, the app shows it in the issues panel.
+- `title` is optional; leave it out and no title band is drawn. Only a poster
+  always has one, and it then reads "Untitled poster".
+- Whatever a builder leaves out, cuts or changes is reported: connections to an
+  id that does not exist, unknown types, kinds and icons, entries without text,
+  and anything over the limits below. The figure is still drawn. The CLI prints
+  each report as `check: …`, MCP returns it under `notes`, and the app shows it
+  in the line above the bar at the bottom. A report names up to three of the
+  things it is about and counts the others.
+
+| `kind` | What it holds | Longest text, in characters |
+| --- | --- | --- |
+| `flowchart` | any number of nodes | title 160, node 240, edge label 60 |
+| `workflow` | 12 steps | title 160, step 80, detail 160 |
+| `pathway` | any number of entities | title 160, name 80, relation label 40 |
+| `abstract` | 4 panels with 4 bullets each | title 200, heading 60, bullet 110, takeaway 260 |
+| `poster` | any number of sections | title 240, heading 80, body 2,400, caption 200, authors and affiliations 300 each, contact 200 |
+| `prisma` | 60 names in each box | title 160, name 200 |
 
 ---
 
@@ -53,7 +67,12 @@ Rules that hold for every kind:
   `note`. Common words are accepted too (`step`, `action`, `task`, `condition`,
   `branch`, `input`, `output`, `database`, `begin`, `stop`, …). A `decision` is
   drawn as a diamond and should read as a question; its outgoing edges want
-  labels. An unknown kind is reported, not guessed.
+  labels. An unknown kind is drawn as a process box and reported.
+- `from` and `to` are ids of nodes. A node without an id goes by its place in the
+  list, `n1`, `n2`, …, unless another node has that id. An edge to an id that no
+  node has is left out and reported, and so is an edge from a node to itself. From
+  one node to another only the first edge is drawn; a further one is reported when
+  its label or its line (`"dash": true`) is different.
 - An edge back to an earlier node is routed around the column, so loops
   ("no, do it again") are fine.
 
@@ -74,10 +93,12 @@ An experimental procedure as a numbered band of steps.
 }
 ```
 
+- Only the first 12 steps are drawn. The others are reported.
 - `detail` is optional and set in a smaller size under the title.
 - `icon` is optional; the name comes from `GET /api/icons` (or
-  `figwright.icons.icon_catalog()`). An unknown name draws no icon rather than
-  a broken one. Leave it out and Figwright picks one from the words.
+  `figwright.icons.icon_catalog()`). Leave it out and Figwright picks one from
+  the words. It does the same for an unknown name, and reports which icon it
+  took instead.
 
 ## pathway
 
@@ -111,17 +132,29 @@ A signalling pathway: who acts on whom, and how.
   `complex`, `molecule`, `drug`, `process`. Many synonyms are accepted
   (`cytokine`, `growth factor`, `gpcr`, `transporter`, `enzyme`, `phosphatase`,
   `metabolite`, `lipid`, `ion`, `mrna`, `mirna`, `antibody`, `inhibitor`,
-  `phenotype`, `outcome`, …). Ligands sit on top, receptors in the membrane,
-  genes and transcription factors in the nucleus band, processes at the bottom.
-  Leave the type out and Figwright guesses it from the name (anything ending in
-  `R` or `-receptor` is a receptor, `…mRNA` is RNA, and so on).
+  `phenotype`, `outcome`, …). Ligands and drugs sit on top, receptors in the
+  membrane, genes and transcription factors in the nucleus band, processes at the
+  bottom, the others in the cytoplasm. A drug with a single target stands beside
+  that target when there is room. An entity without a type is drawn as a protein.
+  So is one with an unknown type, and that is reported.
 - `location` (or `compartment`) on an entity overrides that: `extracellular`,
-  `membrane`, `cytoplasm`, `nucleus`.
+  `membrane`, `cytoplasm`, `nucleus`, `outcome`. Mitochondria and the ER count as
+  cytoplasm. An unknown location is reported, and the usual one for the type is
+  used.
+- `from` and `to` on a relation are ids or names of entities. If several entities
+  have the same id or name, the relation goes to the last of them, and that is
+  reported. A relation to an entity that is not listed is left out and reported, and
+  so is a relation of an entity to itself. From one entity to another only the first
+  relation is drawn; a further one with a different type or label is reported. Two
+  words for the same type, such as `activate` and `phosphorylate`, are no
+  difference.
 - `type` on a relation decides the arrow head: `activate` (arrow), `inhibit`
   (bar), `bind` (plain line), `translocate` (dashed arrow), `indirect` (dashed),
   `indirect_inhibit` (dashed bar). Synonyms again work: `phosphorylate`,
   `transcribe`, `translate`, `secrete`, `recruit`, `degrade`, `upregulate`,
-  `downregulate`, `->`, `-|`, `+`, `-`.
+  `downregulate`, `->`, `-|`, `+`, `-`. A relation without a type is drawn as an
+  activation arrow. So is one with an unknown type, and that is reported: correct
+  the type, or the figure claims an activation you did not write.
 
 ## abstract
 
@@ -139,7 +172,9 @@ A graphical abstract: problem, approach, finding, takeaway.
 }
 ```
 
-- Two to four panels read best; more are laid out but get narrow.
+- Use two to four panels with up to four bullets each. Panels after the fourth
+  and bullets after the fourth are left out and reported.
+- `icon` works as in a workflow.
 - `takeaway` is the sentence across the bottom. Optional.
 
 ## poster
@@ -162,19 +197,26 @@ A size; A0 is 841 mm wide).
 }
 ```
 
-- `columns`: 2, 3 or 4. Left out, Figwright picks from how much text there is.
+- `columns`: 1 to 4. Left out or 0, a poster with up to four sections gets two
+  columns and a longer one three. Anything else is reported and treated the same
+  way.
 - `figure` reserves a placeholder box with that caption, for you to drop a real
-  figure into afterwards in the editor.
+  figure into afterwards in the editor. A picture can also be given as
+  `{ "href": "data:image/png;base64,…", "caption": "…" }`. A list of captions or
+  pictures draws them one below the other. A link to a picture is not downloaded:
+  the box stays empty, and that is reported.
 - `contact` adds a line along the bottom; `authors` and `affiliations` go under
   the title. All three are optional.
 - Sections are poured into the columns in order, and the body font size is
-  chosen (down to a floor) so that everything fits on one sheet. If it still
-  does not fit, that is reported rather than clipped.
+  chosen (21 down to 14 px on a page 1,000 px wide) so that everything fits on
+  one sheet. If it still does not fit, the page becomes taller than A-series
+  paper, and the report says by how much.
 
 ## prisma
 
 A PRISMA 2020 flow diagram. Enter the counts you have. The builder calculates
-derived totals and draws the applicable boxes. [PRISMA 2020 diagrams](https://www.prisma-statement.org/prisma-2020-flow-diagram)
+derived totals and draws the applicable boxes. In the workbench the template
+opens a form that checks the counts as you type. [PRISMA 2020 diagrams](https://www.prisma-statement.org/prisma-2020-flow-diagram)
 
 ```json
 {
@@ -202,12 +244,34 @@ derived totals and draws the applicable boxes. [PRISMA 2020 diagrams](https://ww
 ```
 
 - `identified` may also be a single number when you do not want it split by
-  database (`"identified": 1555`).
-- The numbers are checked against each other: a column that does not add up is
+  database: `"identified": 1555` is the total. `excluded_reports` takes a single
+  number in the same way.
+- `registers` adds trial registers, as one number, as a name, or as a list like
+  `identified`. They get their own lines in the first box and count in the sum.
+  Next to a list in `identified` they are added to it.
+- `databases` is one number for all databases together, for when you have no
+  names: `"databases": 1535, "registers": 20`.
+- Next to a single number in `identified`, `databases` and `registers` are parts of
+  that total. When one of them is a number and the other is missing, the missing
+  one is calculated: with `"identified": 1555, "registers": 20` the box shows 1,535
+  and 20.
+- The builder also calculates the records screened, the reports sought and assessed,
+  and the studies included when you leave them out, each from the box before it. For
+  the reports sought it needs the records excluded, and for the studies included the
+  reports excluded. Removed records and reports not retrieved count as 0 in this
+  when you do not give them. Any other count you leave out shows `?`.
+- If you give fewer studies than there are reports left, the reports of included
+  studies are drawn too, because several reports can describe one study. If you give
+  only the reports of included studies, the studies show `?`.
+- A name may stand without a number and then shows `?`. The sum is open in that
+  case, so give the total too: as `identified_total` or `excluded_reports_total`
+  next to a list. The box then shows the total above the names.
+- The numbers are checked against each other: a sum that does not add up is
   reported as `check: …` and the figure is still drawn, because your numbers are
-  not Figwright's to change.
-- `registers` works like `identified` for trial registers and draws the second
-  identification box.
+  not Figwright's to change. Only an entry that cannot be used at all, such as a
+  negative count or a count without a name in a list, stops with a message.
+- `lang`: `en` or `zh` sets the language of the boxes. Left out, it follows the
+  title and the names.
 
 ---
 

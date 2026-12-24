@@ -268,7 +268,7 @@ def _host_of(value: str) -> str:
 
 def _attachment(name: str, ext: str) -> str:
     base = re.sub(r"[\\/:*?\"<>|\x00-\x1f]+", " ", str(name or "")).strip().strip(".")[:80] or "figure"
-    ascii_name = re.sub(r"[^A-Za-z0-9._ -]+", "_", base).strip("_ ") or "figure"
+    ascii_name = re.sub(r"[^A-Za-z0-9._ -]+", "_", base).strip("_ -") or "figure"
     return f"attachment; filename=\"{ascii_name}.{ext}\"; filename*=UTF-8''{quote(base)}.{ext}"
 
 
@@ -410,6 +410,7 @@ def meta_payload(cfg: dict) -> dict:
     return {
         "version": __version__,
         "lang": cfg.get("lang", "zh"),
+        "lang_chosen": bool(cfg.get("lang_chosen")),
         "offline": {
             role: (
                 cfg.get("roles", {}).get(role, {}).get("provider")

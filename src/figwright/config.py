@@ -14,6 +14,8 @@ import os
 import socket
 import tempfile
 import threading
+import time
+from collections.abc import Callable
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
@@ -22,7 +24,8 @@ from urllib.parse import urlparse
 ROLES = ("text", "vision", "image")
 LOCAL_PROVIDERS = frozenset({"ollama", "lmstudio"})
 _ANTHROPIC_DEFAULT_BASE_URL = "https://api.anthropic.com"
-_CONFIG_LOCK = threading.Lock()
+# Held while the file is read or replaced: Windows refuses to replace a file that is open.
+_CONFIG_LOCK = threading.RLock()
 
 # The provider catalogue. "type" selects the client implementation; everything
 # marked "openai" speaks the OpenAI-compatible chat/completions dialect.
@@ -53,6 +56,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "providers": {},
     "roles": {"text": {"provider": "mock", "model": ""}, "vision": {"provider": "", "model": ""}, "image": {"provider": "mock", "model": ""}},
     "lang": "zh",
+    "lang_chosen": False,  # until then the page may follow the browser's language
     "house_style": None,
 }
 
@@ -211,12 +215,32 @@ def validate_egress_url(url: str, *, allow_local: bool = False, require_https: b
             raise ConfigError(f"Requests to {host} are blocked by egress policy.")
 
 
+def patiently(action: Callable[[], Any]) -> Any:
+    """Open or replace a file that another program (a second copy, a virus scanner) may hold for a moment."""
+    for wait in (0.02, 0.05, 0.1, 0.2, 0.4, None):
+        try:
+            return action()
+        except PermissionError:
+            if wait is None:
+                raise
+            time.sleep(wait)
+
+
+def _patiently(action: Callable[[], Any]) -> Any:
+    """The same for the settings file, which one thread at a time may touch."""
+    def alone() -> Any:
+        with _CONFIG_LOCK:
+            return action()
+
+    return patiently(alone)
+
+
 def load_config(*, include_environment: bool = True) -> dict:
     cfg = deepcopy(DEFAULT_CONFIG)
     path = config_path()
     if path.exists():
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
+            data = json.loads(_patiently(lambda: path.read_text(encoding="utf-8")))
         except (OSError, ValueError):
             data = {}
         if isinstance(data, dict):
@@ -228,7 +252,7 @@ def load_config(*, include_environment: bool = True) -> dict:
                     if isinstance(r, dict):
                         cfg["roles"][role] = {"provider": str(r.get("provider") or ""), "model": str(r.get("model") or "")}
             if data.get("lang") in ("zh", "en"):
-                cfg["lang"] = data["lang"]
+                cfg["lang"], cfg["lang_chosen"] = data["lang"], True
             if isinstance(data.get("house_style"), dict):
                 cfg["house_style"] = data["house_style"]
     if not include_environment:
@@ -247,14 +271,16 @@ def load_config(*, include_environment: bool = True) -> dict:
 def save_config(cfg: dict) -> None:
     path = config_path()
     path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
-    data = {"providers": cfg.get("providers", {}), "roles": cfg.get("roles", {}), "lang": cfg.get("lang", "zh"), "house_style": cfg.get("house_style")}
+    data = {"providers": cfg.get("providers", {}), "roles": cfg.get("roles", {}), "house_style": cfg.get("house_style")}
+    if cfg.get("lang_chosen", True):
+        data["lang"] = cfg.get("lang", "zh")
     fd, tmp = tempfile.mkstemp(prefix="config-", suffix=".tmp", dir=str(path.parent))
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(data, fh, ensure_ascii=False, indent=2)
         with contextlib.suppress(OSError):
             os.chmod(tmp, 0o600)
-        os.replace(tmp, path)
+        _patiently(lambda: os.replace(tmp, path))
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)
@@ -368,7 +394,7 @@ def update_config(cfg: dict, patch: dict) -> dict:
                 raise ConfigError(f"Unknown provider {pid!r}.")
             out["roles"][role] = {"provider": pid, "model": str(r.get("model") or "").strip()[:200]}
     if patch.get("lang") in ("zh", "en"):
-        out["lang"] = patch["lang"]
+        out["lang"], out["lang_chosen"] = patch["lang"], True
     if "house_style" in patch:
         hs = patch["house_style"]
         out["house_style"] = hs if isinstance(hs, dict) else None
