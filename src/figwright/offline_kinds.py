@@ -60,9 +60,11 @@ _SHAPES = {
     "bar": word("bars?") + "|柱子?",
 }
 _PERIODS = r"(?:time|days?|weeks?|hours?|months?|years?|minutes?)(?![a-z])"
-_COURSE = r"(?<![a-z])time[\s-]*(?:course|series)(?![a-z])|时间(?:进程|序列|历程)|时程|随着?\s*(?:时间|天数|日期|周数|月份|小时)"
-_OVER_TIME = rf"{_COURSE}|(?<![a-z])(?:over|through|against|vs\.?|versus)\s+(?:the\s+)?(?:{_PERIODS}|时间|天数|日期|周数|月份|小时)"
-_TIME_NAME = r"(?<![a-z])(?:time(?:[\s_-]?points?)?|days?|dates?|weeks?|hours?|hrs?|months?|years?|minutes?)(?![a-z])|时间|天数|日期|周数|月份|小时"
+_COURSE = r"(?<![a-z])time[\s-]*(?:course|series)(?![a-z])|(?:时间|天数|日期|周数|月份|年份)(?:进程|序列|历程|趋势|变化)|时程|(?:随着?|对)\s*(?:时间|天数|日期|周数|月份|年份|小时)"
+_OVER_TIME = rf"{_COURSE}|(?<![a-z])(?:over|through|against|vs\.?|versus)\s+(?:the\s+)?(?:{_PERIODS}|时间|天数|日期|周数|月份|年份|小时)"
+_TIME_NAME = r"(?<![a-z])(?:time(?:[\s_-]?points?)?|days?|dates?|weeks?|hours?|hrs?|months?|years?|minutes?)(?![a-z])|时间|天数|日期|周数|月份|年份|小时"
+# The same period in a column name and in the sentence, in either language.
+_PERIOD_WORDS = ("days?|天|日", "weeks?|周", "months?|月", "years?|年", "hours?|hrs?|h(?![a-z])|小时", "minutes?|mins?|分钟")
 # What somebody wants to see, rather than a shape.
 _AIMS = {
     "hist": word("distributions?") + "|分布",
@@ -113,13 +115,21 @@ def _says(req: Request, words: str, clause: str, ask: str = "") -> bool:
 
 
 def time_column(req: Request, columns: list[dict]) -> str | None:
-    """The column a "time course" or "over the weeks" runs along: the one in those words, or else the first with such a name."""
+    """The column a "time course" or "over the weeks" runs along: the one in those words, or else the first with such a name. One that holds a single time is none."""
+    usable = [c["name"] for c in columns if c.get("unique") != 1]
     for clause in req.clauses:
         text, spans = req.spelled(clause)
         if m := has(_OVER_TIME, text):
-            inside = [i for a, b, i in spans if a < m.end() and b > m.start()]
-            return req.names[inside[0]] if inside else next((c["name"] for c in columns if has(_TIME_NAME, c["name"]) and c.get("unique") != 1), None)
+            inside = [req.names[i] for a, b, i in spans if a < m.end() and b > m.start()]
+            same = "|".join(rf"(?<![a-z])(?:{words})(?![a-z])" for words in _PERIOD_WORDS if has(rf"(?<![a-z])(?:{words})(?![a-z])", m.group())) or "(?!)"  # "over the months"
+            named = [c for c in usable if has(_TIME_NAME, c)]
+            return next((c for c in (*inside, *(c for c in named if has(same, c)), *named) if c in usable), None)
     return None
+
+
+def timeless(req: Request, columns: list[dict]) -> bool:
+    """Whether the sentence asks for a chart over time and the table has no column for it."""
+    return any(has(_OVER_TIME, req.spelled(c)[0]) and not refused(_OVER_TIME, req.spelled(c)[0]) for c in req.clauses) and not time_column(req, columns)
 
 
 def is_time(name: str | None) -> bool:
@@ -134,6 +144,8 @@ def kind_of(req: Request, columns: list[dict], current: str | None = None) -> st
         clauses = [re.sub(MARK, lambda m: req.columns(m.group())[0], c) for c in clauses]
     clauses = [re.sub(_NOT_A_KIND, " ", c, flags=re.IGNORECASE) for c in clauses]
     chart = "|".join([*_NAMES.values(), *_SHAPES.values()])
+    # Without different times a line would only join the groups.
+    aims = _AIMS if time_column(req, columns) else _AIMS | {"line": _AIMS["line"].replace(_OVER_TIME, "(?!)")}
     clauses = [re.sub(rf"(?:不要|不用|别用|不是|(?<![a-z])(?:not?|without|don['’]?t\s+use))\s*(?:用|画|an?\s+|the\s+)?(?:{chart})", " ", c, flags=re.IGNORECASE) for c in clauses]
     for clause in clauses:
         parts = re.split(_CHANGE, clause, maxsplit=1, flags=re.IGNORECASE)
@@ -148,7 +160,7 @@ def kind_of(req: Request, columns: list[dict], current: str | None = None) -> st
         times = [c for c in req.columns(req.said) if c in number_columns(columns)]
         if not bare and len(times) == 1 and has(_SURVIVAL_TIME, times[0]) and "%" not in times[0] and _fits("survival", columns):
             bare = "survival"
-        shapes = {k: "|".join(w for w in (_SHAPES.get(k), _AIMS.get(k)) if w) for k in ("box", "hist", "scatter", "line", "bar")}
+        shapes = {k: "|".join(w for w in (_SHAPES.get(k), aims.get(k)) if w) for k in ("box", "hist", "scatter", "line", "bar")}
         return bare or next((k for k, words in shapes.items() if any(_says(req, words, c) for c in clauses)), None)
     clauses = [re.sub(TREND_LINE, " ", c, flags=re.IGNORECASE) for c in clauses]
     for kind, words in [*_SHAPES.items(), *_BARE.items()]:
@@ -158,5 +170,5 @@ def kind_of(req: Request, columns: list[dict], current: str | None = None) -> st
         if any(has(asked, c) for c in clauses) and (kind not in _BARE or _fits(kind, columns)):
             return kind
     see = r"(?:画|看|显示|展示|绘制|(?<![a-z])(?:show|plot|draw|see|display)(?![a-z])).{0,16}?" if current in BIO else ""
-    aims = _AIMS | {"line": _AIMS["line"].replace(_OVER_TIME, _COURSE)} if current in BIO else _AIMS  # survival is always over time
+    aims = aims | {"line": aims["line"].replace(_OVER_TIME, _COURSE)} if current in BIO else aims  # survival is always over time
     return next((k for k, words in aims.items() if any(_says(req, words, c, see) for c in clauses)), None)

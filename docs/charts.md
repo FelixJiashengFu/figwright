@@ -104,7 +104,9 @@ least squares to every observation. The confidence interval of the EC50 is
 computed on the log scale. A falling curve is labelled IC50.
 
 - Enter doses in ordinary units. Log-transformed doses are refused, also when
-  only the column name says so (`logM`, `log dose`, `对数浓度`).
+  only the column name says so (`logM`, `log dose`, `对数浓度`). If the name
+  mentions a logarithm but the numbers are clearly plain doses, they are fitted
+  and a note says so.
 - A zero dose is drawn to the left of a break in the axis and takes part in
   the fit.
 - An EC50 is printed only when the tested doses cover at least 70% of the way
@@ -114,7 +116,12 @@ computed on the log scale. A falling curve is labelled IC50.
 - Replicates may stand in columns beside each other (`CmpdA_1`, `CmpdA_2`,
   `CmpdB_1`, `CmpdB_2`). Columns with the same stem are fitted together. So are
   columns such as `复孔1`, `Rep 1` or `OD1`, `OD2`, `OD3`. Numbers that do not
-  count up from 1 (`OD450`, `OD630`, or 24, 48 and 72 h) keep the columns apart.
+  count up from 1 (`OD450`, `OD630`, or 24, 48 and 72 h) keep the columns apart,
+  and so does a number behind a compound, a day or an enzyme
+  (`Viability_drug1`, `Inhibition HDAC1`).
+- A label column that names a different compound at each dose, or a positive
+  control beside a dose series, gives no curve. Labels such as low, mid and high
+  are read as names of the dose, and a note says so.
 - The EC50 is relative: halfway between the fitted plateaus. It differs from
   the dose that gives 50% of the control when the lower plateau is not zero.
 

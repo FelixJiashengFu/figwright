@@ -20,8 +20,8 @@ _NOT_FILLED = {"", "na", "n/a", "nan", "<na>", "#n/a", "null", "--", "'--"}
 
 # --------------------------------------------------------------------- names of columns
 def _plain(name: str) -> str:
-    """``OS_Months`` and ``osMonths`` both as ``os months``."""
-    split = re.sub(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", str(name))
+    """``OS_Months`` and ``osMonths`` both as ``os months``. ``nM`` and ``mL`` are units and stay whole."""
+    split = re.sub(r"(?<=[a-z])(?=[A-Z])(?<!(?<![A-Za-z])[a-z](?=[A-Z](?![A-Za-z])))|(?<=[A-Z])(?=[A-Z][a-z])", " ", str(name))
     return re.sub(r"[\s_.]+", " ", split).strip().lower()
 
 
@@ -132,6 +132,11 @@ def read_states(name: str, labels: list[str]) -> dict | None:
     return {key: [v for v, code in zip(labels, codes, strict=True) if code is wanted] for key, wanted in (("event", True), ("censored", False))}
 
 
+def _either_way(name: str, labels: list[str]) -> bool:
+    """'censored: 1' could mean that the row is censored, or that it is not."""
+    return says(_CENSOR_NAME, name) and not _CDISC_CENSOR.fullmatch(name) and set(labels) <= {"0", "1"}
+
+
 def coding_note(name: str, coding: dict, chosen: str | None) -> str | None:
     """How the event column was read, unless there is only one way to read it."""
     event, rest = coding["event"], coding["censored"]
@@ -142,7 +147,7 @@ def coding_note(name: str, coding: dict, chosen: str | None) -> str | None:
         return f"in {tag(name)}, 0 was read as the event and every other number as censored, which is how CDISC defines this column; if 1 means the event in your table, choose 1 as the event value"
     if labels <= {"1", "2"} and event == ["2"]:
         return f"{tag(name)} is coded 1 and 2; 2 was read as the event and 1 as censored"
-    if labels <= {"0", "1"} and says(_CENSOR_NAME, name):
+    if _either_way(name, event + rest):
         return f"in {tag(name)}, 1 was read as the event; if 1 means censored there, choose 0 as the event value"
     if not event or not rest or (labels <= _YES_NO and _is_event(event[0]) and not says(_EITHER_WAY, name)):
         return None
@@ -173,7 +178,7 @@ def _event_column(df, skip: tuple, wanted: Any) -> str | None:
             rank = min(1, 1 if rank is None else rank)
         if not labels or rank is None or says(_NOT_EVENT, c):
             continue
-        clear = read_states(c, labels) is not None if wanted is None else _asked_value(wanted, labels) is not None
+        clear = read_states(c, labels) is not None and not _either_way(c, labels) if wanted is None else _asked_value(wanted, labels) is not None
         # A chosen value belongs to a column that has it. Otherwise the name decides, and an unclear
         # column is asked about rather than passed over for one with a less fitting name.
         found.append(((rank, not clear) if wanted is None else (not clear, rank), order, c))
@@ -202,7 +207,7 @@ def _coding(df, y: str, wanted: Any, named: bool) -> tuple[dict, str | None]:
 # ---------------------------------------------------------------------------- the time
 _SURVIVAL_NEEDS = "A survival plot needs a follow-up time column and an event column (1 = event, 0 = censored)."
 _TIME_NAMES = (
-    re.compile(r"^(?:(?:os|pfs|pfi|dfs|dfi|rfs|efs|dss|css|ttp|mfs|dmfs|survival|follow ?-?up|event) ?)?(?:time|months?|weeks?|days?|years?|duration)?$|^futime$"
+    re.compile(r"^(?:(?:os|pfs|pfi|dfs|dfi|rfs|efs|dss|css|ttp|mfs|dmfs|survival|follow ?-?up|event) ?)?(?:time|months?|weeks?|days?|years?|duration)?$|^(?:fu|surv)time$"
                r"|(?:生存|随访|观察|缓解|无进展|无病)(?:时间|期)|^时间"),
     words(r"time|aval|follow ?-?up|fup|surviv\w*|duration|os|pfs|pfi|dfs|dfi|rfs|efs|dss|css|ttp|ttr|mfs|dmfs|tte", "时间|随访|生存|病程"),
     words("months?|mos?|weeks?|wks?|days?|years?|yrs?|hours?|hrs?|t", "月|周|天|日|年|小时"),
@@ -235,7 +240,7 @@ def _end_point(name: str) -> str | None:
 
 
 def _time_column(df, numeric: list[str], skip: tuple, event: str) -> str:
-    wanted, found, text, other = _end_point(event), [], [], []
+    wanted, found, text, other, short = _end_point(event), [], [], [], []
     for order, c in enumerate(df.columns):
         mine = _end_point(c)
         if c in skip or says(NOT_TIME, c) or (wanted and mine and mine != wanted):
@@ -244,11 +249,13 @@ def _time_column(df, numeric: list[str], skip: tuple, event: str) -> str:
         entry = (not (wanted and mine), 9 if rank is None else rank, order, c)
         if c not in numeric:
             text += [entry] if rank in (0, 1) and reads_like_numbers(df[c]) else []
-        elif rank == 0 or df[c].nunique() > 2:
+        elif df[c].nunique() > 2:
             (other if rank is None else found).append(entry)
+        elif rank == 0 and not df[c].dropna().isin([0, 1]).all():  # 'EVENT' or 'OS' with 0 and 1 says whether, not when
+            short.append(entry)
     if text and (not found or min(text)[:2] < min(found)[:2]):
         raise not_numbers(df, min(text)[-1], "follow-up time")
-    found = found or (other if len(other) == 1 else [])
+    found = found or (other if len(other) == 1 else short)
     if not found:
         raise PlotError(f"{_SURVIVAL_NEEDS} No numeric column is named like a follow-up time: choose it yourself. Dates have to be turned into a duration first.")
     return min(found)[-1]
@@ -272,17 +279,18 @@ def survival_columns(df, x: str | None, ys: list[str], group: str | None, open_g
 # --------------------------------------------------------------------------- the groups
 _ARMS = words(r"arms?|armcd|groups?|treat\w*|trt(?:\d\d)?[pa]?n?|therap\w*|cohort|regimen|intervention|randomi\w*|drug", "分组|组别|治疗|处理|干预|方案|用药|队列|^组$")
 _SEX = words("sex|gender", "性别")
-_NOT_GROUP = words(r"id|date|time|duration|cycles?|dose|respon\w*|age|rep\w*|plate|well|batch|experiment|run|name|cause",
-                    "编号|姓名|日期|时间|周期|剂量|疗效|次数|年龄|重[复複]|平行|板|孔|批次|住院号|原因")
+_NOT_GROUP = words(r"date|time|duration|cycles?|dose|respon\w*|age|rep\w*|plate|well|batch|experiment|run|cause",
+                    "日期|时间|周期|剂量|疗效|次数|年龄|重[复複]|平行|板|孔|批次|住院号|原因")
+_NAME = words("id|name", "编号|姓名")  # of a patient, unless it is 'Compound name'
 
 
 def group_column(df, numeric: list[str], skip: tuple, names: re.Pattern) -> tuple[str | None, str | None]:
     """``(group, crowded)``: the column that splits the rows, or the one that would if it had fewer groups."""
     found = []
     for order, c in enumerate(df.columns):
-        if c in skip or says(_NOT_GROUP, c):
-            continue
         fits, levels = says(names, c), df[c].nunique()
+        if c in skip or says(_NOT_GROUP, c) or (says(_NAME, c) and not fits):
+            continue
         if not fits and (c in numeric or any(says(p, c) for p in _EVENT_NAMES) or {v.lower() for v in _states(df[c])} & _OUTCOME):
             continue
         if levels > MAX_GROUPS and fits and c not in numeric and 2 * levels <= len(df):

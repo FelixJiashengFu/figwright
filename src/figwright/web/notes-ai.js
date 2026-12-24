@@ -132,6 +132,10 @@ export const AI_RULES = [
     `离线演示：没有添加筛选，因为「${m[1]}」可能属于好几列：${m[2].split(', ').join('、')}。请在它前面写上列名，例如「${m[3]}」。`],
   [/^offline demo: no filter was added, because the table has no value called ([\s\S]+)\. Check the spelling/, (m) =>
     `离线演示：没有添加筛选，因为表里没有「${m[1].split(', ').join('」、「')}」。请核对写法，在它前面写上列名，或在「数据筛选」里直接选。`],
+  [/^offline demo: no filter was added, because filters are combined with 'and', and 'or' between two conditions/, () =>
+    '离线演示：没有添加筛选。多个筛选条件只能同时满足，不能写成两个条件之间的「或」。请一次只写一个条件，或在表格里新加一列标出要画的行，再按那一列筛选。'],
+  [/^offline demo: nothing is drawn over time, because the table has no column of times/, () =>
+    '离线演示：没有画成随时间变化的图，因为表格里没有时间列，或时间列里只有一个时间点。如果时间列用了别的名字，请写「横轴」和那一列的列名。'],
   [/^offline demo: nothing was done with '([\s\S]+)'\. To draw only these rows, write 'only /, (m) =>
     `离线演示：没有处理「${m[1]}」。只画这些行，请写「只画 ${m[1]}」；去掉这些行，请写「去掉 ${m[1]}」。`],
   [/^offline demo: the filter uses '([\s\S]+)' as it was typed\. Not all values of ([\s\S]+) could be checked/, (m) =>

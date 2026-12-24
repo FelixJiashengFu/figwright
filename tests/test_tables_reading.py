@@ -40,7 +40,8 @@ KINDS = pytest.mark.parametrize("kind", ["csv", "xlsx"])
 @KINDS
 @pytest.mark.parametrize("line", [
     "Note: follow-up to 2024-06", "Notes. Two patients withdrew", "Source: registry export", "* p < 0.05", "† censored", "注：随访至 2024 年 6 月", "备注: 缺失 2 例", "数据来源：本院", "说明：n 为例数",
-    "Abbreviations: OS, overall survival", "withdrew consent", "随访至 2024 年",
+    "Abbreviations: OS, overall survival", "withdrew consent", "随访至 2024 年", "3 independent experiments", "3 次独立实验", "2 wells per dose", "5 patients in total", "2024 年随访数据", "6 patients", "30 例",
+    "1) Patient 3 withdrew",
 ])
 @pytest.mark.parametrize("gap", [0, 1])
 def test_a_line_of_text_below_the_table_is_no_data(kind, line, gap):
@@ -63,6 +64,12 @@ def test_a_marked_line_ends_a_table_of_names(kind):
     assert df["patient"].tolist()[-1] == "Zhao" and how["notes"] == []
 
 
+@KINDS
+def test_numbered_footnotes_go_together(kind):
+    df, how = read([HEADER, *ROWS, ["1) Patient 3 withdrew", None, None, None], ["2) Patient 4 died", None, None, None]], kind)
+    assert len(df) == len(ROWS) and plot.is_number(df["id"]) and "2 row(s) of footnotes" in how["notes"][0]
+
+
 def test_a_footnote_that_was_cut_at_its_commas():
     data = as_csv([HEADER, *ROWS]) + b"\nNote: OS, overall survival; NR, not reached\n"
     df, how = plot.read_table("t.csv", data)
@@ -78,7 +85,8 @@ def test_dates_keep_their_type_when_a_footnote_goes(kind):
 
 @KINDS
 @pytest.mark.parametrize("rows", [
-    [["time", "value"], [12, 1], [24, 2], [">36", None]],  # a measurement that is no plain number
+    *([["time", "value"], [12, 1], [24, 2], [cell, None]] for cell in (
+        ">36", "12 h", "3+", "8 months", "3 mg/kg", "<0.1 ng/ml", "5 ± 2", "12 (3-24)", "2024-05-01x", "12:30", "5-FU", "1.2 × 10^3", "24 个月", "3 年")),  # measurements that are no plain numbers
     [["name", "value"], ["a", 1], ["b", 2], ["c", None]],
     [["gene", "group"], ["NOTCH1", "A"], ["TP53", "B"], ["NOTE1", "B"]],
     [["question", "answer"], ["Sex", "F"], ["Smoker", "no"], ["Notes", "none"]],

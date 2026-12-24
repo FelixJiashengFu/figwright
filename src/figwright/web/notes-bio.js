@@ -44,7 +44,12 @@ export const BIO_RULES = [
     `只拟合了「${values(m[1].replace(/'/g, ''))}」，没有用到：${values(m[2].replace(/'/g, ''))}。要一起拟合，请把所有反应值放在一列，化合物放在另一列`],
   [/^read as replicates of the same measurement: (.+); if they are not, choose one of them as the response$/, (m) =>
     `这几列当作同一项测量的重复来拟合：${values(m[1].replace(/'/g, ''))}；如果不是重复，请只选其中一列作为反应`],
-  [/^'(.+)' only gives each dose a name, so it was not used as the compound$/, (m) => `「${m[1]}」只是各个剂量的名称，没有当作化合物`],
+  [/^'(.+)' was read as a name for each dose and not as the compound; if its labels are different compounds/, (m) =>
+    `「${m[1]}」当作各个剂量的名称，没有当作化合物；如果里面是不同的化合物，请把它选为化合物列`],
+  [/^rows that differ in (.+) were fitted together in one curve; if they are not repeats of the same measurement/, (m) =>
+    `「${values(m[1].replace(/'/g, ''))}」不同的行拟合成了同一条曲线；如果它们不是同一项测量的重复，请筛选出其中一种，或把这一列选为化合物列`],
+  [/^'(.+)' was read as plain doses, going by its numbers, although its name speaks of a logarithm/, (m) =>
+    `「${m[1]}」的列名提到对数，但从数值看是原始剂量，已按原始剂量拟合；如果确实取过对数，请先换算回去`],
   [/^'(.+)' has only one dose for each of its labels, so no curve can be fitted; put the compound/, (m) =>
     `「${m[1]}」里每个名称只对应一个剂量，拟合不出曲线。请把化合物单独放在一列；如果所有行都是同一种化合物，就不要选化合物列。`],
   [/^'(.+)' holds logarithms, going by its name, and a dose-response chart needs the doses themselves\. Convert them back first, with (.+?) for a log10 value\./, (m) =>

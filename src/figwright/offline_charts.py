@@ -10,9 +10,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from .offline_columns import columns_for, exchanges
+from .offline_columns import columns_for, exchanges, left_out
 from .offline_filters import TOP_LABELS, merge_filters, parse_filters
-from .offline_kinds import BIO, FLAT, TOPICS, TREND_LINE, kind_of, number_columns, word
+from .offline_kinds import BIO, FLAT, TOPICS, TREND_LINE, is_time, kind_of, number_columns, timeless, word
 from .offline_sentence import AXIS, LINEAR, LOG, MARK, Request, has, read, refused
 
 _USES = {
@@ -201,18 +201,25 @@ def _effects(names: list[str]) -> tuple[str | None, str | None]:
     return change, next((low[k] for k in ("padj", "p.adj", "fdr", "pvalue", "p_value", "p.value", "p") if k in low), None)
 
 
-def _new_spec(req: Request, columns: list[dict], kind: str | None, chosen: str | None = None) -> dict[str, Any]:
-    """A chart for the table from scratch, with the columns that were named and sensible ones for the rest. ``chosen`` is a column whose groups were picked."""
+def _new_spec(req: Request, columns: list[dict], kind: str | None, rules: list[dict] | None = None) -> dict[str, Any]:
+    """A chart for the table from scratch, with the columns that were named and sensible ones for the rest. ``rules`` are the filters it gets."""
     label = _label_column(req)
     if kind in BIO:
         # The table decides the rest, so nothing is filled in here.
         return {"kind": kind, **columns_for(kind, req, columns, {}, label), **_settings(kind, req, {}), **req.labels}
-    names = [c["name"] for c in columns]
-    numeric = number_columns(columns)
-    categorical = sorted((n for n in names if n not in numeric), key=lambda n: n != chosen)
+    off = left_out(req, kind or "bar")
+    usable = [c for c in columns if c["name"] not in off] or columns
+    names = [c["name"] for c in usable]
+    numeric = number_columns(usable)
     # A numeric column holding one repeated value is a label ("dose = 1 everywhere"),
     # not the thing measured, so it is the last choice when nothing was named.
     uniq = {c["name"]: int(c.get("unique") or 0) for c in columns}
+    # Two groups that were picked are there to be compared. One that is left out says nothing about the axis, unless only one other remains.
+    chosen = next((r["column"] for r in rules or [] if r["op"] == "in" and len(r["values"]) > 1), None)
+    poor = {r["column"] for r in rules or [] if r["op"] == "not_in" and uniq[r["column"]] - len(r["values"]) < 2}
+    if kind in ("box", "violin"):  # patient numbers that never repeat are no groups
+        poor |= {c["name"] for c in usable if c.get("unique") == c.get("rows")}
+    categorical = sorted((n for n in names if n not in numeric), key=lambda n: (n != chosen, n in poor))
     measured = sorted(numeric, key=lambda n: -uniq[n])
     varying = [c for c in measured if uniq[c] > 1] or measured
     change, p = _effects(names)
@@ -304,12 +311,23 @@ def _new_kind(current: dict, fresh: dict, columns: list[dict], asked: dict) -> d
     return out
 
 
+def _axis_titles(req: Request, spec: dict) -> dict[str, str]:
+    """The title for the axis a renamed column stands on: "change BMI to BMI (kg/m2)"."""
+    out = {}
+    for name, title in req.renamed.items():
+        if spec.get("y") == [name] and spec.get("kind") not in ("survival", "forest"):
+            out["ylabel"] = title
+        elif spec.get("x") == name:
+            out["xlabel"] = title
+    return out
+
+
 def _choose(req: Request, swaps: list, columns: list[dict], current: dict, rules: list[dict] | None) -> dict:
     """The chart after the sentence, apart from filters."""
     kind = kind_of(req, columns, current.get("kind"))
     if not current:
-        chosen = next((r["column"] for r in rules or [] if r["op"] == "not_in" or len(r.get("values") or []) > 1), None)
-        return _new_spec(req, columns, kind, chosen) | _look(req, {})
+        out = _new_spec(req, columns, kind, rules)
+        return out | _axis_titles(req, out) | _look(req, {}) | req.labels
     was = current.get("kind")
     kind = kind or was
     label = _label_column(req)
@@ -326,7 +344,7 @@ def _choose(req: Request, swaps: list, columns: list[dict], current: dict, rules
     for axis in ("x", "y"):
         if current.get(f"{axis}label") and out.get(axis) != current.get(axis):
             out[f"{axis}label"] = ""
-    return out | req.labels
+    return out | _axis_titles(req, out) | req.labels
 
 
 # On a volcano plot "p < 0.01" moves the cut-off line; it does not hide the other genes.
@@ -350,26 +368,28 @@ def plot_edit(prompt: str, columns: list[dict], current: dict | None = None, *, 
     found = parse_filters(req, columns, current, thresholds=_CUT_OFFS if volcano else "")
     req.settle(found.rest)
     out = _choose(req, swaps, columns, current, found.rules)
-    told = _left_out_notes(out["kind"], _wanted(out["kind"], req, current)) if out.get("kind") else []
+    new_notes = _left_out_notes(out["kind"], _wanted(out["kind"], req, current)) if out.get("kind") else []
     if not current:  # a value may be in several columns, and the ones on the chart come first
         req.settle(whole)
         found = parse_filters(req, columns, out, thresholds=_CUT_OFFS if volcano else "")
-    told += found.notes
+    if out.get("kind") not in BIO and not is_time(out.get("x")) and timeless(req, columns):
+        new_notes.append("offline demo: nothing is drawn over time, because the table has no column of times, or only one time in it. If there is one under another name, write 'x axis' and its name.")
+    new_notes += found.notes
     if found.rules or found.clear:
         out["filters"] = merge_filters([] if found.clear else current.get("filters") or [], found.rules or [])
     if found.unread:
-        told.append("offline demo: filtering in natural language could not be fully parsed; use the Filter panel or configure an AI model.")
+        new_notes.append("offline demo: filtering in natural language could not be fully parsed; use the Filter panel or configure an AI model.")
     if current:
         names = {c["name"] for c in columns}
         out.update({key: None for key in ("x", "group", "label") if out.get(key) and out[key] not in names})
         if isinstance(out.get("y"), list):
             out["y"] = [c for c in out["y"] if c in names]
-        if not told and all((out.get(k) or None) == (current.get(k) or None) for k in {*out, *current} - {"guessed"}):
-            told.append(
+        if not new_notes and all((out.get(k) or None) == (current.get(k) or None) for k in {*out, *current} - {"guessed"}):
+            new_notes.append(
                 "offline demo: the chart was not changed. Either it already looks like that, or the sentence was not understood. The text rules know chart types, "
                 "columns for the axes and groups, titles, error bars, significance, fitted curves, log axes, greyscale and colour-blind safe colours, "
                 "line width, text size, a size in mm, and filters."
             )
     if notes is not None:
-        notes += told
+        notes += new_notes
     return out

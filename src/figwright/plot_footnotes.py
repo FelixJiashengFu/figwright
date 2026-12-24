@@ -17,7 +17,11 @@ _MARK = re.compile(
     r"|(?:备?注释?|附注|脚注|说明|(?:数据|资料)?来源|缩写)\s*\d*\s*[:：、.\s]",
     re.IGNORECASE,
 )
-_LIKE_A_NUMBER = re.compile(r"[<>≥≤=~≈约+\-]*\s*\d")
+# '>36', '12 months', '5 ± 2' and '3 mg/kg' are cells that were meant as data. '3 independent experiments' and '6 patients' are sentences about them.
+_LIKE_A_NUMBER = re.compile(
+    r"[<>≥≤=~≈约+\-]*\s*\d[\d.,:/^%\-–—~+*×eE±()（）\s]*"
+    r"(?:(?!(?:experiments?|replicates?|repeats?|wells?|patients?|subjects?|participants?|cases?|donors?|samples?|animals?|mice|rats?|cells?|rows?)\b)[^\s\d\u4e00-\u9fff]{0,12}"
+    r"|(?![例名只次位人组孔行])[\u4e00-\u9fff]{1,2}[+以]?)", re.IGNORECASE)
 
 
 def _is_marked(row: list) -> bool:
@@ -33,7 +37,7 @@ def _is_text(row: list) -> bool:
 def _is_out_of_place(body, row: list) -> bool:
     """Whether a text stands in a column that otherwise holds numbers or dates."""
     for at, value in enumerate(row):
-        if _filled(value) and not _LIKE_A_NUMBER.match(str(value)):
+        if _filled(value) and not _LIKE_A_NUMBER.fullmatch(str(value).strip()):
             others = [v for v in body.iloc[:, at].tolist() if _filled(v)]
             if len(others) > 1 and all(_is_data(v) for v in others):
                 return True

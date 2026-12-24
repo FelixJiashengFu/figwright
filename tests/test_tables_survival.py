@@ -68,11 +68,50 @@ def test_other_names_for_censoring_come_with_a_warning(name):
     assert f"in '{name}', 1 was read as the event; if 1 means censored there, choose 0 as the event value" in notes
 
 
-def test_several_end_points_in_one_table_are_pointed_out():
-    df = pd.concat([adtte().assign(PARAMCD="OS"), adtte().assign(PARAMCD="PFS")], ignore_index=True)
-    assert "'PARAMCD' holds 2 end points, and the rows of all of them were drawn together" in drawn(df)[2]
-    _svg, info, notes = drawn(df, filters=[{"column": "PARAMCD", "op": "in", "values": ["OS"]}])
+@pytest.mark.parametrize(("column", "names"), [("PARAMCD", ("OS", "PFS")), ("PARAM", ("Overall survival", "PFS")), ("PARAMN", (1, 2)), ("终点", ("总生存期", "无进展生存期"))])
+def test_several_end_points_in_one_table_are_pointed_out(column, names):
+    df = pd.concat([adtte().assign(**{column: name}) for name in names], ignore_index=True)
+    assert f"'{column}' holds 2 end points, and the rows of all of them were drawn together" in drawn(df)[2]
+    _svg, info, notes = drawn(df, filters=[{"column": column, "op": "in", "values": [str(names[0])]}])
     assert counts(info) == TRUTH and "end points" not in notes
+
+
+@pytest.mark.parametrize("flag", ["EVENT", "event", "OS", "PFS", "Death"])
+@pytest.mark.parametrize("chosen", [False, True])
+def test_a_flag_for_the_event_is_no_follow_up_time(flag, chosen):
+    df = pd.DataFrame({"TRTP": list("AAAAABBBBB"), "AVAL": [30, 45, 60, 80, 95, 20, 25, 40, 50, 70], "CNSR": [0, 1, 0, 0, 1, 0, 0, 1, 0, 0]})
+    df[flag] = 1 - df["CNSR"]
+    info = drawn(df, **({"y": ["CNSR"]} if chosen else {}))[1]
+    assert (info["spec"]["x"], info["spec"]["y"]) == ("AVAL", ["CNSR"])
+    assert [g["median"] for g in info["analysis"]["groups"]] == [80, 50]
+    assert info["analysis"]["logrank"]["p"] == pytest.approx(0.1487, abs=1e-4)
+    for spec in ({"x": flag, "y": ["CNSR"]}, {}):  # a choice is kept, and without any time the table is refused
+        if spec:
+            assert drawn(df, **spec)[1]["spec"]["x"] == flag
+        else:
+            with pytest.raises(plot.PlotError, match="No numeric column is named like a follow-up time"):
+                drawn(df.drop(columns="AVAL"))
+
+
+@pytest.mark.parametrize("name", ["cens", "censor", "Censored", "删失"])
+@pytest.mark.parametrize("time", ["survtime", "futime", "time", "OS_time"])
+def test_an_event_column_is_clearer_than_one_for_censoring(name, time):
+    p = patients()
+    df = pd.DataFrame({"arm": p["arm"], time: p["time"], name: 1 - p["event"], "event": p["event"]})
+    _svg, info, _notes = drawn(df)
+    assert (info["spec"]["x"], info["spec"]["y"]) == (time, ["event"]) and counts(info) == TRUTH
+
+
+def test_two_follow_up_times_are_still_times():
+    df = pd.DataFrame({"time": [5, 5, 8, 8], "event": [1, 0, 1, 1]})
+    assert drawn(df)[1]["spec"]["x"] == "time"
+
+
+def test_a_flag_is_not_suggested_for_missing_times():
+    df = adtte().assign(EVENT=patients()["event"])
+    df.loc[df["CNSR"] == 1, "AVAL"] = np.nan
+    notes = drawn(df)[2]
+    assert "are censored, so the survival shown is too low" in notes and "holds times for them" not in notes
 
 
 # ---------------------------------------------------------------- times in two columns
@@ -155,6 +194,12 @@ def test_a_relapse_among_the_living_is_not_their_follow_up():
     _svg, info, notes = drawn(df, x="days_to_death")
     assert info["spec"]["time_rest"] is None
     assert "are censored, so the survival shown is too low" in notes
+
+
+@pytest.mark.parametrize("name", ["symptom_duration_days", "waiting_time (days)", "days_since_onset", "病程天数"])
+def test_the_length_of_an_illness_is_no_follow_up(name):
+    df = registry(alive=name)
+    assert drawn(df, x="days_to_death")[1]["spec"]["time_rest"] is None
 
 
 def test_missing_times_of_the_censored_are_named_without_a_second_column():

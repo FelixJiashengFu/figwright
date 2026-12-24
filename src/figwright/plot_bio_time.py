@@ -15,10 +15,10 @@ _UNITS = {
     "days": (words("days?", "天|日"), "天"), "weeks": (words("weeks?|wks?", "周"), "周"),
     "months": (words("months?|mos?", "月"), "月"), "years": (words("years?|yrs?", "年"), "年"),
 }
-_END_POINT_NAMES = {"param", "paramcd", "parameter", "end point", "endpoint", "终点"}
+_END_POINT_NAMES = {"param", "paramcd", "paramn", "parameter", "end point", "endpoint", "end point name", "endpoint name", "end point type", "endpoint type", "终点", "终点名称", "终点类型", "终点指标"}
 _HAPPENINGS = (
     words(r"death|dead|died|deceased|mortality|os", "死亡|去世"), words(r"recur\w*|relaps\w*|rfs|dfs|dfi", "复发"),
-    words(r"progress\w*|pfs|pfi|ttp", "进展"), words(r"metasta\w*|dmfs|mfs", "转移"), words(r"tumou?r event|treatment|therapy|surgery|discharge", "治疗|手术|出院"),
+    words(r"progress\w*|pfs|pfi|ttp", "进展"), words(r"metasta\w*|dmfs|mfs", "转移"), words(r"tumou?r event|treatment|therapy|surgery|discharge|symptoms?|onset|illness|wait\w*", "治疗|手术|出院|病程|症状|发病|等待"),
 )
 
 
@@ -33,7 +33,7 @@ def events(df, y: str, coding: dict):
 
 
 def _other_times(df, numeric: list[str], taken: tuple) -> list[str]:
-    return [c for c in numeric if c in df.columns and c not in taken and any(says(p, c) for p in _TIME_NAMES) and not says(NOT_TIME, c)]
+    return [c for c in numeric if c in df.columns and c not in taken and any(says(p, c) for p in _TIME_NAMES) and not says(NOT_TIME, c) and df[c].nunique() > 2]
 
 
 def _happenings(*names: str) -> set[int]:
