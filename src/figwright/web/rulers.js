@@ -1,4 +1,4 @@
-/* Millimetre rulers around the canvas and the print-size readout below it.
+/* Millimetre rulers along the sheet and the print-size readout below it.
  *
  * The rulers show the figure at its printed width, not in pixels. The red bars
  * are the journal's text columns, so a figure that spans one and a half of
@@ -11,10 +11,12 @@ import { state } from './core/state.js';
 import { getLang, t } from './i18n.js';
 import { columnSpans, legibility, MAX_MM, MIN_PT, printHeight, printZoom, tickSteps } from './print-size.js';
 import { visualBox } from './scene.js';
+import { freeArea } from './view.js';
 
 const WIDTH_KEY = 'fw.print-width';
 const SHOW_KEY = 'fw.rulers';
 const THICK = 22;
+const GAP = 6;
 
 let widthId = 'double';
 let frame = 0;
@@ -34,73 +36,95 @@ function selectionBox(ed) {
   return [0, 1, 2, 3].map((i) => (i < 2 ? Math.min : Math.max)(...boxes.map((b) => b[i])));
 }
 
-function paint(canvas, ed, across, colours) {
-  const length = across ? canvas.clientWidth : canvas.clientHeight;
-  if (!length) return;
+/**
+ * Lay one ruler along the sheet's edge. It is a strip exactly as long as the
+ * sheet; when that edge is off screen it stays at the border of the free area.
+ */
+function place(plate, ed, across, free) {
+  const { scene, zoom, pan } = ed;
+  const [from, size] = across ? [pan.x, scene.width * zoom] : [pan.y, scene.height * zoom];
+  const [near, room] = across ? [free.left, free.width] : [free.top, free.height];
+  // Keep clear of the other ruler, which may be holding the same corner.
+  const start = Math.max(near + THICK + GAP * 2, from);
+  const length = Math.max(0, Math.min(near + room, from + size) - start);
+  const beside = (across ? pan.y : pan.x) - THICK - GAP;
+  const least = (across ? free.top : free.left) + GAP;
+  const off = Math.max(least, beside);
+  plate.classList.toggle('stuck', beside < least);
+  plate.style.cssText = across
+    ? `left:${start}px;top:${off}px;width:${length}px;height:${THICK}px`
+    : `left:${off}px;top:${start}px;width:${THICK}px;height:${length}px`;
+  return { start, length, origin: from - start };
+}
+
+function paint(plate, ed, across, free) {
+  const { length, origin } = place(plate, ed, across, free);
+  if (length < 1) return;
+  const canvas = plate.firstElementChild;
+  const css = getComputedStyle(plate);
+  const pick = (token) => css.getPropertyValue(token).trim();
   const dpr = window.devicePixelRatio || 1;
   const [w, h] = across ? [length, THICK] : [THICK, length];
-  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
-    canvas.width = Math.round(w * dpr);
-    canvas.height = Math.round(h * dpr);
-  }
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
   const g = canvas.getContext('2d');
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  g.clearRect(0, 0, w, h);
   // Draw both rulers along x; the vertical one is the same drawing, turned.
   if (!across) { g.translate(0, length); g.rotate(-Math.PI / 2); }
   const at = across ? (v) => v : (v) => length - v;
 
-  const { scene, zoom, pan } = ed;
+  const { scene, zoom } = ed;
   const mm = printWidth().mm;
   const pxPerMm = (zoom * scene.width) / mm;
-  const origin = across ? pan.x : pan.y;
-  const extent = (across ? scene.width : scene.height) * zoom;
-  const band = (from, to, colour, y, thick) => {
+  const band = (from, to, y, thick) => {
     const [a, b] = [at(from), at(to)].sort((p, q) => p - q);
-    g.fillStyle = colour;
     g.fillRect(a, y, b - a, thick);
   };
 
-  band(origin, origin + extent, colours.sheet, 0, THICK);
   const box = selectionBox(ed);
-  if (box) band(origin + box[across ? 0 : 1] * zoom, origin + box[across ? 2 : 3] * zoom, colours.selection, 0, THICK);
+  if (box) {
+    g.fillStyle = pick('--accent');
+    g.globalAlpha = 0.3;
+    band(origin + box[across ? 0 : 1] * zoom, origin + box[across ? 2 : 3] * zoom, 0, THICK);
+    g.globalAlpha = 1;
+  }
 
   const { minor, major } = tickSteps(pxPerMm);
-  const first = Math.floor(-origin / pxPerMm / minor);
-  const last = Math.ceil((length - origin) / pxPerMm / minor);
-  g.font = `10px ${getComputedStyle(document.body).fontFamily}`;
+  const total = across ? mm : printHeight(scene, mm);
+  const first = Math.max(0, Math.floor(-origin / pxPerMm / minor));
+  const last = Math.min(Math.floor(total / minor + 1e-6), Math.ceil((length - origin) / pxPerMm / minor));
+  g.font = `10px ${css.fontFamily}`;
   g.textBaseline = 'top';
   g.lineWidth = 1;
-  const total = across ? mm : printHeight(scene, mm);
+  g.strokeStyle = g.fillStyle = pick('--ink-soft');
   for (let i = first; i <= last; i++) {
     const value = i * minor;
-    const inside = value >= 0 && value <= total + 1e-6;
     const isMajor = value % major === 0;
     const isHalf = !isMajor && value % (major / 2) === 0;
     const x = Math.round(at(origin + value * pxPerMm)) + 0.5;
-    g.strokeStyle = g.fillStyle = inside ? colours.ink : colours.faint;
     g.beginPath();
     g.moveTo(x, THICK);
     g.lineTo(x, THICK - (isMajor ? 9 : isHalf ? 6 : 4));
     g.stroke();
-    if (isMajor && inside) g.fillText(String(value), x + 3, 2);
+    const label = value ? String(value) : '0 mm';
+    // The last number would run off the end of the strip.
+    const wide = g.measureText(label).width + 4;
+    if (isMajor && x + wide < length && (across || x > 0)) g.fillText(label, x + 3, 2);
   }
-  if (across) for (const [a, b] of columnSpans(mm)) band(origin + a * pxPerMm, origin + b * pxPerMm, colours.proof, THICK - 3, 3);
+  if (across) {
+    g.fillStyle = pick('--proof');
+    for (const [a, b] of columnSpans(mm)) band(origin + a * pxPerMm, origin + b * pxPerMm, THICK - 3, 3);
+  }
 }
+
+const strips = () => [document.getElementById('strip-x'), document.getElementById('strip-y')];
 
 function draw() {
   frame = 0;
   const ed = state.editor;
-  const host = document.getElementById('draw-frame');
-  if (!ed?.scene || host.classList.contains('no-rulers')) return;
-  const css = getComputedStyle(host);
-  const pick = (token) => css.getPropertyValue(token).trim();
-  const colours = {
-    sheet: pick('--ruler-sheet'), ink: pick('--ink-soft'), faint: pick('--line'),
-    selection: pick('--ruler-selection'), proof: pick('--proof'),
-  };
-  paint(document.getElementById('ruler-x'), ed, true, colours);
-  paint(document.getElementById('ruler-y'), ed, false, colours);
+  if (!ed?.scene || !ed.wrap.clientWidth || document.getElementById('draw-frame').classList.contains('no-rulers')) return;
+  const free = freeArea(ed.wrap);
+  strips().forEach((plate, i) => paint(plate, ed, i === 0, free));
 }
 
 export function redrawRulers() { if (!frame) frame = requestAnimationFrame(draw); }
@@ -185,11 +209,14 @@ export function setupRulers() {
   new MutationObserver(later).observe(ed.svg, { attributes: true, attributeFilter: ['viewBox'] });
   new ResizeObserver(redrawRulers).observe(document.getElementById('draw-frame'));
 
-  const marks = [document.getElementById('mark-x'), document.getElementById('mark-y')];
   ed.wrap.addEventListener('pointermove', (e) => {
-    const box = ed.wrap.getBoundingClientRect();
-    marks[0].style.transform = `translateX(${e.clientX - box.left}px)`;
-    marks[1].style.transform = `translateY(${e.clientY - box.top}px)`;
+    strips().forEach((plate, i) => {
+      const box = plate.getBoundingClientRect();
+      const at = i ? e.clientY - box.top : e.clientX - box.left;
+      const mark = plate.lastElementChild;
+      mark.hidden = at < 0 || at > (i ? box.height : box.width);
+      mark.style.translate = i ? `0 ${at}px` : `${at}px 0`;
+    });
   }, { passive: true });
 
   on(EVENTS.LANG, () => { fillWidths(); readout(); });

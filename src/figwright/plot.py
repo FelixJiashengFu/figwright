@@ -21,6 +21,7 @@ import zipfile
 import zlib
 from typing import Any
 
+from .fonts import CHINESE
 from .themes import get_theme, label_color
 
 KINDS = ("bar", "line", "scatter", "box", "violin", "hist", "heatmap", "pie", "volcano", "survival", "dose", "forest")
@@ -39,13 +40,7 @@ MAX_PNG_PIXELS = 80_000_000
 
 _LOCK = threading.Lock()
 _READY = False
-_FONTS = [
-    "Arial", "Helvetica", "Liberation Sans", "DejaVu Sans",
-    "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC",
-    "WenQuanYi Zen Hei", "SimHei",
-    # Some Matplotlib/FreeType versions discover only the first face in a TTC.
-    "Noto Sans CJK JP", "Noto Serif CJK SC", "Noto Serif CJK JP",
-]
+_FONTS = ["Arial", "Helvetica", "Liberation Sans", "DejaVu Sans", *CHINESE]
 _OKABE = ["#0072b2", "#e69f00", "#009e73", "#cc79a7", "#56b4e9", "#d55e00", "#f0e442", "#000000"]
 _MONO = ["#1f2937", "#6b7280", "#9ca3af", "#374151", "#d1d5db", "#111827"]
 

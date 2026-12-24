@@ -1,0 +1,58 @@
+/* What lies behind the glass. A backdrop sets five colours, and style.css mixes
+ * the panels, borders and washes from them. The colours come from the theme
+ * catalogue of Particle/Dance. The selectors name no element, so a swatch in the
+ * appearance popover paints itself with the same rule.
+ *
+ * theme-boot.js rewrites the two media conditions when a mode is chosen, so a
+ * dark backdrop never leaks into the light mode or the other way round. */
+@media (prefers-color-scheme: dark) {
+  [data-dark="space"] { --bd-top: #131b2b; --bd-mid: #0d1320; --bd-low: #080b10; --glow: #296b9e; --accent: #6ec8ff; }
+  [data-dark="graphite"] { --bd-top: #222327; --bd-mid: #18191c; --bd-low: #0f1012; --glow: #3a3d45; --accent: #6ec8ff; }
+  [data-dark="abyss"] { --bd-top: #0b2c3a; --bd-mid: #06192a; --bd-low: #020a10; --glow: #1e8fa0; --accent: #54d6a8; }
+  [data-dark="starry"] { --bd-top: #0c1220; --bd-mid: #121c33; --bd-low: #1b2947; --glow: #2a4478; --accent: #6ec8ff; }
+  [data-dark="nebula"] { --bd-top: #26133d; --bd-mid: #140a24; --bd-low: #07040f; --glow: #9a3fa8; --accent: #bca4ff; }
+  [data-dark="blueprint"] { --bd-top: #14507f; --bd-mid: #0e3a66; --bd-low: #0a2a4d; --glow: #2470ac; --accent: #f6bc5c; }
+  [data-dark="sunset"] { --bd-top: #281d27; --bd-mid: #4b2a33; --bd-low: #7a4236; --glow: #e8925a; --accent: #fa8672; }
+}
+@media (prefers-color-scheme: light) {
+  [data-light="lab"] { --bd-top: #f7f9fc; --bd-mid: #eef2f7; --bd-low: #e2e8ef; --glow: #ffffff; --accent: #0054b8; }
+  [data-light="rice"] { --bd-top: #f3efe6; --bd-mid: #f3efe6; --bd-low: #ebe5d8; --glow: #fbf8f1; --accent: #a62c1e; }
+  [data-light="sand"] { --bd-top: #eae1d0; --bd-mid: #eae1d0; --bd-low: #ded3be; --glow: #f3ecdf; --accent: #884a06; }
+  [data-light="mist"] { --bd-top: #e5ecea; --bd-mid: #e5ecea; --bd-low: #d6e0dd; --glow: #f1f6f4; --accent: #066648; }
+  [data-light="mountain"] { --bd-top: #eef3f1; --bd-mid: #d3dfdc; --bd-low: #b4c6c5; --glow: #f6f9f8; --accent: #066648; }
+  [data-light="salt"] { --bd-top: #f4fafc; --bd-mid: #ddecf2; --bd-low: #c9e0ea; --glow: #ffffff; --accent: #0054b8; }
+  [data-light="dawn"] { --bd-top: #fbf7f0; --bd-mid: #f5e4d3; --bd-low: #e7d8de; --glow: #fffaf0; --accent: #aa1e56; }
+}
+
+body::before, body::after { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; }
+body::before {
+  background:
+    radial-gradient(58% 52% at 50% 30%, color-mix(in srgb, var(--glow) 32%, transparent), transparent 100%),
+    linear-gradient(var(--bd-top), var(--bd-mid) 55%, var(--bd-low));
+}
+body::after { display: none; }
+
+/* Stars, blueprint grid and evening light, all drawn by the browser. */
+@media (prefers-color-scheme: dark) {
+  :root:is([data-dark="starry"], [data-dark="nebula"]) body::after {
+    display: block; opacity: .75;
+    background-image:
+      radial-gradient(1.1px 1.1px at 23px 41px, #dde6ff, transparent), radial-gradient(.9px .9px at 118px 163px, #dde6ffb0, transparent),
+      radial-gradient(1.4px 1.4px at 211px 87px, #dde6ff, transparent), radial-gradient(.8px .8px at 67px 229px, #dde6ff90, transparent),
+      radial-gradient(1px 1px at 301px 271px, #dde6ffc0, transparent), radial-gradient(.8px .8px at 337px 31px, #dde6ff80, transparent),
+      radial-gradient(1.2px 1.2px at 171px 311px, #dde6ffa0, transparent);
+    background-size: 353px 337px, 271px 293px, 419px 379px, 307px 349px, 389px 401px, 443px 317px, 367px 431px;
+  }
+  :root[data-dark="blueprint"] body::after {
+    display: block;
+    background-image:
+      linear-gradient(#8dbde626 1px, transparent 1px), linear-gradient(to right, #8dbde626 1px, transparent 1px),
+      linear-gradient(#8dbde612 1px, transparent 1px), linear-gradient(to right, #8dbde612 1px, transparent 1px);
+    background-size: 100px 100px, 100px 100px, 20px 20px, 20px 20px;
+  }
+  :root[data-dark="sunset"] body::before {
+    background:
+      radial-gradient(70% 46% at 50% 88%, #e8925a99, transparent 100%),
+      linear-gradient(var(--bd-top), var(--bd-mid) 55%, var(--bd-low));
+  }
+}

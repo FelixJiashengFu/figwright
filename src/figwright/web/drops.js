@@ -1,8 +1,7 @@
 /* Drop a file anywhere in the window and it opens in the right place. */
 
-import { el, showTab, toast } from './core/dom.js';
+import { el, icon, showTab, toast } from './core/dom.js';
 import { t } from './i18n.js';
-import { icon } from './shell.js';
 
 const TABLE = /\.(csv|tsv|xlsx|xlsm)$/i;
 const SOURCE = /\.(pdf|docx|txt|md|tex)$/i;

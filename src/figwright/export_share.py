@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from . import __version__
+from .fonts import WEB_FACE
 from .render import render_png, render_svg, svg_to_png
 from .scene import scene_hash
 
@@ -96,10 +97,10 @@ def provenance_report(scene: dict) -> dict:
     }
 
 
-_PAGE_CSS = """
+_PAGE_CSS = WEB_FACE + """
 :root{color-scheme:light}
 *{box-sizing:border-box}
-body{margin:0;background:#f3f5f8;color:#172338;font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",Arial,sans-serif;-webkit-font-smoothing:antialiased}
+body{margin:0;background:#f3f5f8;color:#172338;font:15px/1.6 "Figwright Kai",-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;-webkit-font-smoothing:antialiased}
 main{max-width:1080px;margin:0 auto;padding:34px 22px 64px}
 h1{font-size:24px;letter-spacing:-.025em;margin:0 0 6px;line-height:1.25}
 .sub{color:#5a657d;font-size:13px;margin-bottom:20px;font-variant-numeric:tabular-nums}

@@ -1,63 +1,9 @@
-/* The frame around the tools: appearance, collapsible panels, shortcut sheet. */
+/* The frame around the tools: icons, sliders, tooltips and the shortcut sheet. */
 
 import { dialog, el } from './core/dom.js';
-import { EVENTS, emit, on } from './core/events.js';
+import { setupAppearance } from './appearance.js';
 import { getLang, t } from './i18n.js';
-
-const CLOSED_KEY = 'fw.closed-panels';
-const GLYPH = { system: 'auto', light: 'sun', dark: 'moon' };
-
-export function icon(name) {
-  return `<svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#${name}"></use></svg>`;
-}
-
-/* ----------------------------------------------------------- appearance */
-function drawAppearance() {
-  const mode = globalThis.fwAppearance?.get() || 'system';
-  const button = document.getElementById('appearance');
-  button.innerHTML = icon(GLYPH[mode]);
-  const label = t('appearance.now', { mode: t(`appearance.${mode}`) });
-  button.title = label;
-  button.setAttribute('aria-label', label);
-}
-
-export function setAppearance(mode) {
-  globalThis.fwAppearance?.set(mode);
-  drawAppearance();
-  emit(EVENTS.APPEARANCE, mode);
-}
-
-/* ---------------------------------------------------- collapsible panels */
-function readClosed() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(CLOSED_KEY));
-    return new Set(Array.isArray(saved) ? saved : ['connect', 'illustrate']);
-  } catch { return new Set(); }
-}
-
-/** Turn the heading of every `[data-panel-id]` pane into a disclosure button. */
-function setupPanes() {
-  const closed = readClosed();
-  for (const pane of document.querySelectorAll('.pane[data-panel-id]')) {
-    const id = pane.dataset.panelId;
-    const heading = pane.querySelector('.pane-head h2');
-    const button = el('button', { type: 'button', class: 'pane-toggle' });
-    button.append(...heading.childNodes);
-    button.insertAdjacentHTML('beforeend', icon('chevron'));
-    heading.append(button);
-    const show = (open) => {
-      pane.classList.toggle('closed', !open);
-      button.setAttribute('aria-expanded', String(open));
-    };
-    show(!closed.has(id));
-    button.addEventListener('click', () => {
-      const open = pane.classList.contains('closed');
-      show(open);
-      if (open) closed.delete(id); else closed.add(id);
-      try { localStorage.setItem(CLOSED_KEY, JSON.stringify([...closed])); } catch { /* this visit only */ }
-    });
-  }
-}
+import { setupPanes } from './panes.js';
 
 /* -------------------------------------------------------- shortcut sheet */
 const SHORTCUTS = [
@@ -66,7 +12,7 @@ const SHORTCUTS = [
   ]],
   ['keys.canvas', [
     ['V', 'keys.select'], ['C', 'keys.connect'], ['T', 'keys.text'], ['N', 'keys.note'],
-    ['Enter', 'keys.edit'], ['Shift R', 'keys.rulers'],
+    ['Enter', 'keys.edit'], ['Shift R', 'keys.rulers'], ['Ctrl \\', 'keys.panels'],
   ]],
   ['keys.objects', [
     ['Ctrl Z', 'keys.undo'], ['Ctrl Shift Z', 'keys.redo'], ['Ctrl D', 'keys.duplicate'], ['Ctrl A', 'keys.all'],
@@ -95,16 +41,23 @@ export function shortcutSheet() {
   });
 }
 
+/** Fill a slider's track up to its thumb. Sliders come and go, so this listens on the page. */
+function setupSliders() {
+  const fill = (input) => {
+    const [min, max] = [Number(input.min || 0), Number(input.max || 100)];
+    input.style.setProperty('--fill', `${((input.value - min) / (max - min || 1)) * 100}%`);
+  };
+  const all = (root) => root.querySelectorAll('input[type=range]').forEach(fill);
+  document.addEventListener('input', (e) => { if (e.target.type === 'range') fill(e.target); });
+  new MutationObserver(() => all(document.getElementById('lab-controls'))).observe(document.getElementById('lab-controls'), { childList: true });
+  all(document);
+}
+
 export function setupShell() {
   setupPanes();
-  drawAppearance();
-  document.getElementById('appearance').addEventListener('click', () => {
-    const modes = globalThis.fwAppearance?.MODES || ['system'];
-    const now = globalThis.fwAppearance?.get() || 'system';
-    setAppearance(modes[(modes.indexOf(now) + 1) % modes.length]);
-  });
+  setupAppearance();
+  setupSliders();
   document.getElementById('shortcuts').addEventListener('click', () => shortcutSheet());
-  on(EVENTS.LANG, drawAppearance);
   // Mac users see ⌘ where the written label says Ctrl.
   if (isMac()) for (const key of document.querySelectorAll('[data-ctrl]')) key.textContent = '⌘';
   document.documentElement.lang = getLang();

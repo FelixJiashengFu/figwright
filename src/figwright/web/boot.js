@@ -19,6 +19,7 @@ import { importFigure, setupProjects } from './projects.js';
 import { setupDraft } from './draft.js';
 import { setupDrops } from './drops.js';
 import { setupPalette } from './palette.js';
+import { narrow, reveal, showPanel } from './panes.js';
 import { legibility, MIN_PT } from './print-size.js';
 import { prismaDialog } from './prisma-form.js';
 import { printWidth, setupRulers } from './rulers.js';
@@ -151,19 +152,6 @@ export function printVector(scene) {
 }
 
 /* ---------------------------------------------------------------- panels */
-function showPanel(tab, view) {
-  if (tab.dataset.view === view) return;
-  tab.dataset.view = view;
-  for (const b of tab.querySelectorAll('[data-panel]')) {
-    b.setAttribute('aria-pressed', String(b.dataset.panel === view));
-  }
-  const editor = state.editor;
-  if (tab.id === 'tab-draw' && view === 'canvas' && editor?.needsFit && editor.wrap.clientWidth) {
-    editor.fit();
-    editor.render();
-  }
-}
-
 export function setupPanels() {
   for (const button of document.querySelectorAll('[data-panel]')) {
     button.addEventListener('click', () => showPanel(button.closest('.tab'), button.dataset.panel));
@@ -174,7 +162,7 @@ export function setupPanels() {
   const events = { [EVENTS.SCENE_LOADED]: 'draw', [EVENTS.CHART_LOADED]: 'plot', [EVENTS.IMAGE_LOADED]: 'image' };
   for (const [event, id] of Object.entries(events)) {
     on(event, () => {
-      if (!matchMedia('(max-width: 980px)').matches) return;
+      if (!narrow()) return;
       const tab = document.getElementById(`tab-${id}`);
       const active = document.activeElement;
       const focusMoves = tab.contains(active) && active.closest('.side');
@@ -268,7 +256,7 @@ export function setupDraw() {
 
   document.getElementById('go').addEventListener('click', async () => {
     const text = promptBox.value.trim();
-    if (!text && !source) { promptBox.focus(); return; }
+    if (!text && !source) { reveal(promptBox).focus(); return; }
     const revision = ed.revision;
     try {
       const out = await runJob(() => api.send('/api/generate', {
@@ -439,7 +427,9 @@ function templateButton(tpl, theme) {
   if (tpl.type === 'illustrate') thumb.innerHTML = iconMarkup(tpl.icon, theme);
   else {
     const query = new URLSearchParams({ theme: theme.id, lang: getLang(), v: state.meta.version });
-    thumb.append(el('img', { src: `/api/templates/${tpl.id}/preview.svg?${query}`, alt: '', loading: 'lazy', decoding: 'async' }));
+    const done = () => thumb.classList.remove('waiting');
+    thumb.classList.add('waiting');
+    thumb.append(el('img', { src: `/api/templates/${tpl.id}/preview.svg?${query}`, alt: '', loading: 'lazy', decoding: 'async', onload: done, onerror: done }));
   }
   return el('button', { type: 'button', class: 'template', title: tpl.desc?.[getLang()] || null, onclick: () => useTemplate(tpl) },
     [thumb, el('span', { text: tpl.label[getLang()] })]);

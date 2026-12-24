@@ -9,6 +9,7 @@ import { restoreChartProject, setupChartProject } from './chart-project.js';
 import { say } from './notes.js';
 import { hasOwnFields, kindPatch, ownFields } from './plot-kinds.js';
 import { drawStats } from './plot-stats.js';
+import { reveal } from './panes.js';
 import { getLang, name } from './i18n.js';
 
 const plot = {
@@ -191,7 +192,7 @@ function openFilterRecovery(target) {
   const panel = document.getElementById('plot-filters');
   if (panel) {
     panel.open = true;
-    panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    reveal(panel).scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
 }
 

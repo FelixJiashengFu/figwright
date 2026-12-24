@@ -6,6 +6,7 @@ import { EVENTS, emit } from './core/events.js';
 import { state } from './core/state.js';
 import { sayAll } from './notes.js';
 import { getLang, t } from './i18n.js';
+import { narrow, reveal } from './panes.js';
 
 const lab = {
   file: null,      // the current source for repeatable enhancement
@@ -434,6 +435,8 @@ export function setupImageLab() {
       drawBox();
     }
     syncRegionInputs();
+    // A region only matters for the redraw, so show what to do with it.
+    if (lab.box && !narrow()) reveal(document.getElementById('redraw-region'));
   });
   view.addEventListener('lostpointercapture', () => {
     if (!start) return;

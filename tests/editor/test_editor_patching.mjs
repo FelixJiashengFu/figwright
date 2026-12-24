@@ -240,6 +240,8 @@ globalThis.requestAnimationFrame = (fn) => {
   return id;
 };
 globalThis.cancelAnimationFrame = (id) => { rafQueue.delete(id); };
+// The stage has no panels over it here, so the whole wrap is free.
+globalThis.getComputedStyle = () => ({ paddingLeft: '0px', paddingTop: '0px', paddingRight: '0px', paddingBottom: '0px' });
 globalThis.Event = class Event { constructor(type) { this.type = type; } };
 globalThis.CustomEvent = class CustomEvent { constructor(type, opts) { this.type = type; this.detail = opts?.detail; } };
 

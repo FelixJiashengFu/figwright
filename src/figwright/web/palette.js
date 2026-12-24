@@ -1,11 +1,13 @@
 /* Ctrl+K: every action, template, style, shape and icon behind one search box. */
 
-import { dialog, el, showTab, toast } from './core/dom.js';
+import { setAppearance, setBackdrop } from './appearance.js';
+import { dialog, el, icon, showTab, toast } from './core/dom.js';
 import { state } from './core/state.js';
-import { getLang, name, t } from './i18n.js';
+import { getLang, name, otherWording, t } from './i18n.js';
 import { cropToContents } from './panels.js';
+import { reveal, togglePanels } from './panes.js';
 import { setPrintWidth, showAtPrintSize, toggleRulers } from './rulers.js';
-import { icon, setAppearance, shortcutSheet } from './shell.js';
+import { shortcutSheet } from './shell.js';
 
 const LIMIT = 40;
 
@@ -50,20 +52,21 @@ function entries(useTemplate) {
   const other = lang === 'zh' ? 'en' : 'zh';
   const { meta, icons, editor } = state;
   const list = [];
-  const add = (group, glyph, label, run, extra = {}) => list.push({ group, glyph, label, run, ...extra });
+  const add = (group, glyph, label, run, extra = {}) => list.push({ group, glyph, label, run, ...extra, words: `${extra.words || ''} ${otherWording(label)}` });
 
   const act = t('cmd.actions');
-  add(act, 'spark', t('cmd.describe'), onDraw(() => document.getElementById('prompt').focus()), { first: true, words: 'prompt generate ai 生成' });
+  add(act, 'spark', t('cmd.describe'), onDraw(() => reveal(document.getElementById('prompt')).focus()), { first: true, words: 'prompt generate ai 生成' });
   add(act, 'new', t('draw.new'), onDraw(press('new-figure')), { first: true, words: 'new blank 空白' });
   add(act, 'open', t('cmd.openFigure'), onDraw(pickFile('import-file')), { first: true, words: 'open import svg json 导入' });
   add(act, 'charts', t('cmd.openTable'), () => { showTab('plot'); pickFile('table-file')(); }, { first: true, words: 'csv excel table 表格' });
   add(act, 'save', t('cmd.save'), onDraw(press('save-project')), { first: true, words: 'save 保存', keys: 'Ctrl S' });
   add(act, 'export', t('cmd.export'), onDraw(press('export')), { first: true, words: 'export pptx svg png pdf tiff 导出', keys: 'Ctrl E' });
-  add(act, 'tune', t('draw.tidy'), onDraw(press('tidy')), { first: true, words: 'tidy align 对齐' });
+  add(act, 'tidy', t('draw.tidy'), onDraw(press('tidy')), { first: true, words: 'tidy align 对齐' });
   add(act, 'crop', t('cmd.crop'), onDraw(() => cropToContents(editor)), { words: 'crop trim 裁' });
   add(act, 'fit', t('tool.fit'), onDraw(press('zoom-fit')), { words: 'fit zoom 缩放' });
   add(act, 'ruler', t('cmd.actual'), onDraw(showAtPrintSize), { first: true, words: 'actual print size 100% 实际 印刷' });
   add(act, 'ruler', t('cmd.rulers'), onDraw(toggleRulers), { words: 'ruler mm 标尺 毫米' });
+  add(act, 'sidebar', t('cmd.panels'), togglePanels, { words: 'panels sidebar focus zen hide 面板 侧栏 专注', keys: 'Ctrl \\' });
   add(act, 'keyboard', t('keys.title'), () => shortcutSheet(), { first: true, words: 'keyboard shortcut help 快捷键 帮助', keys: '?' });
 
   for (const id of ['draw', 'plot', 'image', 'projects', 'settings']) {
@@ -90,6 +93,11 @@ function entries(useTemplate) {
   }
   for (const mode of ['system', 'light', 'dark']) {
     add(t('cmd.appearance'), { system: 'auto', light: 'sun', dark: 'moon' }[mode], t(`appearance.${mode}`), () => setAppearance(mode), { words: `${mode} theme appearance 外观 深色 浅色` });
+  }
+  for (const [scheme, ids] of Object.entries(globalThis.fwAppearance.BACKDROPS)) {
+    for (const id of ids) {
+      add(t('appearance.backdrop'), { light: 'sun', dark: 'moon' }[scheme], t(`backdrop.${id}`), () => setBackdrop(scheme, id), { words: `${id} ${scheme} backdrop theme 背景 主题 ${t(`appearance.${scheme}`)}` });
+    }
   }
   add(t('cmd.appearance'), 'text', lang === 'zh' ? 'English' : '中文', press('lang-btn'), { words: 'language 语言 中文 english' });
   return list;
@@ -168,6 +176,7 @@ export function setupPalette(useTemplate) {
       else press(key === 's' ? 'save-project' : 'export')();
       return;
     }
+    if (mod && e.key === '\\') { e.preventDefault(); togglePanels(); return; }
     if (mod || typing(e.target)) return;
     if (e.key === '?') { e.preventDefault(); shortcutSheet(); }
     if (e.key === 'R' && document.body.dataset.tab === 'draw') { e.preventDefault(); toggleRulers(); }

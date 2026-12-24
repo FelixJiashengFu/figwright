@@ -1,7 +1,5 @@
-/* The canvas: an infinite surface you can pan, zoom, select on, drag, resize,
- * rotate, connect and type into. Every change goes through commit(), which
- * redraws, refreshes the panels and pushes an undo step.
- */
+/* The canvas: an infinite surface you can pan, zoom, select on, drag, resize, rotate, connect and type into.
+ * Every change goes through commit(), which redraws, refreshes the panels and pushes an undo step. */
 
 import { api } from './core/api.js';
 import { announce, status } from './core/dom.js';
@@ -13,6 +11,7 @@ import * as S from './scene.js';
 import { say } from './notes.js';
 import { drawProps, drawLayers, drawConnect, setupConnect, syncPropsCoords, syncLayerSelection } from './panels.js';
 import { importFigure } from './projects.js';
+import { fitView, freeArea } from './view.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const HANDLES = [['nw', 0, 0], ['n', 0.5, 0], ['ne', 1, 0], ['e', 1, 0.5], ['se', 1, 1], ['s', 0.5, 1], ['sw', 0, 1], ['w', 0, 0.5]];
@@ -642,21 +641,21 @@ export class Editor {
   /* ---------------------------------------------------------------- view */
   fit(force) {
     if (force === null) return;
-    const box = this.wrap.getBoundingClientRect();
-    this.needsFit = !box.width || !box.height;
+    const area = freeArea(this.wrap);
+    this.needsFit = area.width <= 0 || area.height <= 0;
     if (this.needsFit) return;
-    const pad = 36;
-    this.zoom = Math.max(0.1, Math.min(2.4, Math.min((box.width - pad * 2) / this.scene.width, (box.height - pad * 2) / this.scene.height)));
-    this.pan = {
-      x: Math.max(pad / 2, (box.width - this.scene.width * this.zoom) / 2),
-      y: Math.max(pad / 2, (box.height - this.scene.height * this.zoom) / 2),
-    };
+    Object.assign(this, fitView(this.scene, area));
+    this.fittedAt = this.viewKey;
   }
+
+  get viewKey() { return `${this.zoom} ${this.pan.x} ${this.pan.y}`; }
+  get fitted() { return this.fittedAt === this.viewKey; }
 
   setZoom(z, cx, cy) {
     const box = this.wrap.getBoundingClientRect();
-    const px = cx === undefined ? box.width / 2 : cx;
-    const py = cy === undefined ? box.height / 2 : cy;
+    const free = freeArea(this.wrap);
+    const px = cx ?? free.left + free.width / 2;
+    const py = cy ?? free.top + free.height / 2;
     const before = this.toScene(px + box.left, py + box.top);
     this.zoom = Math.max(0.08, Math.min(6, z));
     const after = this.toScene(px + box.left, py + box.top);
@@ -1226,7 +1225,7 @@ export class Editor {
     document.getElementById('issues').addEventListener('click', () => {
       if (this.issues && this.issues.length) status(this.issues.map((i) => say(i.message)).join('  ·  '));
     });
-    window.addEventListener('resize', () => { this.fit(); this.render({ viewport: true, overlay: true }); });
+    window.addEventListener('resize', () => { if (this.fitted) this.fit(); this.render({ viewport: true, overlay: true }); });
     on(EVENTS.TAB, (e) => { if (e.detail === 'draw' && this.needsFit) { this.fit(); this.render({ viewport: true, overlay: true }); } });
     this.wrap.addEventListener('dragover', (e) => e.preventDefault());
     this.wrap.addEventListener('drop', async (e) => {

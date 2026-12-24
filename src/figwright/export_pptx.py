@@ -16,6 +16,7 @@ import io
 import math
 from typing import Any
 
+from .fonts import name_east_asian_font
 from .geometry import edge_geometry, side_anchor
 from .icons import ICON_BOX, ICONS, icon_stroke_units, role_paint
 from .pathutil import parse_path
@@ -149,8 +150,6 @@ def _finish(shape, name: str, rotation: float | None = None) -> None:
 
 def _write_text(ctx: _Ctx, shape, text: str, fs_px: float, color: str, bold: bool, italic: bool, align: str, valign: str, insets: tuple[float, float, float, float], wrap: bool = True) -> None:
     from pptx.enum.text import MSO_ANCHOR, MSO_AUTO_SIZE, PP_ALIGN
-    from pptx.oxml import parse_xml
-    from pptx.oxml.ns import nsdecls, qn
     from pptx.util import Emu, Pt
 
     tf = shape.text_frame
@@ -173,9 +172,7 @@ def _write_text(ctx: _Ctx, shape, text: str, fs_px: float, color: str, bold: boo
         f.name = ctx.font
         if rgb is not None:
             f.color.rgb = rgb
-        latin = run._r.rPr.find(qn("a:latin"))
-        if latin is not None:
-            latin.addnext(parse_xml(f'<a:ea {nsdecls("a")} typeface="Microsoft YaHei"/>'))
+        name_east_asian_font(run._r.rPr)
 
 
 def _custom_geometry(shape, subpaths: list[list[tuple]], w_px: float, h_px: float, filled: bool) -> None:
@@ -1033,6 +1030,7 @@ def plot_to_pptx(df, spec: dict, theme: str | None = None, caption: str = "", di
                 notes.append("significance brackets are not part of a native chart; they are in the SVG / PNG export and the statistics are in the caption")
             if sp["points"] and kind == "bar":
                 notes.append("individual data points are shown in the SVG / PNG export only; the native chart holds the group means")
+        name_east_asian_font(chart._chartSpace)
 
     text = "\n".join(x for x in (title, caption, disclosure) if x)
     if text:

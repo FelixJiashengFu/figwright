@@ -163,6 +163,11 @@ export function el(tag, props = {}, children = []) {
   return node;
 }
 
+/** Markup for one symbol of icons.svg. */
+export function icon(name) {
+  return `<svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#${name}"></use></svg>`;
+}
+
 let nextControlId = 0;
 export function uid(prefix = 'fw') { return `${prefix}-${++nextControlId}`; }
 

@@ -99,7 +99,16 @@ export const STRINGS = {
     'keys.select': '选择', 'keys.connect': '连线', 'keys.text': '添加文字', 'keys.note': '添加批注', 'keys.edit': '编辑所选文字', 'keys.rulers': '显示或隐藏标尺',
     'keys.undo': '撤销', 'keys.redo': '重做', 'keys.duplicate': '复制一份', 'keys.all': '全选', 'keys.group': '编组', 'keys.ungroup': '取消编组',
     'keys.delete': '删除', 'keys.nudge': '微调位置，按住 Shift 走大步', 'keys.zoom': '缩放', 'keys.pan': '平移画布', 'keys.wheel': '滚轮', 'keys.drag': '拖动',
-    'appearance.now': '外观：{mode}，点击切换', 'appearance.system': '跟随系统', 'appearance.light': '浅色', 'appearance.dark': '深色',
+    'dock.left': '显示或隐藏左侧面板', 'dock.right': '显示或隐藏右侧面板', 'tool.rail': '绘图工具',
+    'pane.make': '开始', 'pane.illustrate': '插画', 'pane.chat': '对话', 'pane.canvas': '画布',
+    'draw.chat.lead': '写一句话，说清楚要改哪里、改成什么。',
+    'cmd.panels': '显示或隐藏两侧面板', 'keys.panels': '显示或隐藏两侧面板',
+    'appearance.title': '外观', 'appearance.mode': '明暗', 'appearance.backdrop': '背景', 'appearance.solid': '减少透明效果',
+    'backdrop.space': '深空', 'backdrop.graphite': '石墨', 'backdrop.abyss': '深海', 'backdrop.starry': '星空',
+    'backdrop.nebula': '星云', 'backdrop.blueprint': '蓝图', 'backdrop.sunset': '落日',
+    'backdrop.lab': '实验室白', 'backdrop.rice': '宣纸', 'backdrop.sand': '细沙', 'backdrop.mist': '青雾',
+    'backdrop.mountain': '远山', 'backdrop.salt': '海盐', 'backdrop.dawn': '晨光',
+    'appearance.system': '跟随系统', 'appearance.light': '浅色', 'appearance.dark': '深色',
     'print.width': '印刷宽度', 'print.min': '最小字 {pt} pt', 'print.low': '最小字 {pt} pt，偏小', 'print.minHint': '按这个宽度印出来，最小的字有这么大',
     'print.lowHint': '按这个宽度印出来，有 {n} 处文字小于 {limit} pt，多数期刊不收', 'print.actual': '按印刷大小显示', 'print.actual.done': '现在屏幕上的大小约等于印出来的大小',
     'print.tall': '比期刊一页能放的高度（{limit} mm）还高，换窄一点的宽度，或拆成几张图', 'layer.empty': '无文字',
@@ -209,7 +218,16 @@ export const STRINGS = {
     'keys.select': 'Select', 'keys.connect': 'Connect', 'keys.text': 'Add text', 'keys.note': 'Add a comment', 'keys.edit': 'Edit the selected text', 'keys.rulers': 'Show or hide rulers',
     'keys.undo': 'Undo', 'keys.redo': 'Redo', 'keys.duplicate': 'Duplicate', 'keys.all': 'Select all', 'keys.group': 'Group', 'keys.ungroup': 'Ungroup',
     'keys.delete': 'Delete', 'keys.nudge': 'Nudge; hold Shift for bigger steps', 'keys.zoom': 'Zoom', 'keys.pan': 'Pan the canvas', 'keys.wheel': 'wheel', 'keys.drag': 'drag',
-    'appearance.now': 'Appearance: {mode}. Click to change', 'appearance.system': 'Match system', 'appearance.light': 'Light', 'appearance.dark': 'Dark',
+    'dock.left': 'Show or hide the left panel', 'dock.right': 'Show or hide the right panel', 'tool.rail': 'Drawing tools',
+    'pane.make': 'Start', 'pane.illustrate': 'Illustrate', 'pane.chat': 'Chat', 'pane.canvas': 'Canvas',
+    'draw.chat.lead': 'Say in a sentence what to change, and what it should become.',
+    'cmd.panels': 'Show or hide the side panels', 'keys.panels': 'Show or hide the side panels',
+    'appearance.title': 'Appearance', 'appearance.mode': 'Light or dark', 'appearance.backdrop': 'Backdrop', 'appearance.solid': 'Reduce transparency',
+    'backdrop.space': 'Deep space', 'backdrop.graphite': 'Graphite', 'backdrop.abyss': 'Abyss', 'backdrop.starry': 'Starry sky',
+    'backdrop.nebula': 'Nebula', 'backdrop.blueprint': 'Blueprint', 'backdrop.sunset': 'Sunset',
+    'backdrop.lab': 'Lab white', 'backdrop.rice': 'Rice paper', 'backdrop.sand': 'Fine sand', 'backdrop.mist': 'Pale mist',
+    'backdrop.mountain': 'Far hills', 'backdrop.salt': 'Sea salt', 'backdrop.dawn': 'Dawn',
+    'appearance.system': 'Match system', 'appearance.light': 'Light', 'appearance.dark': 'Dark',
     'print.width': 'Printed width', 'print.min': 'Smallest text {pt} pt', 'print.low': 'Smallest text {pt} pt, too small', 'print.minHint': 'The smallest lettering when printed at this width',
     'print.lowHint': 'Text smaller than {limit} pt at this width: {n}. Most journals will not accept it', 'print.actual': 'Show at printed size', 'print.actual.done': 'The figure is now about as large on screen as in print',
     'print.tall': 'Taller than a journal page allows ({limit} mm). Choose a narrower width or split the figure', 'layer.empty': 'no text',
@@ -305,6 +323,12 @@ export function t(key, vars) {
   let s = STRINGS[lang][key] ?? STRINGS.zh[key] ?? key;
   if (vars) for (const [k, v] of Object.entries(vars)) s = s.replace(`{${k}}`, v);
   return s;
+}
+
+/** What a piece of interface text is called in the other language, or '' if it is not one. */
+export function otherWording(text) {
+  const key = Object.keys(STRINGS[lang]).find((k) => STRINGS[lang][k] === text);
+  return (key && STRINGS[lang === 'zh' ? 'en' : 'zh'][key]) || '';
 }
 
 /** A readable name for a value of an enumerated setting. */

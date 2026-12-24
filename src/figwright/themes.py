@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from copy import deepcopy
 
-FONT_STACK = "Inter, 'Helvetica Neue', Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', 'WenQuanYi Zen Hei', sans-serif"
+from .fonts import KAI, css_stack
 
-SERIF = "Georgia, 'Times New Roman', 'Noto Serif CJK SC', 'Songti SC', SimSun, serif"
+FONT_STACK = f"Inter, 'Helvetica Neue', Arial, {css_stack(*KAI, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC')}, sans-serif"
+
+SERIF = f"Georgia, 'Times New Roman', {css_stack(*KAI, 'Noto Serif CJK SC', 'Songti SC', 'SimSun')}, serif"
 
 THEMES: dict[str, dict] = {
     "ink": {

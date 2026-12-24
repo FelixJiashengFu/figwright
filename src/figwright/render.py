@@ -19,6 +19,7 @@ from xml.etree import ElementTree
 from xml.sax.saxutils import escape, quoteattr, unescape
 
 from . import __version__
+from .fonts import name_chinese_font
 from .geometry import edge_geometry, fmt, shape_points
 from .icons import ICONS, icon_svg
 from .pathutil import path_bbox
@@ -573,11 +574,8 @@ def svg_to_png(svg: str, scale: float = 2.0, background: str | None = None, *, f
         import resvg_py
     except ImportError as exc:  # pragma: no cover - resvg-py is a declared dependency
         raise RuntimeError("PNG export needs the 'resvg-py' package: pip install resvg-py") from exc
-    kwargs = {"svg_string": svg, "dpi": 96}
-    if fit is None:
-        kwargs["zoom"] = float(scale)
-    else:
-        kwargs.update(width=fit, height=fit)
+    kwargs = {"svg_string": name_chinese_font(svg), "dpi": 96}
+    kwargs.update({"zoom": float(scale)} if fit is None else {"width": fit, "height": fit})
     if background and background != "none":
         kwargs["background"] = background
     return bytes(resvg_py.svg_to_bytes(**kwargs))
