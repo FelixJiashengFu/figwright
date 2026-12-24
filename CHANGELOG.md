@@ -10,11 +10,12 @@
 - A search box on Ctrl/⌘ K for actions, templates, icons and styles in English or Chinese, and a list of keyboard shortcuts on `?`.
 - A PRISMA form that checks the counts while you type and says which sum does not add up.
 - Clinical tables open as they come: CDISC `CNSR` columns, the two time columns of GDC and TCGA tables, and replicate columns such as `Rep 1` or `复孔1`. A note says how each was read.
+- Notes say what a chart left out or put together: rows below merged group cells, columns that were not shown, time points that share one curve, rows that outnumber the patients, and how commas in numbers were read. The caption of a survival plot names its time column, its event column and the event value.
 - Row filters for charts, in the app, with `--filter` and in the MCP tools. They are saved in the chart project. A column summary is shown in the app and with `--describe`.
 - Controls for volcano labels and thresholds and for the number of histogram bins.
 - TIFF export for charts, at the chosen DPI.
 - Figures exported as SVG or PowerPoint keep the printed width set in the export window or with `--width-mm`.
-- The offline mode adds a step after a named one, recolours or deletes objects by name, swaps the columns of a chart, and reads row filters from a chart request. It says so when it cannot do something.
+- The offline mode adds a step after a named one, recolours or deletes objects by name, swaps the columns of a chart, and reads row filters from a chart request. After a chart request it says what was drawn and which words were not used.
 - The canvas can be used from the keyboard: connect objects from the Layers tab and set the redraw region with numbers. Messages are announced to screen readers.
 - Titles and notes above a table's header and footnotes below the table are recognised, left out and reported. The header row can also be set by hand.
 - MCP tools open chart projects and describe the survival, dose-response and forest charts.
@@ -39,6 +40,8 @@
 - The PRISMA template kept only the numbers and lost the names of databases and exclusion reasons.
 - Templates report what they leave out, cut or change, such as connections to an unknown id, unknown types and icons, and panels or steps beyond the limit. An unknown relation type used to become an activation arrow without a word.
 - In the PRISMA template a single number for `identified` works, and `registers` is counted and drawn beside named databases. The offline mode reads databases by name, reasons for exclusion and the two kinds of exclusion from a sentence.
+- Decimal commas are recognised. `0,452` used to be read as 452.
+- "Fold change above 2" in an offline volcano request is drawn as |log2FC| ≥ 1.
 - Very small numbers, such as p = 1.6e-7, are no longer shown as 0 in the table preview and the column summary.
 - Saving no longer reports an error when another program, such as a virus scanner, briefly holds a file of the project list.
 - The Example button fills in the whole example request. It used to fill in a single character.

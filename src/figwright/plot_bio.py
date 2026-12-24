@@ -14,8 +14,9 @@ from .biostats import fixed, number, p_text
 from .plot_bio_columns import survival_columns, tag
 from .plot_bio_draw import draw
 from .plot_bio_time import other_time
-from .plot_effect_columns import dose_columns, forest_columns, is_ratio
+from .plot_effect_columns import dose_columns
 from .plot_filters import PlotError
+from .plot_forest_columns import forest_columns, is_ratio
 
 __all__ = ["ALIASES", "KINDS", "caption", "draw", "resolve"]
 
@@ -90,8 +91,8 @@ def caption(info: dict, lang: str = "en") -> list[str]:
     return writer(out, zh) if writer else []
 
 
-def _between(low: str, high: str, zh: bool) -> str:
-    return f"95% CI {low} {'至' if zh else 'to'} {high}"
+def _between(low: str, high: str, zh: bool, level: float = 95) -> str:
+    return f"{level:g}% CI {low} {'至' if zh else 'to'} {high}"
 
 
 def _survival(out: dict, zh: bool) -> list[str]:
@@ -101,6 +102,11 @@ def _survival(out: dict, zh: bool) -> list[str]:
     if out["marks"]:
         ticks = "，竖线为删失" if zh else "; tick marks show censored observations"
     parts = [f"Kaplan–Meier 生存曲线{band}{ticks}。" if zh else f"Kaplan–Meier estimates{band}{ticks}."]
+    time, event, states = ([" ".join(str(v).split()) for v in names] for names in (out["time"], [out["event"]], out["event_values"]))
+    if zh:
+        parts.append(f"随访时间取自{'、'.join(f'「{c}」' for c in time)}" + (f"，「{event[0]}」中的 {'、'.join(states)} 计为事件。" if states else f"，「{event[0]}」中没有事件。"))
+    else:
+        parts.append(f"Time is {' and '.join(time)}; " + (f"the event is {event[0]} = {' or '.join(states)}." if states else f"{event[0]} holds no event."))
     reach = "未达到" if zh else "not reached"
     rows = []
     for g in out["groups"]:
@@ -140,12 +146,12 @@ def _dose(out: dict, zh: bool) -> list[str]:
 
 
 def _forest(out: dict, zh: bool) -> list[str]:
-    parts = ["方块为各研究估计值，横线为 95% CI，方块面积随权重增大。" if zh else "Squares are study estimates and lines 95% CIs; larger squares carry more weight."]
-    pooled = out["pooled"]
+    level, pooled = out["level"], out["pooled"]
+    parts = [f"方块为各研究估计值，横线为 {level:g}% CI，方块面积随权重增大。" if zh else f"Squares are study estimates and lines {level:g}% CIs; larger squares carry more weight."]
     if pooled:
         middle, low, high = (fixed(pooled[key], out["decimals"]) for key in ("effect", "low", "high"))
         scale = ("对数尺度" if zh else "the log scale") if out["ratio"] else ("原始尺度" if zh else "the original scale")
         spread = f"I² = {pooled['i2']:.0f}%", f"τ² = {number(pooled['tau2'])}"
-        parts.append(f"菱形为随机效应合并值（DerSimonian–Laird 法，在{scale}上合并 {out['k']} 项研究）：{middle}（{_between(low, high, zh)}，{p_text(pooled['p'])}）；{spread[0]}，{spread[1]}。" if zh
-                     else f"The diamond is the random-effects estimate (DerSimonian–Laird, {out['k']} studies pooled on {scale}): {middle} ({_between(low, high, zh)}, {p_text(pooled['p'])}); {spread[0]}, {spread[1]}.")
+        parts.append(f"菱形为随机效应合并值（DerSimonian–Laird 法，在{scale}上合并 {out['k']} 项研究）：{middle}（{_between(low, high, zh, level)}，{p_text(pooled['p'])}）；{spread[0]}，{spread[1]}。" if zh
+                     else f"The diamond is the random-effects estimate (DerSimonian–Laird, {out['k']} studies pooled on {scale}): {middle} ({_between(low, high, zh, level)}, {p_text(pooled['p'])}); {spread[0]}, {spread[1]}.")
     return parts

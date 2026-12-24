@@ -17,6 +17,7 @@ from typing import Any
 from .builders.common import Canvas, has_cjk, pick_icon
 from .offline_charts import plot_edit, plot_spec  # noqa: F401 - used as offline.plot_edit and offline.plot_spec
 from .offline_edits import REFINE_HELP, refine, refine_ops  # noqa: F401 - used as offline.refine and so on
+from .offline_notes import described  # noqa: F401 - used as offline.described
 from .offline_prisma import prisma_counts
 
 KINDS = ("illustration", "flowchart", "workflow", "pathway", "abstract", "poster", "prisma")

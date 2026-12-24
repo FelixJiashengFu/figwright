@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from .offline_kinds import is_time
+from .offline_kinds import is_condition, is_time
 from .offline_sentence import has
 from .offline_values import _GROUPED, DROP_VERB, EITHER, LEFT_OUT, NOUNS, NUMBER, TIMES, UNIT, VERBS, Found, Item, Reader
 from .plot_filters import _format_value
@@ -102,10 +102,10 @@ def _read(reader: Reader, i: int, start: int, end: int) -> _Limits | None:
     parts: list[tuple[Bound, Bound]] = []
     low: Bound = None
     high: Bound = None
-    bad = False
+    bad, behind = False, end
     if m := re.search(rf"{_num('n')}{UNIT}\s*(?:(?P<ge><=|≤)|(?P<gt><)|(?P<le>>=|≥)|(?P<lt>>))\s*$", reader.text[max(0, start - 60) : start], re.IGNORECASE):  # 12 < dose
         bound = (_amount(m["n"]), bool(m["gt"] or m["lt"]))
-        start = max(0, start - 60) + m.start()
+        start, behind = max(0, start - 60) + m.start(), None  # "2019 <= sales" is about the sales
         bad = bool(re.search(r"\d[,，.' ]$", reader.text[max(0, start - 2) : start]))
         low, high = (bound, None) if m["ge"] or m["gt"] else (None, bound)
     while True:
@@ -121,7 +121,20 @@ def _read(reader: Reader, i: int, start: int, end: int) -> _Limits | None:
         if not found:
             break
         low, high, end, bad = found[0] or low, found[1] or high, found[2], bad or found[3]
+    if low and high and not parts and behind and (other := _elsewhere(reader, i, low[0], high[0])) is not None:
+        return _Limits(other, [(low, high)], behind, end, bad)
     return _Limits(i, [*parts, (low, high)], start, end, bad) if low or high else None
+
+
+def _elsewhere(reader: Reader, i: int, low: float, high: float) -> int | None:
+    """The years, for "sales from 2019 to 2021" when no sale is a number like that."""
+    def inside(j: int) -> bool:
+        return any(low <= float(v) <= high for v in reader.numbers[j])
+
+    if len(reader.numbers[i]) < int(reader.columns[i].get("unique") or 0) or inside(i):
+        return None
+    others = [j for j in reader.numbers if j != i and is_condition(str(reader.columns[j]["name"])) and inside(j)]
+    return others[0] if len(others) == 1 else None
 
 
 def _link(reader: Reader, a: int, b: int) -> str | None:
@@ -229,6 +242,8 @@ _COUNTS = {w: n for n, words in enumerate((("two", "二", "两"), ("three", "三
 _COUNT = rf"(\d+(?!\.\d)|(?:{'|'.join(_COUNTS)})(?![a-z十百]))"
 _FIRST = rf"(?<![a-z])(?:top|first|largest|highest|biggest)\s+{_COUNT}(?![a-z0-9])|(?:(?<![之以提])前|最[高大多]的?前?)\s*{_COUNT}"
 _LAST = rf"(?<![a-z])(?:bottom|last|lowest|smallest)\s+{_COUNT}(?![a-z0-9])|(?:最后|倒数|最[低小少]的?前?)\s*{_COUNT}"
+_BY = r"\s*(?:(?:ranked|sorted|ordered)\s+)?by\s+(?:the\s+)?(?:(?:mean|averaged?|avg\.?)\s+)?|\s*[,，]?\s*按照?\s*(?:平均)?"
+_ORDER = r"\s*(?:从[大高]到[小低]|(?P<up>从[小低]到[大高]|升序)|降序)?(?:排(?:名|[序列])?)?"
 _PEOPLE = r"patients?|subjects?|participants?|animals?|mice|rats?|people|volunteers?|donors?|病人|患者|受试者|动物|小鼠|大鼠|[名位例只头]"
 _ENTRIES = r"rows?|records?|samples?|observations?|(?:data\s*)?points?|entries|measurements?|cases?|个?样本|数据点|个|行|条"
 
@@ -253,12 +268,16 @@ def top_rows(reader: Reader, current: dict) -> tuple[dict | None, int, int] | No
     column = by = None
     share = reader.match(r"\s*(?:%|percent(?![a-z]))", end)
     unit = reader.match(rf"\s*(?:(?P<group>groups?|categor(?:y|ies)|个?分?组|个?类别?)|(?P<people>{_PEOPLE})|{_ENTRIES})(?![a-z])", end)
-    after = reader.spans.get(reader.match(r"\s*个?\s*", end).end())
-    known = True
+    after = reader.spans.get(reader.match(r"\s*[个名位大强]?\s*的?\s*", end).end())
+    known, first = True, re.match("first|前", m.group(), re.IGNORECASE) and not reader.match(r"\s*[名位大强]", end)
     if share:
         end = share.end()
     elif after:
+        said = reader.said[: after[0]].split()[-1]
+        known = not re.fullmatch(TIMES, said, re.IGNORECASE)  # "the first 7 days" are not the first 7 different values of "day"
         end, column = after[0], reader.columns[after[1]]["name"]
+        if after[1] in reader.numbers and not is_condition(column):
+            column, by = None, column  # "the top 10 scores"
     elif unit:
         end = unit.end()
         if unit["group"]:
@@ -272,12 +291,19 @@ def top_rows(reader: Reader, current: dict) -> tuple[dict | None, int, int] | No
         if i not in reader.numbers:
             continue
         between = reader.text[b:start]
-        if lead := re.fullmatch(r"\s*(?:(?:ranked|sorted|ordered)\s+)?by\s+(?:the\s+)?|\s*按照?\s*", reader.text[end:a], re.IGNORECASE) if a >= end else None:
-            by, end = reader.columns[i]["name"], b
-        elif a < start and (order := re.fullmatch(r"\s*(?:从[大高]到[小低]|(?P<up>从[小低]到[大高]|升序)|降序)?(?:排[序列]?)?后?的?(?:最[高大]的?)?[取选]?\s*", between)):
-            lead = re.search(r"按照?\s*$", reader.text[:a])  # 按 score 取前 10 行, or score 最高的前 10 行
-            if lead or "最" in between or reader.text[start] == "最":
+        if a >= end and re.fullmatch(_BY, reader.text[end:a], re.IGNORECASE):
+            order = reader.match(_ORDER, b)
+            by, end, rising = reader.columns[i]["name"], order.end(), bool(order["up"])
+        elif a < start and (order := re.fullmatch(rf"{_ORDER}后?的?(?:最[高大]的?)?[取选]?\s*", between)):
+            lead = re.search(r"按照?\s*(?:平均)?$", reader.text[:a])  # 按 score 取前 10 行, score 最高的前 10 行, or score 前 3 的 group
+            if lead or "最" in between or "排名" in between or reader.text[start] == "最" or (reader.text[start] == "前" and column):
                 by, start, rising = reader.columns[i]["name"], lead.start() if lead else a, bool(order["up"])
+    if column and not by and not first:  # the engine counts rows when it is not told what to rank by, and nobody asked for that
+        said = [reader.columns[i]["name"] for a, (_, i) in sorted(reader.spans.items()) if i in reader.numbers and not is_condition(reader.columns[i]["name"])]
+        shown = [c for c in current.get("y") or [] if not is_condition(c)]
+        other = re.match(_BY, reader.text[end:], re.IGNORECASE)
+        by = said[0] if len(set(said)) == 1 else shown[0] if len(shown) == 1 and not said else None
+        known = bool(by) and not (other and end + other.end() not in reader.spans)  # "by total sales"
     if last or share or rising or not known or not count or (not by and re.match("largest|highest|biggest|最", m.group(), re.IGNORECASE)):
         return None, start, end
     return {"op": "top_n", "n": count, "column": column, "by": by}, start, end

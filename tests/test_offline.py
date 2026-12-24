@@ -304,7 +304,7 @@ def test_plot_spec_parses_volcano_cutoffs_labels_and_top_labels_en():
         VOLCANO_COLS,
     )
     assert spec["kind"] == "volcano"
-    assert spec["fc_threshold"] == 2.0
+    assert spec["fc_threshold"] == 1.0  # the axis is a logarithm, and log2(2) is 1
     assert spec["p_threshold"] == 0.01
     assert spec["top_labels"] == 5
     assert spec["label"] == "symbol"

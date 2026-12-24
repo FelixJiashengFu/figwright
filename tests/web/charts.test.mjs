@@ -20,34 +20,21 @@ const table = (rows, ...columns) => ({
   filter_options: Object.fromEntries(columns.map(([name, type, , values = []]) => [name, { type, values: values.map(String) }])),
 });
 
-test('a patient list opens as a survival plot, by follow-up time and never by age or hospital number', () => {
-  const patients = table(120, ['patient_id', 'text', 120], ['age_years', 'number', 48], ['sex', 'text', 2, ['F', 'M']],
+test('the server decides whether a table opens as a survival, dose-response or forest plot', () => {
+  const patients = table(120, ['patient_id', 'text', 120], ['ECOG status', 'number', 2, [0, 1]],
     ['arm', 'text', 2, ['Drug', 'Placebo']], ['os_months', 'number', 61], ['death', 'number', 2, [0, 1]]);
-  const { spec, why } = startChart(patients);
-  assert.deepEqual(spec, { kind: 'survival', x: 'os_months', y: ['death'], group: 'arm' });
+  const { spec, why } = startChart({ ...patients, start: { kind: 'survival', columns: ['os_months', 'death', 'arm'] } });
+  assert.deepEqual(spec, { kind: 'survival' }, 'columns sent from here would count as chosen, and the note that asks to check them would be lost');
   assert.match(startNote({ why }, 'en'), /"os_months", "death", "arm"\. Check them/);
   assert.match(startNote({ why }, 'zh'), /「os_months」、「death」、「arm」。请核对/);
-
-  const chinese = table(80, ['住院号', 'number', 80, [100231, 100232]], ['年龄', 'number', 40], ['随访时间', 'number', 50], ['结局', 'text', 2, ['存活', '死亡']]);
-  assert.deepEqual(startChart(chinese).spec, { kind: 'survival', x: '随访时间', y: ['结局'] });
 });
 
-test('two states that do not say which one is the event are left to the reader', () => {
-  const trial = table(60, ['AVAL', 'number', 40], ['CNSR', 'number', 2, ['0', '1']], ['TRTP', 'text', 2]);
-  assert.equal(startChart(trial).spec.kind, 'survival');
-  const unclear = table(60, ['time', 'number', 40], ['status', 'text', 2, ['A', 'B']]);
-  assert.deepEqual(startChart(unclear), { spec: {} });
-});
-
-test('dose and forest tables open as their own kind', () => {
-  assert.equal(startChart(table(30, ['dose', 'number', 8], ['viability', 'number', 29])).spec.kind, 'dose');
-  assert.equal(startChart(table(30, ['time_h', 'number', 8], ['conc', 'number', 25])).spec.kind, undefined, 'a blood level over time is no dose');
-  for (const names of [['复孔1', '复孔2', '复孔3'], ['OD1', 'OD2', 'OD3'], ['viability_1', 'viability_2']]) {
-    const replicates = names.map((name) => [name, 'number', 29]);
-    assert.deepEqual(startChart(table(30, ['dose', 'number', 8], ...replicates)).spec, { kind: 'dose', x: 'dose' }, 'the server pools the replicates');
+test('without a word from the server no column name makes a table a medical chart', () => {
+  const names = [['OS_months', 'death', 'arm'], ['dose', 'viability', 'compound'], ['Control', 'Low', 'High'], ['HR', 'lower', 'upper']];
+  for (const [one, two, three] of names) {
+    const lab = table(30, [one, 'number', 20], [two, 'number', 2, [0, 1]], [three, 'number', 20]);
+    for (const start of [null, undefined]) assert.deepEqual(startChart({ ...lab, start }), { spec: {} });
   }
-  assert.deepEqual(startChart(table(9, ['study', 'text', 9], ['or', 'number', 9], ['lower', 'number', 9], ['upper', 'number', 9])).spec,
-    { kind: 'forest', y: ['or', 'lower', 'upper'] });
 });
 
 test('a column of IDs is neither a group nor a measurement', () => {
@@ -97,6 +84,15 @@ test('updating a chart on the canvas keeps the scale it was given there', () => 
 
 test('a finished chart is announced with its kind and its groups', () => inChinese(() => {
   assert.equal(chartSummary({ spec: { kind: 'survival' }, analysis: { kind: 'survival', groups: [{}, {}] } }), '生存曲线，2 组');
+}));
+
+test('what a chart left out or put together is said in Chinese as well', () => inChinese(() => {
+  assert.equal(say("the comma in 'OD450', 'Dose' was read as the decimal sign: 0,452 is 0.452; if it separates thousands, take the commas out of the numbers"),
+    '「OD450、Dose」里的逗号按小数点读取：0,452 就是 0.452；如果逗号是千位分隔符，请去掉逗号');
+  assert.equal(say("rows that differ in 'Time' were drawn together in one curve; if they are not repeats of the same measurement, filter the table to one of them, or choose that column as the compound"),
+    '「Time」不同的行画成了同一条曲线；如果它们不是同一项测量的重复，请筛选出其中一种，或把这一列选为化合物列');
+  assert.equal(say("in 'Status (0=dead, 1=alive)', 0 was read as the event and 1 as censored"), '「Status (0=dead, 1=alive)」里，0 按事件读取，1 按删失读取');
+  assert.equal(say("in 'Death', Yes was read as the event; no row is censored"), '「Death」里，Yes 按事件读取；没有删失的行');
 }));
 
 test('results are punctuated for the language they are in', () => {

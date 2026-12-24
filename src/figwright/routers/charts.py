@@ -10,7 +10,7 @@ from typing import Annotated
 from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import Response
 
-from .. import chart_project, generate, plot
+from .. import chart_project, generate, plot, plot_start
 from .common import ApiError, _data_url, _file, _json, _lang, _table, _table_csv, _theme, _upload, call, get_jobs, get_tables
 
 router = APIRouter()
@@ -57,6 +57,7 @@ def table_payload(df, tables, notes: list[str] | None = None, sheets: list[str] 
         },
         "sheets": sheets or [],
         "notes": notes or [],
+        "start": plot_start.start(df),
     }
 
 

@@ -7,6 +7,42 @@ const ROUND = { 'visual critique': '看图检查', 'layout repair': '版面修�
 /** Themes are named in the interface's own words, not by the id the engine uses. */
 const themeName = (id) => state.meta?.themes?.find((theme) => theme.id === id)?.label?.zh || id;
 
+/* What the text rules drew: "bar chart, x = treatment, y = viability, only stage in [I, II]" (offline_notes.py). */
+const KINDS = {
+  'bar chart': '柱状图', 'box plot': '箱线图', 'violin plot': '小提琴图', 'line chart': '折线图', 'scatter plot': '散点图', histogram: '直方图', 'pie chart': '饼图',
+  'heat map': '热图', 'volcano plot': '火山图', 'survival curves': '生存曲线', 'dose-response curves': '剂量反应曲线', 'forest plot': '森林图',
+};
+const PLACES = { x: '横轴', y: '纵轴', group: '分组', slices: '扇区', time: '时间', event: '事件' };
+const STATISTICS = {
+  'the number of rows': '行数', 'shares of the rows': '比例', 'the median': '中位数', 'the maximum': '最大值', 'the minimum': '最小值', 'the total': '总和', 'the mean': '平均值',
+};
+/** "a, b and 9 more" as 「a」、「b」等 11 个. */
+const named = (list) => {
+  const [, names, more] = /^([\s\S]*?)(?: and (\d+) more)?$/.exec(list);
+  const each = names.split(', ');
+  return `「${each.join('」、「')}」${more ? `等 ${each.length + Number(more)} 个` : ''}`;
+};
+const SHOWN = [
+  [/^the mean of ([\s\S]+)$/, (m) => `${named(m[1])}的平均值`],
+  [/^(?:the )?total of ([\s\S]+?)(?: in each slice)?$/, (m) => `${named(m[1])}的总和`],
+  [/^the median and the spread of ([\s\S]+)$/, (m) => `${named(m[1])}的中位数和分布范围`],
+  [/^the distribution of ([\s\S]+)$/, (m) => `${named(m[1])}的分布`],
+  [/^every value of ([\s\S]+)$/, (m) => `${named(m[1])}的每个数值`],
+  [/^only the top (\d+)(?: rows| of ([\s\S]+?)) by ([\s\S]+)$/, (m) => `只画${named(m[3])}最大的 ${m[1]} ${m[2] ? `个${named(m[2])}` : '行'}`],
+  [/^only the first (\d+)(?: rows| of ([\s\S]+))$/, (m) => `只画前 ${m[1]} ${m[2] ? `个${named(m[2])}` : '行'}`],
+  [/^only ([\s\S]+?) (not in|in) \[([\s\S]*)\]$/, (m) => `${m[2] === 'in' ? '只画' : '不画'}「${m[1]}」为${named(m[3])}的行`],
+  [/^only ([\s\S]+) from (\S+) to (\S+)$/, (m) => `只画「${m[1]}」从 ${m[2]} 到 ${m[3]} 的行`],
+  [/^only ([\s\S]+) (>=|<=) (\S+)$/, (m) => `只画「${m[1]}」${m[2] === '>=' ? '≥' : '≤'} ${m[3]} 的行`],
+  [/^cut-offs \|log2FC\| >= (\S+) and p < (\S+)$/, (m) => `界线是 |log2FC| ≥ ${m[1]}、p < ${m[2]}`],
+  [/^size = ([\s\S]+)$/, (m) => `大小是${shown(m[1])}`],
+  [/^(x|y|group|slices|time|event) = ([\s\S]+)$/, (m) => `${PLACES[m[1]]}${named(m[2])}`],
+];
+const shown = (part) => {
+  const rule = SHOWN.find(([pattern]) => pattern.test(part));
+  return KINDS[part] || (rule ? rule[1](rule[0].exec(part)) : part);
+};
+const quoted = (list) => `「${list.replace(/^'|'(?=, \d+ more$)|'$/g, '').split(/', '|, (?=\d+ more$)/).join('」、「').replace(/、「(\d+) more」$/, '，还有 $1 处')}」`.replace(/ 处」$/, ' 处');
+
 export const AI_EXACT = {
   // Requests that cannot start (generate.py).
   'Describe the figure you want (or attach source material).': '请先描述要画的图，或读入一份资料。',
@@ -29,7 +65,6 @@ export const AI_EXACT = {
     '出图模型写不好文字，所以要的是不带字的图：标注和箭头请在画布上加',
   'only the selected region was replaced; every pixel outside it is unchanged': '只换了选中的区域，其他地方的像素没有变',
   // Offline demo.
-  'offline demo: the chart was chosen with text rules, no AI model was used': '离线演示：图表类型是用内置规则选的，没有用到 AI',
   'offline demo: shapes and connectors only. Handwriting is not read without a vision model, so type the labels in the editor':
     '离线演示：只识别形状和连线。没有看图模型就认不出手写字，请在画布上输入文字',
   'offline demo: this is a procedural placeholder, not an AI illustration. Choose an image model in Settings':
@@ -136,6 +171,25 @@ export const AI_RULES = [
     '离线演示：没有添加筛选。多个筛选条件只能同时满足，不能写成两个条件之间的「或」。请一次只写一个条件，或在表格里新加一列标出要画的行，再按那一列筛选。'],
   [/^offline demo: nothing is drawn over time, because the table has no column of times/, () =>
     '离线演示：没有画成随时间变化的图，因为表格里没有时间列，或时间列里只有一个时间点。如果时间列用了别的名字，请写「横轴」和那一列的列名。'],
+  [/^offline demo, no AI model used: ([\s\S]+)$/, (m) =>
+    `离线演示，没有用到 AI：${m[1].split(/, (?=(?:x|y|group|slices|size|time|event) = |only |cut-offs )/).map(shown).join('，')}`],
+  [/^offline demo: these words were not used: ([\s\S]+)\. Check the chart, or set them in the chart settings\.$/, (m) =>
+    `离线演示：这些词没有用上：${quoted(m[1])}。请核对图表，或在图表设置里选。`],
+  [/^offline demo: ([\s\S]+) cannot be drawn with text rules\. The chart shows ([\s\S]+) instead\.$/, (m) =>
+    `离线演示：内置规则画不出${STATISTICS[m[1]] || m[1]}。图上显示的是${shown(m[2])}。`],
+  [/^offline demo: the slices of the pie show ([\s\S]+), not how many rows there are\./, (m) =>
+    `离线演示：饼图的扇区大小是${shown(m[1])}，不是行数。要显示别的，请写出它的列名。`],
+  [/^offline demo: fold change (\S+) was drawn as \|log2FC\| >= (\S+)\.$/, (m) => `离线演示：差异倍数 ${m[1]} 按 |log2FC| ≥ ${m[2]} 来画。`],
+  [/^offline demo: this chart shows one measurement, so '([\s\S]+)' took the place of '([\s\S]+)'\./, (m) =>
+    `离线演示：这张图只能画一个测量值，所以「${m[1]}」代替了「${m[2]}」。不分组的柱状图或折线图可以同时画两个。`],
+  [/^offline demo: '([\s\S]+)' was not used, because the sentence does not name the column that holds the groups\. Write its name, for example 'by ([\s\S]+)'\.$/, (m) =>
+    `离线演示：没有用上「${m[1]}」，因为句子里没有写分组在哪一列。请写出那一列的列名，例如「按 ${m[2]}」。`],
+  [/^offline demo: '([\s\S]+)' was not used, because its (\d+) different values are too many for groups\./, (m) =>
+    `离线演示：没有用上「${m[1]}」，因为它有 ${m[2]} 个不同的值，分组太多。请在表格里加一列，把这些值归成几组，再写那一列的列名。`],
+  [/^offline demo: ([\s\S]+) are drawn together, because the chart has no place left for ([\s\S]+?)\. To compare them, use /, (m) =>
+    `离线演示：${named(m[1])}合在一起画了，因为图上没有位置放「${m[2]}」。要比较它们，请把「${m[2]}」放到分组或横轴上。`],
+  [/^offline demo: only ([\s\S]+?) is left of ([\s\S]+) on the x axis, so there is no line to draw\./, (m) =>
+    `离线演示：横轴「${m[2]}」只剩下 ${m[1]} 这一个值，所以画不成线。要比较各组，请改用柱状图。`],
   [/^offline demo: nothing was done with '([\s\S]+)'\. To draw only these rows, write 'only /, (m) =>
     `离线演示：没有处理「${m[1]}」。只画这些行，请写「只画 ${m[1]}」；去掉这些行，请写「去掉 ${m[1]}」。`],
   [/^offline demo: the filter uses '([\s\S]+)' as it was typed\. Not all values of ([\s\S]+) could be checked/, (m) =>

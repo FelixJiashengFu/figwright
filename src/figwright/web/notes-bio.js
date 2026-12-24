@@ -8,6 +8,8 @@ const PART = {
   study: '研究', estimate: '估计值', 'lower limit': '下限', 'upper limit': '上限', 'estimate or a limit': '估计值或上下限',
 };
 const values = (text) => text.split(', ').join('、');
+/** Names in quotes, as the server lists them. */
+const names = (text) => values(text.replace(/'/g, ''));
 
 export const BIO_RULES = [
   // The longer sentences come first: the short one is how they begin.
@@ -17,7 +19,10 @@ export const BIO_RULES = [
   [/^A survival plot needs a follow-up time column/, () => '生存曲线需要一列随访时间和一列事件状态（1 为发生，0 为删失）。'],
   [/^A dose-response plot needs a numeric dose column/, () => '剂量反应图需要一列数值型剂量和一列数值型反应。'],
   [/^A dose-response plot needs at least one dose above zero/, () => '剂量反应图至少需要一个大于 0 的剂量。'],
-  [/^A forest plot needs three numeric columns/, () => '森林图需要三列数值：估计值，以及 95% 置信区间的下限和上限。'],
+  [/^A forest plot needs three numeric columns/, () => '森林图需要三列数值：估计值，以及置信区间的下限和上限。'],
+  [/^'(.+)' and '(.+)' name different confidence levels\. Choose two limits/, (m) => `「${m[1]}」和「${m[2]}」的置信水平不同。请选同一个区间的下限和上限。`],
+  [/^The rows have different units in '(.+)': (.+)\. Convert them to one unit first, or filter/, (m) =>
+    `「${m[1]}」里有不同的单位：${values(m[2])}。请先换算成同一个单位，或筛选出其中一种。`],
   [/^'(.+)' does not occur in the event column '(.+)'\.$/, (m) => `事件列「${m[2]}」里没有「${m[1]}」这个值。`],
   [/^The event column '(.+)' must hold two states/, (m) => `事件列「${m[1]}」应当只有两种状态，例如 1 和 0，或「死亡」和「存活」。`],
   [/^'(.+)' holds these values: (.+)\. Choose the one that means the event happened/, (m) =>
@@ -40,14 +45,16 @@ export const BIO_RULES = [
   [/^(\d+) row\(s\) without a name in '(.+)' are called after their place in the table$/, (m) => `「${m[2]}」里有 ${m[1]} 行没有名称，用它们在表格里的行次代替`],
   [/^the intervals of '(.+)' are even on a linear scale/, (m) => `「${m[1]}」的置信区间在线性轴上才对称，像是差值；如果不是比值，请关掉对数轴`],
   [/^the intervals of '(.+)' are even on a log scale/, (m) => `「${m[1]}」的置信区间在对数轴上才对称，像是比值；如果是比值（RR、OR、HR），请打开对数轴`],
-  [/^only '?(.+?)'? (?:was|were) fitted; not used: (.+)\. To fit them together/, (m) =>
-    `只拟合了「${values(m[1].replace(/'/g, ''))}」，没有用到：${values(m[2].replace(/'/g, ''))}。要一起拟合，请把所有反应值放在一列，化合物放在另一列`],
+  [/^only '?(.+?)'? (?:was|were) (fitted|drawn); not used: (.+)\. To (?:fit|show) them together/, (m) =>
+    `只${m[2] === 'fitted' ? '拟合' : '画'}了「${names(m[1])}」，没有用到：${names(m[3])}。要放在一起，请把所有反应值放在一列，化合物放在另一列`],
   [/^read as replicates of the same measurement: (.+); if they are not, choose one of them as the response$/, (m) =>
-    `这几列当作同一项测量的重复来拟合：${values(m[1].replace(/'/g, ''))}；如果不是重复，请只选其中一列作为反应`],
+    `这几列当作同一项测量的重复来拟合：${names(m[1])}；如果不是重复，请只选其中一列作为反应`],
   [/^'(.+)' was read as a name for each dose and not as the compound; if its labels are different compounds/, (m) =>
     `「${m[1]}」当作各个剂量的名称，没有当作化合物；如果里面是不同的化合物，请把它选为化合物列`],
-  [/^rows that differ in (.+) were fitted together in one curve; if they are not repeats of the same measurement/, (m) =>
-    `「${values(m[1].replace(/'/g, ''))}」不同的行拟合成了同一条曲线；如果它们不是同一项测量的重复，请筛选出其中一种，或把这一列选为化合物列`],
+  [/^rows that differ in (.+) were (fitted|drawn) together in one curve; if they are not repeats of the same measurement/, (m) =>
+    `「${names(m[1])}」不同的行${m[2] === 'fitted' ? '拟合' : '画'}成了同一条曲线；如果它们不是同一项测量的重复，请筛选出其中一种，或把这一列选为化合物列`],
+  [/^read as numbers of repeats, whose rows share one curve: (.+); if they stand for different conditions/, (m) =>
+    `「${names(m[1])}」当作重复实验的编号，这些行合用一条曲线；如果编号代表不同的条件，请筛选出其中一种`],
   [/^'(.+)' was read as plain doses, going by its numbers, although its name speaks of a logarithm/, (m) =>
     `「${m[1]}」的列名提到对数，但从数值看是原始剂量，已按原始剂量拟合；如果确实取过对数，请先换算回去`],
   [/^'(.+)' has only one dose for each of its labels, so no curve can be fitted; put the compound/, (m) =>
@@ -67,6 +74,27 @@ export const BIO_RULES = [
   [/^'(.+)' holds a time for just the rows with the event, but they were drawn at their '(.+?)'; if the event happened at/, (m) =>
     `只有发生事件的行在「${m[1]}」里有时间，但这些行是按「${m[2]}」画的。如果「${m[1]}」才是事件发生的时间，请另做一列：发生事件的填事件时间，其余的填末次随访时间`],
   [/^'(.+)' holds (\d+) end points, and the rows of all of them were drawn together/, (m) => `「${m[1]}」里有 ${m[2]} 种终点，所有行画在了一起；请筛选出其中一种`],
+  [/^in '(.+)', (.+) was read as the event; no row is censored$/, (m) => `「${m[1]}」里，${values(m[2])} 按事件读取；没有删失的行`],
+  [/^in '(.+)', (.+) was read as censored; no row has the event$/, (m) => `「${m[1]}」里，${values(m[2])} 按删失读取；没有发生事件的行`],
+  [/^the follow-up time was read from '(.+)'$/, (m) => `随访时间取自「${m[1]}」`],
+  [/^'(.+)' and '(.+)' belong to different end points; choose the time that goes with the event$/, (m) =>
+    `「${m[1]}」和「${m[2]}」不是同一个终点；请选与事件对应的时间`],
+  [/^(\d+) row\(s\) without an entry in '(.+)' were left out, and all the others (have the event|are censored); if the empty ones/, (m) =>
+    (m[3] === 'are censored'
+      ? `「${m[2]}」里有 ${m[1]} 行是空的，没有计入，其余的行全部是删失；如果空着表示发生了事件，请在这一列里写明，否则图上的生存率偏高`
+      : `「${m[2]}」里有 ${m[1]} 行是空的，没有计入，其余的行全部发生了事件；如果空着表示删失，请在这一列里写明，否则图上的生存率偏低`)],
+  [/^(\d+) rows hold only (\d+) different values of '(.+)', and rows with the same value have the same time and event/, (m) =>
+    `${m[1]} 行里「${m[3]}」只有 ${m[2]} 个不同的值，而且值相同的行时间和事件也相同，像是同一位患者占了几行，但每一行都算作了一位患者；请让每位患者只留一行`],
+  [/^(\d+) rows hold only (\d+) different values of '(.+)', and every row was counted as one patient/, (m) =>
+    `${m[1]} 行里「${m[3]}」只有 ${m[2]} 个不同的值，而每一行都算作一位患者；如果同一位患者占了几行，请只保留一行`],
+  [/^(\d+) row\(s\) with '(.+)' in '(.+)' were read as having no entry there; if it is the name of a group/, (m) =>
+    `「${m[3]}」里有 ${m[1]} 行写着「${m[2]}」，按没有填写处理；如果这是分组的名称，请写全称`],
+  [/^not pooled, because the name says that the row sums up others: (.+)$/, (m) => `从名称看，这几行是汇总结果，没有计入合并：${names(m[1])}`],
+  [/^not pooled, because the numbers are the result of pooling other rows: (.+)$/, (m) => `从数值看，这几行正是其他行合并后的结果，没有计入合并：${names(m[1])}`],
+  [/^pooled like any other row, although it may sum up others: (.+); if it does, take it out of the table$/, (m) =>
+    `这几行可能是其他行的汇总，但仍按普通研究计入了合并：${names(m[1])}；如果确实是汇总，请从表格里去掉`],
+  [/^(.+): more than one row has this name, and each row was pooled as a study of its own/, (m) =>
+    `这些名称不止一行：${names(m[1])}。每一行都算作一项研究来合并；如果它们是不同的结局，请筛选出其中一种`],
   [/^in '(.+)', (.+) was read as the event and (.+) as censored$/, (m) => `「${m[1]}」里，${values(m[2])} 按事件读取，${values(m[3])} 按删失读取`],
   [/^columns matched by name: (.+); check that these are the right ones$/, (m) =>
     `这几列是按列名匹配的：${m[1].replace(/([a-z][a-z -]*) = '(.*?)'(?:, (?=[a-z][a-z -]* = ')|$)/g, (_, part, column) => `${PART[part] || part}「${column}」、`).slice(0, -1)}，请核对`],

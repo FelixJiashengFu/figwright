@@ -26,6 +26,7 @@ from .offline_values import (
     SPAN_AFTER,
     SPAN_BEFORE,
     TIMES,
+    UNIT,
     VERBS,
     Found,
     Item,
@@ -38,9 +39,9 @@ __all__ = ["TOP_LABELS", "Found", "merge_filters", "parse_filters"]
 TOP_LABELS = (
     r"(?:top_labels|top\s+labels?)\s*(?:=|:|：|to|设为|改为|改成|为|是)?\s*(\d+)"
     r"|(?:label|annotate|show)\s+(?:the\s+)?top\s+(\d+)"
-    r"|\btop\s+(\d+)\s*(?:labels?|genes?|hits?|points?|annotations?)"
+    r"|\btop\s+(\d+)\s*(?:labels?|genes?|hits?|points?|annotations?)(?:\s+(?:are\s+|being\s+)?(?:label|annotat)\w*)?"
     r"|(?:label|annotate)\s+(\d+)\s+(?:genes?|hits?|points?)"
-    r"|(?:标注|标记|显示)\s*前\s*(\d+)\s*(?:个|项)?"
+    r"|(?:标注|标记|显示)\s*前\s*(\d+)\s*(?:个|项)?(?:显著)?(?:基因|点)?"
     r"|前\s*(\d+)\s*个?\s*(?:标签|标注|基因|显著点|点)"
     r"|(?:标注数(?:量)?|标签数(?:量)?|标注点数)\s*(?:=|:|：|设为|改为|改成|为|是)?\s*(\d+)"
 )
@@ -56,16 +57,17 @@ _WHEN = (
 _CLEAR = r"(?:clear|remove|reset|no|drop|undo|cancel)\s+(?:(?:all|the|any|my|current)\s+)*filters?(?![a-z])|(?:清除|清空|取消|去掉|删除|删掉|重置|撤销|不要)(?:所有|全部|当前)?的?筛选(?:条件)?"
 _COLUMN_IS = (
     r"\s*(?:(?P<out>!=|<>|≠|(?:(?:is|are)\s+)?not(?:\s+in)?(?![a-z])|isn['’]t|不是|不为|不等于|不属于|不含|不包括|不要|排除|去掉|去除|剔除|except(?![a-z])|without(?![a-z]))"
-    r"|(?P<sure>==?)|[:：]|(?:is|are|in|equals?(?:\s+to)?)(?![a-z])|为|是|等于|属于|[只仅](?:保留|看|留|画|要|取|选)?)\s*"
+    r"|(?P<sure>==?)|[:：]|(?:is|are|in|equals?(?:\s+to)?)(?![a-z])|of(?=\s+[+-]?\d)|为|是|等于|属于|[只仅](?:保留|看|留|画|要|取|选)?)\s*"
 )
 # Around "stage I and II" with no verb, these words and the names of columns still mean the rows of these stages.
 _PLAIN = r"(?:\s*(?:(?:please|the|show|plot|draw|display|use|data|rows?|samples?|patients?|groups?|with|where|for|from|in|of|at|and)(?![a-z])|画|看|显示|用|请|的|且))*\s*"
-_AGAIN = r"(?:取消|撤销|不再|(?<![组性类级区])别再?|(?<![a-z])(?:undo|cancel|stop|no\s+longer))\s*$"
+_AGAIN = r"(?:取消|撤销|不再|(?<![组性类级区分特差个])别再?|(?<![a-z])(?:undo|cancel|stop|no\s+longer))\s*$"
 _WHERE = r"(?<![a-z])(?:where|with|whose|having|when|(?:in|for)\s+which)\s+(?:the\s+)?$"
 _FOR = r"(?:(?<![a-z])(?:for|in|on|within|at|from)\s+(?:the\s+)?|[在对])\s*$"
 # "only the last time point", "第一批": which one that is would have to be looked up.
 _WHICH = r"\s*(?:the\s+|a\s+)?(?:(?:first|last|final|latest|earliest|highest|lowest|other|another|same|one|two|three|some|certain|random|\d+)\s+)+|\s*(?:最[后早晚初末]的?|第[一二三四五六七八九十]|首|末|前[一两几]|后[一两几]|某|同)[一两几]?个?"
 _COMPARED = r"\s*(?:(?:is|are)\s+)?(?:[<>≥≤]=?|(?:greater|less|more|fewer|higher|lower)\s+than|at\s+(?:least|most)|大于|小于|高于|低于|超过|不足|至少|至多)|\s*(?:is\s+)?(?:above|below|over|under)\s+(?:the\s+)?(?:mean|median|average)"
+_CUT_OFFS = r"(?:(?<![a-z])(?:fold[\s-]*changes?|fc|p|q|fdr|p[\s-]?val\w*|padj)(?![a-z])|倍数|倍|[pq]\s*值)"
 _SIZED = r"\s*(?:%|个|字|号|倍|磅|px|pt|dpi|columns?|panels?|replicates?|times|fold|way)"
 
 
@@ -88,12 +90,14 @@ def parse_filters(req: Request, columns: list[dict], current: dict | None, *, th
         rule, start, end = top
         out.unread = out.unread or rule is None
         rules += [rule] if rule else []
-        reader.take(start, end)
+        (reader.take if rule else reader.miss)(start, end)
 
     def add(op: str, items: list[Item], names: list[Item], start: int, end: int, column: int | None = None) -> None:
         """Take these values as a filter. Without the names that are no value a choice would be a wrong one, so then there is none."""
         if lead := has(_WHERE, reader.text[:start]):
             start = lead.start()
+        if op == "not_in":
+            end = reader.match(r"(?:\s*[以之]?外)?", end).end()  # 除对照组外
         placed = [] if names else reader.place(op, items, out.notes)
         if op == "in" and any(b.either and not a.columns & b.columns for a, b in pairwise(items)):
             out.either = True  # "only Male or Never smokers"
@@ -120,10 +124,13 @@ def parse_filters(req: Request, columns: list[dict], current: dict | None, *, th
         if m := reader.match(_COLUMN_IS, b):
             listed("not_in" if m["out"] else "in", a, m.end(), i, sure=bool(m["sure"] or has(_WHERE, before)), own=bool(m["sure"]))
         elif (lead := has(_FOR, before)) and not has(LOOKS, before):
-            start, (_, names, end) = a - len(before) + lead.start(), reader.values(a)
-            if has(DROP_VERB, before) and _drops(reader, a - len(before), start):  # "exclude A in region North"
+            start, (items, names, end) = a - len(before) + lead.start(), reader.values(a)
+            if not names and not any(i in item.columns for item in items):
+                continue  # "effect of dose on weight for Control"
+            onwards = i in reader.numbers and has(r"(?<![a-z])from\s+(?:the\s+)?$", before) and reader.match(SPAN_AFTER, end)  # "from day 7 on"
+            if onwards or (has(DROP_VERB, before) and _drops(reader, a - len(before), start)):  # "exclude A in region North"
                 out.unread = True
-                reader.take(start, max(end, b))
+                reader.miss(start, onwards.end() if onwards else max(end, b))
             else:
                 listed("in", start, a)
     _verbs(reader, out, seen, listed)
@@ -140,19 +147,25 @@ def parse_filters(req: Request, columns: list[dict], current: dict | None, *, th
             items, names, end = reader.values(a)
             if not names and all(item.column is not None for item in items) and reader.match(r"\s*(?:$|[,，;；。.\n]|(?:by|with|using|over)(?![a-z])|按|的)", end):
                 listed("in", a, a)
-    _limits_left(reader, out, bool(current), thresholds)
+    _limits_left(reader, out, thresholds)
     if rules:
         reader.text = re.sub(r"(?<![a-z])(?:filter(?:ed)?|subset)(?:\s+(?:to|by|for|on))?(?![a-z])|筛选出?", lambda m: " " * len(m.group()), reader.text, flags=re.IGNORECASE)
     elif m := has(r"(?<![a-z])filter\w*|筛选|过滤", reader.text):  # nothing in "filter by treatment" is a new axis
         out.unread = True
-        reader.take(m.start(), reader.clause(m.end())[1])
+        reader.miss(m.start(), reader.clause(m.end())[1])
 
-    idle = reader.idle()
+    out.idle, out.loose = reader.idle(), reader.loose()
+    idle = out.idle
+    out.spans, out.known = dict(reader.spans), reader.known
     for a, (b, i) in reader.spans.items():  # "mark the 24 h time point" is about the time, and asks for no axis
         said = has(rf"(?<![\d.])({NUMBER})\s*{TIMES}\s*$", reader.text[:a])
         if said and reader.live(a, b) and i in reader.times(said.group(1)):
             reader.take(a, b)
-    out.rest = _without(req, reader.cuts)
+    out.rest, out.said = _without(req, reader.cuts), req.plain
+    taken = [now != before for now, before in zip(reader.text, reader.said, strict=True)]
+    for a, b in reader.missed:
+        taken[a:b] = [False] * (b - a)
+    out.left = "".join(" " if gone else c for gone, c in zip(taken, req.plain, strict=True))
     refused = "offline demo: no filter was added"
     if unknown:
         out.notes.insert(0, f"offline demo: no filter was added, because the table has no value called {', '.join(dict.fromkeys(unknown))}. Check the spelling, write the column in front of the value, or choose the values in the Filter panel.")
@@ -163,10 +176,13 @@ def parse_filters(req: Request, columns: list[dict], current: dict | None, *, th
         out.notes, out.unread = [n for n in out.notes if n.startswith(refused)], False
         return out
     out.rules = rules or None
-    if idle:
-        out.notes.append(f"offline demo: nothing was done with '{idle}'. To draw only these rows, write 'only {idle}'; to leave them out, write 'exclude {idle}'.")
     for a, b in seen:
         reader.blank(a, b)
+    for m in re.finditer(rf"{_CUT_OFFS}{_COMPARED}\s*{NUMBER}" if thresholds else "(?!)", reader.text, re.IGNORECASE):
+        reader.blank(*m.span())
+    for _, (b, i) in reader.spans.items():  # "log2FC > 1" moves the cut-off of a volcano plot
+        if thresholds and has(thresholds, str(columns[i]["name"])) and (limit := reader.match(rf"{_COMPARED}\s*{NUMBER}", b)):
+            reader.blank(*limit.span())
     # "without error bars" is no filter; "exclude outliers" is one that these rules do not cover.
     left = re.sub(rf"(?:{VERBS})\s*{PART}\w*", "", reader.text, flags=re.IGNORECASE)
     times = [clause for clause in re.split(r"[,，;；。\n]", left) if not has(LOOKS, clause)]  # "y axis from 0 to 24"
@@ -177,7 +193,7 @@ def parse_filters(req: Request, columns: list[dict], current: dict | None, *, th
 def _trailing(reader: Reader, add) -> None:
     """The verb comes last: 把 Low 去掉, "Control and High only", "24 h only", "leave Low out"."""
     done = 0
-    starts = {m.start() for m in reader.known.finditer(reader.text)} | {m.start() for m in re.finditer(r"第\s*\d|(?<![a-z])(?:day|week|month|year|hour)\s+\d|(?<![\w.,])\d", reader.text, re.IGNORECASE)}
+    starts = {m.start() for m in reader.known.finditer(reader.text)} | {m.start() for m in re.finditer(r"第\s*\d|(?<![a-z])(?:day|week|month|year|hour)\s+\d|(?<![a-z0-9_.,])\d", reader.text, re.IGNORECASE)}
     for pos in sorted(starts):
         if pos < done or not reader.live(pos, pos + 1):
             continue
@@ -195,6 +211,13 @@ def _trailing(reader: Reader, add) -> None:
         lead = has(r"(?:[把将]|(?<![a-z])(?:leave|take|filter|cut|keep|for|in|at|on|from)(?![a-z]))\s*(?:the\s+)?$", before)
         if gone or kept:
             add("not_in" if gone else "in", items, [], lead.start() if lead else start, (gone or kept).end())
+
+
+def _dose(reader: Reader, which: re.Match) -> bool:
+    """Whether "the 0 " in front of a column is one of its values, as in "drop the 0 dose", and not how many: "the last 2 doses"."""
+    number, (end, i) = re.fullmatch(rf"\s*(?:the\s+|a\s+)?({NUMBER})\s+", which.group(), re.IGNORECASE), reader.spans[which.end()]
+    several = reader.said[:end].endswith("s") and not str(reader.columns[i]["name"]).endswith("s")
+    return bool(number and not several and i in reader.numbers and reader.number(number[1], i))
 
 
 def _drops(reader: Reader, first: int, pos: int) -> bool:
@@ -236,12 +259,12 @@ def _verbs(reader: Reader, out: Found, seen: list[tuple[int, int]], listed) -> N
             continue
         if again := re.search(_AGAIN, reader.text[: m.start()], re.IGNORECASE):  # "取消只看对照组"
             out.unread = True
-            reader.take(again.start(), reader.clause(m.end())[1])
+            reader.miss(again.start(), reader.clause(m.end())[1])
             continue
         which = reader.match(_WHICH, m.end())
-        if which and which.end() in reader.spans and not reader.match(rf"\s*(?:{REQUEST})", reader.spans[which.end()][0]):
+        if which and which.end() in reader.spans and not _dose(reader, which) and not reader.match(rf"\s*(?:{REQUEST})", reader.spans[which.end()][0]):
             out.unread = True
-            reader.take(m.start(), reader.spans[which.end()][0])
+            reader.miss(m.start(), reader.spans[which.end()][0])
             continue
         out_of, sure = bool(m["out"] or m["maybe_out"]), bool(m["out"] or m["only"])
         names = listed("not_in" if out_of else "in", m.start(), m.end(), sure=sure)
@@ -262,15 +285,26 @@ def _verbs(reader: Reader, out: Found, seen: list[tuple[int, int]], listed) -> N
 
 def _at(reader: Reader, add) -> None:
     """"viability by treatment at 24 h", "sales by product in 2021", 第14天各组体重: the rows of that time or group."""
-    for m in re.finditer(r"(?<![a-z])(?:in|at|on|during|within|among)\s+(?:the\s+)?|在|(?=第\s*\d)|(?<![a-z])(?=(?:day|week|month|year|hour)\s+\d)", reader.said, re.IGNORECASE):
+    for m in re.finditer(rf"(?<![a-z])(?:in|at|on|for|under|during|within|among|with)\s+(?:(?:the|an?)\s+)?|在|(?=第\s*\d)|(?<![a-z])(?=(?:day|week|month|year|hour)\s+\d)|(?<![a-z\d.第])(?={NUMBER}{UNIT}(?:\s*[和与及、,，]\s*{NUMBER}{UNIT})*\s*(?:组?[时下处的各]|处理|组))", reader.said, re.IGNORECASE):
         first = reader.clause(m.start())[0]
         before = reader.text[first : m.start()]
         if not reader.live(m.start(), m.end() + 1) or has(f"{NOT_AT}|{LOOKS}", before) or not (hit := reader.value(m.end(), None)):
             continue
         items, names, end = reader.values(m.end())
-        # A bare number may be anything: "at 0". With a unit, or as a year, it is a time.
-        timed = has(rf"\d\s*{TIMES}|^\s*(?:19|20)\d\d(?!\d)|第|[a-z]\s*\d", reader.text[m.end() : end])
-        if re.match("[^a-z]*\\d|day|week|month|year|hour", hit[0].value, re.IGNORECASE) and (not timed or has(SPAN_BEFORE, reader.text[first : m.end()]) or reader.match(SPAN_AFTER, end)):
+        # "at 10 uM", "in 2021", "at the 10 mg/kg dose": a number is a condition when one column has it. "From 0 to 24 h" is none.
+        numeric = re.match("[^a-z]*\\d|day|week|month|year|hour", hit[0].value, re.IGNORECASE)
+        if numeric and (has(SPAN_BEFORE, reader.text[first : m.end()]) or reader.match(SPAN_AFTER, end) or reader.match(rf"(?:{_SIZED}|\s*(?:bins?|points?|labels?|panels?|colou?rs?|wide|high|tall)(?![a-z]))", end)):
+            continue
+        holders = {i for item in items for i in item.columns}
+        if numeric and len(holders) != 1:
+            continue
+        beside = next(((a, i) for a, (b, i) in reader.spans.items() if b == first + len(before.rstrip())), None)
+        if numeric and beside and m.group() == "" and beside[1] in reader.numbers:  # 剂量50的
+            if beside[1] not in holders:
+                continue
+            add("in", items, [], beside[0], end)
+            continue
+        if not numeric and has(r"^(?:for|under|with)", m.group()):  # "hide the points for Control" keeps every row
             continue
         if names or not all(item.known for item in items) or _drops(reader, first, m.start()):
             continue
@@ -280,19 +314,17 @@ def _at(reader: Reader, add) -> None:
             add("in", items, [], first, end)
 
 
-def _limits_left(reader: Reader, out: Found, editing: bool, thresholds: str) -> None:
+def _limits_left(reader: Reader, out: Found, thresholds: str) -> None:
     """A number or a comparison beside a column that no rule took. The column must not become an axis for it."""
     for a, (b, i) in sorted(reader.spans.items()):
         if not reader.live(a, b) or (thresholds and has(thresholds, str(reader.columns[i]["name"]))):
             continue
         m = reader.match(_COMPARED + rf"\s*(?:{NUMBER}|\w+)?", b)
         if not m and i in reader.numbers and (m := reader.match(rf"\s*(?:(?:is|are|about|around|of|from|between)(?![a-z])|[:：=]|为|是|约|在|从|介于)?\s*{NUMBER}(?![\d.]|\s*(?:{REQUEST})|{_SIZED})", b)):
-            timed = reader.match(rf"\s*{TIMES}", m.end()) and not reader.live(a, b)
-            m = None if timed or (reader.value(reader.skip(b), i) and reader.value(reader.skip(b), i)[0].column != i) else m
+            m = None if (reader.value(reader.skip(b), i) and reader.value(reader.skip(b), i)[0].column != i) else m
         if m:
             out.unread = True
-            if editing:
-                reader.take(a, m.end())
+            reader.miss(a, m.end())
 
 
 def _without(req: Request, cuts: list[tuple[int, int]]) -> str:

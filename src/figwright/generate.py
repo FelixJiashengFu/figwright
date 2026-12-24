@@ -514,10 +514,9 @@ def suggest_plot(prompt: str, columns: list[dict], current: dict | None = None, 
     try:
         progress("plan")
         if provider.offline:
-            notes.append("offline demo: the chart was chosen with text rules, no AI model was used")
             spec = offline.plot_edit(prompt, columns, current, notes=notes)
-            if any(note.startswith("offline demo: the chart was not changed") for note in notes):
-                notes.pop(0)
+            if not any(note.startswith("offline demo: the chart was not changed") for note in notes):
+                notes.insert(0, offline.described(spec, columns))
         else:
             lines = [f"- {c['name']} ({c.get('type', '')}, {c.get('unique', '?')} distinct): {', '.join(str(v) for v in (c.get('examples') or [])[:4])}" for c in columns[:60]]
             user = "Columns:\n" + "\n".join(lines)

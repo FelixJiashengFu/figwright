@@ -35,7 +35,8 @@ const RULES = [
   [/^(?:check: )?(.+): the counts add up to ([\d,]+), but ([\d,]+) was given as the total\.$/, (m) =>
     `${PRISMA_ROWS[m[1]] || m[1]}：各项加起来是 ${m[2]}，填的总数是 ${m[3]}。`],
   [/^A name longer than (\d+) characters was shortened: (.*)$/, (m) => `名称超过 ${m[1]} 个字符，已截短：${m[2]}`],
-  [/^offline demo: filtering in natural language could not be fully parsed/, () => '离线演示：未能解析自然语言中的筛选条件，请在右侧「数据筛选」中设置，或配置 AI 模型。'],
+  [/^offline demo: filtering in natural language could not be fully parsed[^']*(?: Not used: '([\s\S]+)'(?:, (\d+) more)?\.)?$/, (m) =>
+    `离线演示：没有读懂这句话里的筛选条件，请在右侧「数据筛选」中设置，或配置 AI 模型。${m[1] ? `没有用上：「${m[1].split("', '").join('」、「')}」${m[2] ? `，还有 ${m[2]} 处` : ''}。` : ''}`],
   [/^Pie chart category totals cannot be negative/, () => '饼图中各类别的总和不能为负。'],
   [/^A scatter plot needs at least one complete data point/, () => '散点图至少需要一个数据完整的点。'],
   [/^The table checksum does not match/, () => '工程中的数据校验失败，请打开原始工程或单独导入 CSV。'],

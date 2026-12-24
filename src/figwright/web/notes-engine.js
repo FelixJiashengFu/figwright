@@ -200,6 +200,19 @@ export const ENGINE_RULES = [
   [/^There is no row (\d+) to use as the header\.$/, (m) => `表格里没有第 ${m[1]} 行，不能当作表头。`],
   [/^row (\d+) was read as the header; (\d+) row\(s\) above it were left out$/, (m) => `把第 ${m[1]} 行当作表头，没有读入它上面的 ${m[2]} 行`],
   [/^(\d+) row\(s\) of footnotes at the end of the table were left out$/, (m) => `没有读入表格末尾的 ${m[1]} 行脚注`],
+  [/^the comma in (.+) was read as the decimal sign: (.+) is (.+); if it separates thousands/, (m) =>
+    `「${list(m[1])}」里的逗号按小数点读取：${m[2]} 就是 ${m[3]}；如果逗号是千位分隔符，请去掉逗号`],
+  [/^the comma in (.+) was read as a thousands separator: (.+) is (.+); if it is the decimal sign/, (m) =>
+    `「${list(m[1])}」里的逗号按千位分隔符读取：${m[2]} 就是 ${m[3]}；如果逗号是小数点，请改成小数点`],
+  [/^the point in (.+) was read as a thousands separator, because this table writes decimals with a comma: (.+) is (.+)$/, (m) =>
+    `这张表用逗号作小数点，所以「${list(m[1])}」里的点按千位分隔符读取：${m[2]} 就是 ${m[3]}`],
+  // What a chart leaves out of the table (plot_notes.py).
+  [/^(\d+) row\(s\) with a value but no entry in '(.+)' were left out; if its cells were merged/, (m) =>
+    `有 ${m[1]} 行填了数值，但「${m[2]}」是空的，没有计入；如果这一列有合并的单元格，请在每一行里都写上内容`],
+  [/^(\d+) row\(s\) have '(.+)' in '(.+)' and were drawn as a group of that name/, (m) =>
+    `「${m[3]}」里有 ${m[1]} 行写着「${m[2]}」，画成了一个同名的组；如果这表示没有填写，请清空这些单元格，或把它们筛选掉`],
+  [/^(\d+) more numeric column\(s\) are not shown: (.+); choose the ones you need as Y$/, (m) =>
+    `还有 ${m[1]} 个数值列没有画出：${list(m[2])}；请在「纵轴」里选出你需要的列`],
   // Opening a table.
   [/^The table has ([\d,]+) rows and ([\d,]+) columns; the limit is ([\d,]+) rows and ([\d,]+) columns\.$/, (m) =>
     `表格有 ${m[1]} 行、${m[2]} 列；上限是 ${m[3]} 行、${m[4]} 列。`],

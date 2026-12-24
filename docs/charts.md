@@ -15,28 +15,50 @@ CLI and MCP share the plotting engine.
 For text files, the decoder tries UTF-8 and GB18030, with UTF-16 support for
 files with a byte-order mark. A blank cell is treated as missing. Literal
 labels such as `NA` are preserved when importing delimited files or workbooks.
+Bar, box, violin and line charts draw such a label as a group of its own and say
+so in a note. In the group column of a survival, dose-response or forest plot,
+`NA` and `N/A` count as missing, again with a note. A column may itself be called
+`Na` or `NA`. Text without any separator is one column when its rows do not split
+into as many cells as the heading, as below `Body weight (g)`.
 Numeric text is converted only if the nonempty values in the column can be
-read consistently as numbers. A column with values such as `12%` and `15%`
+read consistently as numbers. A comma after a leading zero (`0,452`) is a decimal
+comma, and it makes the other single commas of the table decimal as well. In a
+file separated by semicolons or tabs a single comma is always read that way,
+unless the table shows that its commas separate thousands: by numbers with
+decimal points, by a number with two commas (`1,234,567`), by a column that has
+`850` beside `1,234`, or by a column of three or more numbers that all end in
+zero (`12,500`, `23,800`, `8,640`). Otherwise `12,500` is 12500. The reading notes name every column in which a comma was read, with an
+example. Check them, because `12,500` can mean either. A column with values such as `12%` and `15%`
 becomes `12` and `15`, in percentage units. Numeric infinities are treated as
 missing. Inspect the column summary after import, especially for identifiers
 that look numeric or group labels with mixed types.
 
 Choose the measurement columns explicitly for reproducible results. The
 application can infer columns from the table when a specification is
-incomplete. It reports unknown column names and the CLI prints the columns the
+incomplete. A chart without a chosen Y shows the first few numeric columns and
+names the others in a note. It reports unknown column names and the CLI prints the columns the
 chart actually used. The table cap is 20 MiB, 200,000 rows and 200 columns.
+
+A table that you open in the Charts panel starts as a bar chart, unless it is
+plainly made for something else. It opens as a survival plot when it has a
+follow-up time and a column that is recognisably an event of the same end point
+(an ECOG, smoking or receptor status is none), as a forest plot when columns
+named as limits enclose an estimate, and as a dose-response plot when there is a
+response to four or more doses at a single time point. The server decides this
+with the rules that match the columns of these charts, and a note names the
+columns it took.
 
 ## Common specifications
 
 | Chart | Columns and interpretation |
 | --- | --- |
-| Bar | X gives categories and Y gives a numeric measurement. Columns listed under Y can form multiple series, or a grouping column can split a single Y into series. A plotted bar is a mean. |
+| Bar | X gives categories and Y gives a numeric measurement. Columns listed under Y can form multiple series, or a grouping column can split a single Y into series. A plotted bar is a mean. Rows with a value but no category or group are left out, and a note counts them. Merged cells cause this: write the name in every row. |
 | Line | X can be numeric or text. Use one or more Y columns for wide data, or one Y column and a group column for long data. Each point is the mean within a series and X value. |
 | Scatter | X and Y are numeric. Use an optional group column to color the points. The fit option computes a single linear regression over the selected rows. |
 | Box / violin | Y is a numeric measurement and X supplies the categories. Each category shows a distribution. |
 | Histogram | X is the numeric measurement to bin. A grouping column gives separate distributions. |
 | Heat map | Numeric columns make up the matrix. Use a text column for row labels and `zscore` to standardize the values within each row. |
-| Pie | X is the category. Sectors use sums of Y and require nonnegative totals. |
+| Pie | X is the category. Sectors use sums of Y and require nonnegative totals. The caption says what was added up. |
 | Survival | X is the follow-up time and Y the event column. A group column gives one curve per group. [Details](#survival-dose-response-and-forest-plots) |
 | Dose-response | X is the dose and Y the response, one row per observation or replicate columns beside each other. A group column gives one curve per compound. |
 | Forest | X names the study. Y holds three columns in this order: estimate, lower limit, upper limit. A group column makes subgroups. |
@@ -78,7 +100,7 @@ the Charts page. [Data and commands](../examples/README.md#survival-dose-respons
 
 | Setting | Effect |
 | --- | --- |
-| Event column | `1/0`, `1/2`, `true/false`, `yes/no`, `dead/alive`, `死亡/删失`, `已故/健在` and similar words are recognised. With 1 and 2, the larger value is the event. The coding is read from the whole table before any filter, and a note states it. A column named CNSR is read as CDISC defines it: 0 is the event, any other number is censored. Other values have to be chosen in `event_value`. |
+| Event column | `1/0`, `1/2`, `true/false`, `yes/no`, `dead/alive`, `死亡/删失`, `已故/健在` and similar words are recognised. With 1 and 2, the larger value is the event. The coding is read from the whole table before any filter, and a note states it. A column named CNSR is read as CDISC defines it: 0 is the event, any other number is censored. Codes in the heading are followed, as in `Status (0=dead, 1=alive)`, `Status 1-alive 2-dead` or `生存状态（0死亡 1生存）`. `Alive`, `Relapse-free` and `未复发` ask the opposite question, so 1 or yes is then censored. A heading that leaves it open, such as `Alive status` with 0 and 1, and all other values have to be settled in `event_value`. |
 | `event_value` | States which value means that the event happened. Use it when the coding is the other way round. |
 | `at_risk` | The number at risk under the axis. On by default. |
 | `stats` | Log-rank test, and the hazard ratio for two groups. On by default. |
@@ -93,7 +115,22 @@ the table, which is the reference. The median is the first time at which the
 curve is at or below 50%, or the middle of the step when the curve is flat at
 exactly 50%. A group in which nobody was still followed at the first event is
 left out of the log-rank test, and a note names it. Rows without a time, an event status or a group are
-left out, and the count is reported. When one time column is filled in only for
+left out, and the count is reported.
+
+The caption and the notes name the time column, the event column and the value
+that counts as the event. Further notes appear when:
+
+- the time and the event belong to different end points, such as PFS with death
+  or graft survival with death
+- the rows outnumber the patients. A column with any name shows it when most rows
+  with the same entry also have the same time and event. If the times differ, the
+  column has to be called something like `case_id` or `患者编号`, and animals that
+  are numbered from 1 in each group are left alone. Every row counts as one
+  patient, so keep one row for each
+- the event column is filled in for the events only. Write the censored rows in,
+  or the survival shown is too low
+
+When one time column is filled in only for
 the events and another only for the censored rows (`days_to_death` and
 `days_to_last_follow_up`), the two are combined and a note says so.
 
@@ -118,7 +155,22 @@ computed on the log scale. A falling curve is labelled IC50.
   columns such as `复孔1`, `Rep 1` or `OD1`, `OD2`, `OD3`. Numbers that do not
   count up from 1 (`OD450`, `OD630`, or 24, 48 and 72 h) keep the columns apart,
   and so does a number behind a compound, a day or an enzyme
-  (`Viability_drug1`, `Inhibition HDAC1`).
+  (`Viability_drug1`, `Inhibition HDAC1`). Unnamed columns directly to the right
+  of a named response are its replicates, as below a heading merged over three
+  wells.
+- A note names every other column whose entries were each tested at several doses,
+  such as a time point (`24h`, `72h`), a serum level or a second cell line. Their
+  rows share one curve, so filter the table or choose that column as the compound.
+- A column counts as the number of a repeat only if its whole name says so and its
+  entries are plain counts, letters or dates: `Replicate` with 1, 2, 3 or `Exp. No.`
+  with `Exp 1`, `Exp 2`. For experiments, plates, batches, runs and dates a note
+  says that their rows share one curve. `Experiment` with `24 h` and `72 h`, or
+  `Cells per well`, is a condition like any other.
+- Another note lists the numeric columns that were not used, apart from the dose in
+  a second unit, the spread around a mean and numbers that only count the rows.
+- Doses in different units are refused if a column gives the unit of each row, such
+  as `nM` and `µM`. Convert them to one unit or filter the table. Follow-up times in
+  days and months are refused in the same way.
 - A label column that names a different compound at each dose, or a positive
   control beside a dose series, gives no curve. Labels such as low, mid and high
   are read as names of the dose, and a note says so.
@@ -132,9 +184,18 @@ computed on the log scale. A falling curve is labelled IC50.
 - An estimate outside its own limits stops the chart, since it usually means
   that columns were swapped.
 - `fit` adds the DerSimonian–Laird random-effects estimate with Q, I² and τ².
-  Standard errors are recovered from the 95% limits, so rounded limits give
+  Standard errors are recovered from the limits, so rounded limits give
   slightly different weights from the original analysis. Pooling is off by
   default, because it only makes sense for studies of the same question.
+- The confidence level is read from the names of the limits, such as
+  `90% CI lower`, `CI90 low` or `5 %` and `95 %`, and is 95% if they do not say.
+  The heading, the caption, the standard errors and the pooled interval all use it.
+- Rows that sum up others are drawn but not pooled again, and a note names them.
+  They are found by their name (`Total`, `Overall (I² = 45%)`, `RE Model`, `合计`)
+  or, at the head or the end of the table or of a group, by their numbers, which
+  are those of the other rows pooled. A row that is only close to that, or has a
+  name such as `Overall survival`, is pooled with a note that asks you to check it.
+- Another note names studies that occur in more than one row.
 - Ratios are pooled on the log scale and differences on their own scale. The
   caption says which.
 - A row whose estimate and limits are all 1 on a ratio scale, or all 0 on a

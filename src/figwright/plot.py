@@ -33,7 +33,9 @@ from .plot_filters import (
     parse_filter_expr,  # noqa: F401 - used as plot.parse_filter_expr
 )
 from .plot_footnotes import count_footnotes
-from .table_header import LOOK, find_header, left_out, text_rows
+from .plot_notes import table_notes
+from .table_header import LOOK, cut_at_spaces, find_header, left_out, text_rows
+from .table_numbers import Signs, read_numbers
 from .themes import get_theme, label_color
 
 KINDS = ("bar", "line", "scatter", "box", "violin", "hist", "heatmap", "pie", "volcano", "survival", "dose", "forest")
@@ -124,6 +126,7 @@ def read_table(filename: str, data: bytes, sheet: str | int | None = None, heade
         raise PlotError("The table is larger than 20 MB. Plot a summary or a subset instead.")
     name = (filename or "").lower()
     rows: list[list] = []
+    signs = Signs()
     at: int | None = None  # some formats have no header row
     try:
         if name.endswith((".xlsx", ".xlsm")):
@@ -145,14 +148,14 @@ def read_table(filename: str, data: bytes, sheet: str | int | None = None, heade
                 rows = [row for _start, row in found]
                 at = _header_at(rows, header)
                 text = text[found[at][0]:] if at else text
-            df = parse_text_table(text)
+            df = parse_text_table(text, signs)
         df, dropped = _without_footnotes(df, bool(at))
-        df = _clean(df)
+        df = _clean(df, signs)
     except PlotError:
         raise
     except Exception as exc:
         raise PlotError(f"The table could not be read ({type(exc).__name__}: {str(exc)[:160]}).") from exc
-    return df, {"header_row": None if at is None else at + 1, "notes": left_out(rows, at or 0, dropped)}
+    return df, {"header_row": None if at is None else at + 1, "notes": left_out(rows, at or 0, dropped) + signs.notes()}
 
 
 def _without_footnotes(df, below_a_title: bool) -> tuple[Any, int]:
@@ -216,10 +219,11 @@ def decode_text(data: bytes) -> str:
     return data.decode("latin-1")
 
 
-def parse_text_table(text: str):
-    """Parse pasted text: CSV, TSV, semicolon-separated or a Markdown table."""
+def parse_text_table(text: str, signs: Signs | None = None):
+    """Parse pasted text: CSV, TSV, semicolon-separated or a Markdown table. ``signs`` collects how its commas were read."""
     import pandas as pd
 
+    signs = signs or Signs()
     text = (text or "").strip("\r\n")
     if not text.strip():
         raise PlotError("The table is empty.")
@@ -233,12 +237,13 @@ def parse_text_table(text: str):
         width = len(rows[0])
         if any(len(row) != width for row in rows[1:]):
             raise PlotError("The Markdown table has a row with a different number of cells from its header.")
-        return _clean(pd.DataFrame(rows[1:], columns=rows[0]))
+        return _clean(pd.DataFrame(rows[1:], columns=rows[0]), signs)
     # Ignore separators inside quoted fields when finding the header delimiter.
     head = re.sub(r'"(?:[^"]|"")*"', '""', text).lstrip("\r\n").splitlines()[0]
     sep = max(("\t", ",", ";"), key=lambda s: head.count(s))
     if head.count(sep) == 0:
-        sep = r"\s+" if len(head.split()) > 1 else ","
+        sep = r"\s+" if len(head.split()) > 1 and cut_at_spaces(lines) else ","
+    signs.comma = signs.comma or sep in (";", "\t")
     try:
         if sep in ("\t", ",", ";"):
             records = (row for row in csv.reader(io.StringIO(text), delimiter=sep, strict=True) if row)
@@ -254,14 +259,14 @@ def parse_text_table(text: str):
         # merge distinct labels like True and TRUE into the same boolean.
         frame = pd.read_csv(io.StringIO(text), sep=sep, engine="python", index_col=False,
                             nrows=MAX_ROWS + 1, keep_default_na=False, na_values=[""], dtype=object)
-        return _clean(frame)
+        return _clean(frame, signs)
     except PlotError:
         raise
     except Exception as exc:
         raise PlotError(f"The table could not be read ({str(exc)[:160]}).") from exc
 
 
-def _clean(df):
+def _clean(df, signs: Signs):
     import numpy as np
     import pandas as pd
 
@@ -287,19 +292,8 @@ def _clean(df):
             df[c] = df[c].map({True: "yes", False: "no"}).astype(object)
         elif pd.api.types.is_datetime64_any_dtype(df[c]):
             df[c] = df[c].dt.strftime("%Y-%m-%d").astype(object)
-        elif not pd.api.types.is_numeric_dtype(df[c]):
-            # Convert only homogeneous numeric text. Keep mixed data and literal labels.
-            present = df[c].notna()
-            as_text = df[c].astype(object).where(present, "").astype(str).str.strip()
-            filled = present & ~as_text.isin(["", "'--"])  # '-- is an empty cell in the clinical tables of the GDC
-            observed = filled & ~as_text.str.lower().isin({"na", "n/a", "nan", "<na>", "#n/a", "null", "--"})
-            values = as_text.str.removesuffix("%") if observed.any() and as_text[observed].str.endswith("%").all() else as_text
-            thousands = values.str.fullmatch(r"[+-]?\d{1,3}(?:,\d{3})+(?:\.\d+)?")
-            num = pd.to_numeric(values.mask(thousands, values.str.replace(",", "", regex=False)), errors="coerce")
-            if observed.any() and num[observed].notna().all():
-                df[c] = num.where(observed)
-            else:
-                df[c] = as_text.where(filled, None).astype(object)
+    read_numbers(df, signs)
+    for c in df.columns:
         if is_number(df[c]):
             df[c] = df[c].replace([np.inf, -np.inf], np.nan)
     df = df.dropna(how="all")
@@ -713,13 +707,15 @@ def _pie_totals(df, spec: dict):
     totals = totals[totals > 0]
     if totals.empty:
         raise PlotError("A pie chart needs positive values.")
-    if len(totals) > 10:
+    combined = max(0, len(totals) - 9) if len(totals) > 10 else 0
+    if combined:
         top = totals.sort_values(ascending=False)
         totals = top.iloc[:9].copy()
         other = "other"
         while other in totals.index:
             other += " (combined)"
         totals.loc[other] = float(top.iloc[9:].sum())
+    totals.attrs["combined"] = combined
     return totals
 
 
@@ -1119,6 +1115,7 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
 
     elif kind == "pie":
         totals = _pie_totals(df, spec)
+        info["slices"] = {"of": spec["y"][0], "by": spec["x"], "combined": totals.attrs["combined"], "other": str(totals.index[-1])}
         colors = series_colors(totals.index)
         _, _, percentages = ax.pie(totals.to_numpy(dtype=float), labels=list(totals.index), colors=colors, autopct=lambda p: f"{p:.1f}%" if p >= 3 else "", startangle=90, counterclock=False, pctdistance=0.78, wedgeprops={"width": 0.45, "edgecolor": t["bg"], "linewidth": lw or 1.5}, textprops={"fontsize": fs - 1, "color": ink})
         for label, fill in zip(percentages, colors, strict=False):
@@ -1225,6 +1222,8 @@ def render_plot(df, spec: dict, theme: str | None = None, fmt: str = "svg", dpi:
         ax = fig.add_subplot(111)
         try:
             info = _draw(fig, ax, filtered_df, spec, theme)
+            if left := table_notes(filtered_df, spec):
+                info.setdefault("notes", []).extend(left)
             fig.tight_layout()
             if fmt != "svg":
                 thicken_chinese(fig)
@@ -1280,6 +1279,8 @@ def caption(info: dict, lang: str = "en") -> str:
             parts.append(f"筛选后保留 {flt['kept_rows']:,} / {flt['total_rows']:,} 行（{rules}）。")
         if err:
             parts.append(f"数据以均值 ± {err} 表示。")
+        if slices := info.get("slices"):
+            parts.append(f"扇区为各「{slices['by']}」的「{slices['of']}」合计" + (f"，「{slices['other']}」合并了最小的 {slices['combined']} 类。" if slices["combined"] else "。"))
         st = info.get("stats") or {}
         if st.get("test"):
             ns = "、".join(f"{g['name']} n = {g['n']}" for g in st.get("groups", []))
@@ -1299,6 +1300,8 @@ def caption(info: dict, lang: str = "en") -> str:
             parts.append(f"Filtered to {flt['kept_rows']:,} of {flt['total_rows']:,} rows ({'; '.join(flt['rules'])}).")
         if err:
             parts.append(f"Data are shown as mean ± {err}.")
+        if slices := info.get("slices"):
+            parts.append(f"Slices show the total of {slices['of']} for each {slices['by']}" + (f"; '{slices['other']}' adds up the {slices['combined']} smallest." if slices["combined"] else "."))
         st = info.get("stats") or {}
         if st.get("test"):
             ns = ", ".join(f"{g['name']} n = {g['n']}" for g in st.get("groups", []))

@@ -214,17 +214,16 @@ def _etag_matches(if_none_match: str | None, etag: str) -> bool:
     return False
 
 
-def _write_thumb(pid: str, scene: dict, st: os.stat_result) -> dict[str, Any]:
+def _write_thumb(pid: str, scene: dict, st: os.stat_result) -> tuple[bytes, str, dict[str, Any]]:
+    """Draw the thumbnail. The last value goes into the index; it is empty when the file could not be
+    written, and the thumbnail is then drawn again when somebody looks at the list."""
     svg_bytes = render_svg(scene, embed_scene=False).encode("utf-8")
+    etag = _thumb_etag(svg_bytes)
     try:
         _write_bytes(_thumb_path(pid), svg_bytes)
     except OSError:
-        return {}  # drawn again when somebody looks at the list
-    return {
-        "thumb_mtime_ns": st.st_mtime_ns,
-        "thumb_size": st.st_size,
-        "thumb_etag": _thumb_etag(svg_bytes),
-    }
+        return svg_bytes, etag, {}
+    return svg_bytes, etag, {"thumb_mtime_ns": st.st_mtime_ns, "thumb_size": st.st_size, "thumb_etag": etag}
 
 
 def _clean_name(name: Any, scene: dict) -> str:
@@ -335,17 +334,7 @@ def get_thumbnail(pid: str, if_none_match: str | None = None) -> tuple[bytes | N
         doc = _read_project(pid)
         summary = _summary(doc)
         st = path.stat()
-        svg_bytes = render_svg(doc["scene"], embed_scene=False).encode("utf-8")
-        etag = _thumb_etag(svg_bytes)
-        thumb_meta = {
-            "thumb_mtime_ns": st.st_mtime_ns,
-            "thumb_size": st.st_size,
-            "thumb_etag": etag,
-        }
-        try:
-            _write_bytes(thumb_path, svg_bytes)
-        except OSError:
-            thumb_meta = {}
+        svg_bytes, etag, thumb_meta = _write_thumb(pid, doc["scene"], st)
         index, _ = _load_index()
         index[pid] = _make_index_entry(summary, st, thumb_meta)
         _save_index(index)
@@ -372,7 +361,7 @@ def create_project(name: Any, scene: dict) -> dict:
         _write(path, doc)
         st = path.stat()
         summary = _summary(doc)
-        thumb_meta = _write_thumb(pid, scene, st)
+        _svg, _etag, thumb_meta = _write_thumb(pid, scene, st)
         index, _ = _load_index()
         index[pid] = _make_index_entry(summary, st, thumb_meta)
         _save_index(index)
@@ -422,7 +411,7 @@ def save_project(pid: str, scene: dict | None = None, name: Any = None, base_rev
                 "thumb_etag": prev["thumb_etag"],
             }
         else:
-            thumb_meta = _write_thumb(pid, doc["scene"], st)
+            _svg, _etag, thumb_meta = _write_thumb(pid, doc["scene"], st)
         index[pid] = _make_index_entry(summary, st, thumb_meta)
         _save_index(index)
     return summary

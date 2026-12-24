@@ -246,7 +246,8 @@ def test_an_undone_log_axis_is_off(sentence):
 
 
 def test_the_log_axis_stays_when_something_else_goes():
-    assert changes("lab", BARS, "log axis and grid off") == {"logy": True}
+    _, after, notes = draw(TABLES["lab"], "log axis and grid off", BARS)
+    assert after["logy"] is True and len(notes) == 1 and "'grid'" in notes[0]  # the rules cannot take the grid away, and say so
     assert changes("lab", {**BARS, "stats": True}, "log axis, no stats") == {"logy": True, "stats": False}
 
 

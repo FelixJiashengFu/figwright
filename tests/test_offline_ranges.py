@@ -161,7 +161,7 @@ def test_a_number_about_the_axis_is_no_filter(sentence):
     ("clinic", "first 20 patients", first(20)), ("clinic", "only the first 20 patients", first(20)), ("clinic", "first 20 rows", first(20)), ("clinic", "top 20 samples", first(20)),
     ("clinic", "first 20 points", first(20)), ("clinic", "first 10", first(10)), ("clinic", "only the first ten patients", first(10)),
     ("诊所", "只看前10个", first(10)), ("诊所", "前10条", first(10)), ("诊所", "前10名患者", first(10)), ("sales", "前5行", first(5)),
-    ("sales", "top 2 products", first(2, "Product")),
+    ("sales", "top 2 products", first(2, "Product", "Sales")),  # the largest by what the chart shows, not the ones with the most rows
     ("animals", "first 3 animals", first(3, "animal")), ("animals", "only the first 3 mice", first(3, "animal")),  # each has a row per day
 ])
 def test_the_first_rows_are_counted(table, sentence, rule):

@@ -62,7 +62,7 @@ _AWAY = "去掉|去除|剔除|拿掉|隐藏|删掉|删除|移除|关掉|关闭|�
 _NO = (
     r"(?:(?<![a-z])(?:no|not|without|remove|hide|drop|delete|omit|disable|don['’]?t|undo|cancel|revert(?!\s+to)|clear(?=\s+(?:the|all|any)\b)"
     r"|get\s+rid\s+of|(?:turn|switch|take)\s+(?:off|away|out))(?![a-z])(?:\s+(?:show|use|add|draw|plot|include)(?![a-z]))?"
-    rf"|(?:{_AWAY}|不用|不需要|不再|(?<![组性类级区])别|不(?=[显画加做分]))(?:再)?(?:显示|使用|用|加|画|做)?)"
+    rf"|(?:{_AWAY}|不用|不需要|不再|(?<![组性类级区分特差个])别|不(?=[显画加做分]))(?:再)?(?:显示|使用|用|加|画|做)?)"
 )
 # "log axis off" and "stats: no", but not "log axis and grid off", which leaves the axis alone.
 _OFF = (
@@ -90,6 +90,11 @@ class Request:
     names: list[str] = field(default_factory=list)
     clauses: list[str] = field(default_factory=list)
     written: dict[int, str] = field(default_factory=dict)  # column number: how the sentence spells it
+    used: set[str] = field(default_factory=set)  # what the rules read, in the words of the sentence
+    away: set[str] = field(default_factory=set)  # the columns the sentence asks not to see
+    added: list[str] = field(default_factory=list)  # the measurements it wants beside the one on show
+    unread: list[str] = field(default_factory=list)  # wishes that were cut out because no rule can follow them
+    unnamed: list[str] = field(default_factory=list)  # words for groups whose column is not certain
 
     def settle(self, text: str) -> None:
         """Take ``text``, with its columns as marker characters, as the request itself."""
@@ -123,7 +128,22 @@ class Request:
                 out = False
             elif has(rf"{ask}(?:{words})", clause):
                 out = True
+            else:
+                continue
+            for m in re.finditer(words, clause, re.IGNORECASE):
+                self.saw(m.group())
         return out
+
+    def saw(self, text: str) -> None:
+        """Remember that a rule has read these words."""
+        self.used.update(part.strip() for part in re.split(MARK, text) if part.strip())
+
+    def find(self, pattern: str, text: str | None = None) -> re.Match | None:
+        """:func:`has` on the request (or on ``text``), and the words that match count as read."""
+        found = list(re.finditer(pattern, self.said if text is None else text, re.IGNORECASE))
+        for m in found:
+            self.saw(m.group())
+        return found[0] if found else None
 
 
 def refused(words: str, clause: str) -> bool:
@@ -131,8 +151,8 @@ def refused(words: str, clause: str) -> bool:
     return bool(has(rf"{_NO}{_GAP}(?:{words})|(?:{words}){_OFF}", clause))
 
 
-def _pattern(name: str) -> str | None:
-    """How a column name may be written: spaces for underscores, half-width for full-width brackets."""
+def _pattern(name: str, plural: bool = True) -> str | None:
+    """How a column name may be written: spaces for underscores, half-width for full-width brackets, one or several ("dose", "doses")."""
     parts = [re.sub(r"\\?[(（]", "[(（]", re.sub(r"\\?[)）]", "[)）]", re.escape(p))) for p in re.split(r"[\s_-]+", name) if p]
     if not parts:
         return None
@@ -142,17 +162,37 @@ def _pattern(name: str) -> str | None:
         body += r"(?!\s+(?!(?:and|or|by|vs|versus|against|over)\b)[a-z])" if name in "aA" else r"(?!\s*-?\s*(?:坐标|轴|axis|label|title))(?<!log .)(?<!log-.)"
     elif re.fullmatch("[\u4e00-\u9fff]", name):
         body = f"(?<![\u4e00-\u9fff]){body}(?![\u4e00-\u9fff])|(?<=[按用以看画]){body}"
+    if plural and len(name) > 2 and re.search(r"[a-z]{2}$", name, re.IGNORECASE):
+        body = f"{body[:-1]}(?:y|ies)" if re.search(r"[^aeiou]y$", name, re.IGNORECASE) else f"{body}(?:e?s)?"
     before = r"(?<![a-z0-9_])" if re.match(r"[a-z0-9_]", name, re.IGNORECASE) else ""
     after = r"(?![a-z0-9_])" if re.search(r"[a-z0-9_]$", name, re.IGNORECASE) else "(?!据)" if name.endswith("数") else ""  # "第14天数据" has no 天数
     return f"{before}(?:{body}){after}"
 
 
+# "depth (cm)", "concentration_uM", "time_h": what stands behind the name itself.
+_UNIT_BEHIND = (
+    r"\s*[(（\[][^()（）\[\]]*[)）\]]\s*$|_(?:[nuµμmp]?M|(?:[nuµμmk]?g|IU)(?:[_/](?:m?L|kg|m2))?|m?L|h|hrs?|hours?|d|days?|wks?|weeks?|mo|months?|yrs?|years?|min|mins|minutes?|s|sec|seconds?|[cmn]m|deg_?C|C|K|pct|percent)$"
+)
+
+
+# "only patients with stage I" is about rows, even in a table with a column called "patient".
+_ROWS = r"patient|subject|participant|animal|sample|rat|cell|donor|volunteer|person|case|row|point"
+
+
 def _spellings(names: list[str]) -> list[tuple[str, int]]:
     """Every way to say each column, longest first: its name, and the name without its unit when no other column shares it."""
-    short = [re.sub(r"\s*[(（\[][^()（）\[\]]*[)）\]]\s*$", "", n).strip() for n in names]
+    short = [re.sub(_UNIT_BEHIND, "", n).strip() for n in names]
     out = [(n, i) for i, n in enumerate(names) if n.strip()]
     out += [(s, i) for i, s in enumerate(short) if len(s) > 1 and s not in names and short.count(s) == 1]
+    out += [(apart, i) for s, i in out if (apart := re.sub("(?<=[a-z0-9])(?=[A-Z][a-z])", "_", s)) != s and apart not in names]  # "log2 fold change" for log2FoldChange
     return sorted(out, key=lambda pair: -len(pair[0]))
+
+
+def yes_no(column: dict) -> tuple[str, str] | None:
+    """The two values of a column such as "smoker", as the table writes them: "smokers" are its rows with yes, not the column."""
+    seen = {str(v).strip().casefold(): str(v) for v in column.get("values") or column.get("examples") or []}
+    pairs = (("yes", "no"), ("y", "n"), ("true", "false"), ("是", "否"), ("有", "无"))
+    return next(((seen[a], seen[b]) for a, b in pairs if set(seen) == {a, b}), None)
 
 
 def read(prompt: str, columns: list[dict]) -> Request:
@@ -164,7 +204,8 @@ def read(prompt: str, columns: list[dict]) -> Request:
     found: list[tuple[int, str]] = []  # every mention of a column: its number, and how it is written there
     for name, i in _spellings(req.names):
         # A wide table has thousands of columns, and few of them are in the sentence.
-        pattern = _pattern(name) if re.split(r"[\s_(（-]", name.strip())[0].lower() in low else None
+        first = re.split(r"[\s_(（-]", name.strip())[0].lower()
+        pattern = _pattern(name, not yes_no(columns[i]) and not re.fullmatch(_ROWS, name, re.IGNORECASE)) if first in low or (first.endswith("y") and first[:-1] in low) else None
         if pattern:
             def mark(m: re.Match, i: int = i) -> str:
                 found.append((i, m.group()))
@@ -220,6 +261,11 @@ def read(prompt: str, columns: list[dict]) -> Request:
     while m := has(_RENAMED, text):
         was, typed = (order[len(re.findall(MARK, text[: m.start(k)]))][1] for k in "ab")
         title = re.sub(MARK, lambda _, typed=typed: typed, m.group("b"))
+        if title.casefold() == was.casefold() and m.start() == m.start("a"):  # "from session to session" renames nothing
+            before, after = (len(re.findall(MARK, text[:at])) for at in m.span())
+            del order[before + 1 : after]
+            text = f"{text[: m.end('a')]} {text[m.end() :]}"
+            continue
         if title != was:
             req.renamed[req.columns(m.group("a"))[0]] = title
         text = lift(m)

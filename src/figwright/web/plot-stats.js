@@ -66,7 +66,7 @@ export function analysisTables(analysis, lang = 'en') {
     return [{
       lines: [], caption: zh ? '随机效应合并' : 'Random-effects pooling', head: null,
       rows: [
-        [zh ? '合并估计（95% CI）' : 'Pooled estimate (95% CI)', `${p.effect.toFixed(d)}${bracket(`${p.low.toFixed(d)} ${zh ? '至' : 'to'} ${p.high.toFixed(d)}`)}`],
+        [zh ? `合并估计（${analysis.level ?? 95}% CI）` : `Pooled estimate (${analysis.level ?? 95}% CI)`, `${p.effect.toFixed(d)}${bracket(`${p.low.toFixed(d)} ${zh ? '至' : 'to'} ${p.high.toFixed(d)}`)}`],
         [zh ? '合并效应检验' : 'Test of the effect', pText(p.p)],
         [zh ? '研究数' : 'Studies', String(analysis.k)],
         [zh ? '异质性' : 'Heterogeneity', [`I² = ${p.i2.toFixed(0)}%`, `τ² = ${num(p.tau2)}`].join(zh ? '，' : ', ')],

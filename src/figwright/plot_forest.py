@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import re
+from statistics import NormalDist
 from typing import Any
 
 from . import biostats
@@ -11,6 +12,8 @@ from .biostats import decimals, finite, fixed, number, p_text
 from .plot_bio_columns import tag
 from .plot_bio_layout import Pen
 from .plot_filters import PlotError
+from .plot_forest_columns import confidence
+from .plot_forest_sums import find_sums, rounding
 
 MAX_STUDIES = 60
 _SMALLEST = 5.0  # points; below this most journals refuse the figure
@@ -110,6 +113,31 @@ class _Columns:
         pen.note("the chart is too narrow for its names and numbers; make it wider")
 
 
+def _listed(names: list[str]) -> str:
+    return ", ".join(tag(name) for name in names[:6]) + (", ..." if len(names) > 6 else "")
+
+
+def _pooled_rows(pen: Pen, names: list[str], e, se, off: tuple, groups: list) -> Any:
+    """Which rows take part in the pooling: none that sums up others. What was left out, or could have been, is said."""
+    import numpy as np
+
+    used = np.ones(len(names), dtype=bool)
+    if pen.spec["x"]:
+        sums = find_sums(names, e, se, off, groups)
+        if sums.named:
+            pen.note(f"not pooled, because the name says that the row sums up others: {_listed([names[i] for i in sums.named])}")
+        if sums.counted:
+            pen.note(f"not pooled, because the numbers are the result of pooling other rows: {_listed([names[i] for i in sums.counted])}")
+        if sums.doubtful:
+            pen.note(f"pooled like any other row, although it may sum up others: {_listed([names[i] for i in sums.doubtful])}; if it does, take it out of the table")
+        used[[*sums.named, *sums.counted]] = False
+        counted = [name for name, counts in zip(names, used, strict=True) if counts]
+        again = [name for name in dict.fromkeys(counted) if counted.count(name) > 1]
+        if again:
+            pen.note(f"{_listed(again)}: more than one row has this name, and each row was pooled as a study of its own; if the rows are different outcomes, filter the table to one of them")
+    return used
+
+
 def draw_forest(pen: Pen, df) -> None:
     import numpy as np
 
@@ -117,17 +145,25 @@ def draw_forest(pen: Pen, df) -> None:
 
     ax, spec = pen.ax, pen.spec
     study, est, group, ratio = spec["x"], spec["y"][0], spec["group"], spec["logx"]
+    level = confidence(*spec["y"][1:])
+    z = NormalDist().inv_cdf(0.5 + level / 200)
     sub, names, e, lo, hi, reference = _read(pen, df)
     real = ~reference
-    _check_scale(pen, e[real], lo[real], hi[real])
     scale, back = (np.log, np.exp) if ratio else (np.asarray, np.asarray)
-    se = (scale(hi[real]) - scale(lo[real])) / (2 * biostats.Z95)
-    pooled = biostats.pool_random(scale(e[real]), se) if spec["fit"] and real.sum() > 1 else None
+    used = real.copy()  # by the pooling
+    if spec["fit"]:
+        groups = sub[group][real].astype(str).tolist() if group else [None] * int(real.sum())
+        used[real] = _pooled_rows(pen, [name for name, counts in zip(names, real, strict=True) if counts], scale(e[real]), (scale(hi[real]) - scale(lo[real])) / (2 * z),
+                                  rounding(e[real], lo[real], hi[real], z, ratio), groups)
+    _check_scale(pen, e[real], lo[real], hi[real])
+    se = (scale(hi[used]) - scale(lo[used])) / (2 * z)
+    pooled = biostats.pool_random(scale(e[used]), se) if spec["fit"] and used.sum() > 1 else None
     if spec["fit"] and not pooled:
         pen.note("pooling needs at least two studies")
     weight = np.zeros(len(e))
-    weight[real] = pooled["weights"] if pooled else 1 / se**2 / (1 / se**2).sum() * 100
-    m, a, b = (float(back(pooled[k])) for k in ("effect", "low", "high")) if pooled else (None, None, None)
+    weight[used] = pooled["weights"] if pooled else 1 / se**2 / (1 / se**2).sum() * 100
+    # The pooled interval stands below the others and has their level.
+    m, a, b = (float(back(pooled["effect"] + way * z * pooled["se"])) for way in (0, -1, 1)) if pooled else (None, None, None)
     places = decimals([*e[real], *([m] if pooled else [])], [*lo[real], *([a] if pooled else [])], [*hi[real], *([b] if pooled else [])], ratio=ratio)
 
     def value(mid: float, below: float, above: float) -> str:
@@ -141,9 +177,9 @@ def draw_forest(pen: Pen, df) -> None:
     total = len(order) + (2.4 if pooled else 0)
     height = max(60.0, spec["height"] * 72 - pen.fs * (8.5 if spec["title"] else 6))
     model = pen.say("Random-effects model", "随机效应模型")
-    heads = _heading(study or pen.say("study", "研究")), f"{_heading(est)} [95% CI]", pen.say("Weight", "权重")
+    heads = _heading(study or pen.say("study", "研究")), f"{_heading(est)} [{level:g}% CI]", pen.say("Weight", "权重")
     numbers = [f"{'1' if ratio else '0'} {pen.say('(reference)', '（参照）')}" if reference[i] else value(e[i], lo[i], hi[i]) for i in range(len(sub))]
-    weights = [f"{w:.1f}%" if known else "" for w, known in zip(weight, real, strict=True)] if pooled else []
+    weights = [f"{w:.1f}%" if known else "" for w, known in zip(weight, used, strict=True)] if pooled else []
     indent = "   " if group else ""
     left_texts = [str(i) if what == "head" else indent + names[i] for what, i in order]
     titles = [str(i) for what, i in order if what == "head"] + [model] * bool(pooled)
@@ -189,14 +225,14 @@ def draw_forest(pen: Pen, df) -> None:
             for end, cut, mark in ((ends[0], lo[i] < left, "<"), (ends[1], hi[i] > right, ">")):
                 if cut:
                     ax.plot([end], [at], marker=mark, color=pen.ink, markersize=5, zorder=2)
-        size = square * (0.5 + 0.5 * math.sqrt(weight[i] / weight.max())) if real[i] else 0.6 * square
+        size = square * (0.5 + 0.5 * math.sqrt(weight[i] / weight.max() if used[i] else 1.0)) if real[i] else 0.6 * square
         ax.plot([e[i]], [at], marker="s", color=color, markeredgewidth=0, markersize=size, zorder=3)
         first.append(pen.beside(indent + short[at], (0, at), side, (0, 0), va="center", fontsize=fs))
         middle.append(pen.beside(numbers[i], (1, at), side, (fs, 0), va="center", fontsize=fs))
         if columns.weigh:
             last.append(pen.beside(weights[i], (1, at), side, (0, 0), va="center", ha="right", fontsize=fs))
     bottom = len(order) - 0.5
-    analysis: dict[str, Any] = {"kind": "forest", "ratio": ratio, "k": int(real.sum()), "decimals": places, "pooled": None}
+    analysis: dict[str, Any] = {"kind": "forest", "ratio": ratio, "k": int(used.sum()), "decimals": places, "level": level, "pooled": None}
     if pooled:
         at = len(order) + 0.4
         ax.fill([a, m, b, m], [at, at - 0.32, at, at + 0.32], color=diamond, linewidth=0, zorder=3)

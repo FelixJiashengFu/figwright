@@ -77,11 +77,17 @@ def test_a_filter_and_a_measurement_in_one_edit(table, spec, sentence, expected)
 
 @pytest.mark.parametrize(("table", "sentence", "x"), [
     ("lab", "box plot of viability, exclude B1", "treatment"), ("lab", "viability by treatment without B1", "treatment"), ("tumour", "box plot of tumour_volume_mm3, exclude m1", "group"),
-    ("mice", "体重箱线图，去掉男性", "组别"), ("lab", "box plot of viability, only B1 and B2", "batch"), ("lab", "box plot of viability by treatment, only B1 and B2", "treatment"),
+    ("mice", "体重箱线图，去掉男性", "组别"), ("lab", "box plot of viability, only B1 and B2", "batch"),
 ])
 def test_one_value_left_out_does_not_choose_the_axis(table, sentence, x):
     (_, axis, _, group, rules), notes = new(table, sentence)
     assert (axis, group, len(rules), notes) == (x, None, 1, [])
+
+
+def test_two_values_that_were_picked_are_drawn_apart():
+    """They were pooled in one box before, and nothing said so."""
+    (_, axis, _, group, rules), notes = new("lab", "box plot of viability by treatment, only B1 and B2")
+    assert (axis, group, len(rules), notes) == ("treatment", "batch", 1, [])
 
 
 def test_the_axis_is_not_the_column_with_one_group_left():

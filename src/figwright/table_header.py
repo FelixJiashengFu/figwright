@@ -23,6 +23,11 @@ def _filled(value: Any) -> bool:
     return value is not None and str(value).strip().lower() not in _MISSING
 
 
+def _written(value: Any) -> bool:
+    """Whether there is anything in a cell. 'Na' as the name of a column is sodium, not a missing value."""
+    return value is not None and bool(str(value).strip())
+
+
 def _is_data(value: Any) -> bool:
     """A number or a date: something a header cell is not."""
     if isinstance(value, (int, float, dt.date, dt.time)):
@@ -39,7 +44,7 @@ def _is_data(value: Any) -> bool:
 
 def find_header(rows: list[list]) -> int:
     """Index of the header among the first ``rows`` of a table; the first row with anything in it unless that is a title."""
-    cells = [[v for v in row if _filled(v)] for row in rows]
+    cells = [[v for v in row if _written(v)] for row in rows]
     first = next((i for i, row in enumerate(cells) if row), 0)
     width = max((len(row) for row in cells), default=0)
     if width < 2 or 2 * len(cells[first]) > width:
@@ -75,6 +80,12 @@ def text_rows(text: str, limit: int) -> list[tuple[int, list[str]]]:
     return out
 
 
+def cut_at_spaces(lines: list[str]) -> bool:
+    """Whether text without a separator is a table with spaces between its cells, or one column named 'Body weight (g)'."""
+    head, *rows = [len(line.split()) for line in lines if line.strip()]
+    return 2 * rows.count(head) > len(rows)
+
+
 def footnotes(df) -> int:
     """How many rows at the end hold one piece of text and nothing else."""
     if df.shape[1] < 3:
@@ -91,7 +102,7 @@ def footnotes(df) -> int:
 def left_out(rows: list[list], at: int, dropped: int) -> list[str]:
     """What was left out of the table, in words."""
     notes = []
-    above = sum(1 for row in rows[:at] if any(_filled(v) for v in row))
+    above = sum(1 for row in rows[:at] if any(_written(v) for v in row))
     if above:
         notes.append(f"row {at + 1} was read as the header; {above} row(s) above it were left out")
     if dropped:
