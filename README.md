@@ -258,10 +258,10 @@ figwright plot src/figwright/data/mauna-loa-co2-2024-2026.csv -o co2-blueprint.p
 | `workflow` | 步骤、简述、可选图标 | [中文](examples/workflow.zh.json) · [English](examples/workflow.json) |
 | `pathway` | 实体、激活与抑制等关系 | [中文](examples/pathway.zh.json) · [English](examples/pathway.json) |
 | `abstract` | 面板标题、内容、面板之间的关系 | [中文](examples/abstract.zh.json) · [English](examples/abstract.json) |
-| `poster` | 作者、单位、章节和图位，支持 2、3 或 4 栏 | [中文](examples/poster.zh.json) · [English](examples/poster.json) |
+| `poster` | 作者、单位、章节和图位，支持 1 到 4 栏 | [中文](examples/poster.zh.json) · [English](examples/poster.json) |
 | `prisma` | 检索、去重、筛选、排除和纳入计数 | [中文](examples/prisma.zh.json) · [English](examples/prisma.json) |
 
-PRISMA 构建器会核对阶段计数的算术关系。纳排原因、研究数和报告数需要按实际综述填写。海报超出最小字号可容纳的范围时会报告溢出。[模板字段](docs/templates.md) · [PRISMA 2020 流程图与说明](https://www.prisma-statement.org/prisma-2020-flow-diagram)
+PRISMA 构建器会核对阶段计数的算术关系。纳排原因、研究数和报告数需要按实际综述填写。海报文字在最小字号下仍放不下时，页面会加高，并提示高了多少。没有画出来或被截断的内容也会提示。[模板字段](docs/templates.md) · [PRISMA 2020 流程图与说明](https://www.prisma-statement.org/prisma-2020-flow-diagram)
 
 <a id="gallery"></a>
 

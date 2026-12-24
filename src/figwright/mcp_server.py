@@ -295,10 +295,12 @@ def build_server() -> Any:
 
         if kind not in BUILDERS:
             raise ValueError(f"kind must be one of: {', '.join(BUILDERS)}")
-        scene, fixes = autofix(normalize_scene(BUILDERS[kind](content, theme or None)), snap=False)
+        built = BUILDERS[kind](content, theme or None)
+        checks = [f"check: {w}" for w in built["meta"].get("warnings", [])]
+        scene, fixes = autofix(normalize_scene(built), snap=False)
         scene["kind"] = kind
         path, notes = save_figure(scene, name or kind, "svg")
-        return result(path, scene, fixes + notes, issues=[i["message"] for i in lint(scene)])
+        return result(path, scene, fixes + checks + notes, issues=[i["message"] for i in lint(scene)])
 
     @server.tool(
         title="Show a template's content shape",

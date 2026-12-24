@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..layout import layered_layout
-from .common import MARGIN, Canvas, as_list, clean, slug
+from .common import MARGIN, Canvas, as_list, clean, names
 
 # kind -> (node type, soft colour slot)
 KINDS = {
@@ -59,51 +59,53 @@ def _node_size(c: Canvas, kind: str, text: str, fs: float) -> tuple[float, float
 
 def build_flowchart(content: dict, theme: str | None = None) -> dict:
     """Build a flowchart scene from ``{"nodes": [...], "edges": [...], "direction": "TB"}``."""
-    direction = str(content.get("direction") or "TB").upper()
+    c = Canvas(theme, "flowchart", content.get("title"), 160)
+    direction = str(content.get("direction") or "TB").strip().upper()
     if direction not in ("TB", "LR"):
+        if direction != "TD":  # another word for the same thing
+            c.note(f"Unknown direction {clean(direction, 40)!r}: the flowchart runs from top to bottom. Use TB or LR.")
         direction = "TB"
-    c = Canvas(theme, "flowchart", clean(content.get("title"), 160))
     fs = float(c.style["fontSize"])
 
+    if c.scene["title"]:
+        c.taken.add("title")  # the heading has this id
+    nodes = [raw if isinstance(raw, dict) else {"text": raw} for raw in as_list(content.get("nodes"))]
+    given = {str(raw["id"]) for raw in nodes if raw.get("id") is not None}
     specs: list[dict] = []
-    used: set[str] = set()
-    alias: dict[str, str] = {}
+    ids: dict[str, list[str]] = {}
+    no_text: list[str] = []
     unknown_kinds: list[str] = []
-    for i, raw in enumerate(as_list(content.get("nodes"))):
-        if not isinstance(raw, dict):
-            raw = {"text": raw}
-        text = clean(raw.get("text") or raw.get("label") or raw.get("title"), 240)
+    for i, raw in enumerate(nodes):
+        text = c.text(raw.get("text") or raw.get("label") or raw.get("title"), 240)
         if not text:
+            if any(raw.values()):
+                no_text.append(raw.get("id") or f"#{i + 1}")
             continue
-        kind_raw = str(raw.get("kind") or raw.get("type") or "process").strip().lower()
+        kind_raw = clean(raw.get("kind") or raw.get("type")).lower() or "process"
         kind = _KIND_ALIASES.get(kind_raw, kind_raw)
         if kind not in KINDS:
-            if kind_raw and kind_raw != "process":
-                unknown_kinds.append(kind_raw)
+            unknown_kinds.append(kind_raw)
             kind = "process"
-        orig = str(raw.get("id") if raw.get("id") is not None else f"n{i + 1}")
-        nid = slug(orig, f"n{i + 1}")
-        while nid in used:
-            nid += "_"
-        used.add(nid)
-        alias[orig] = nid
+        number = f"n{i + 1}"
+        orig = str(raw["id"]) if raw.get("id") is not None else number
+        nid = c.box_id(orig, number)
+        if raw.get("id") is not None or number not in given:  # a node without an id goes by its number, unless another has that id
+            ids.setdefault(orig, []).append(nid)
         w, h = _node_size(c, kind, text, fs)
         specs.append({"id": nid, "text": text, "kind": kind, "w": w, "h": h})
     if not specs:
         raise ValueError("The flowchart has no nodes.")
     specs_by_id = {s["id"]: s for s in specs}
+    c.note(f"Nodes without text were left out: {names(no_text)}.", no_text)
+    c.note(f"Unknown node kinds were drawn as plain process boxes: {names(unknown_kinds, once=True)}.", unknown_kinds)
 
-    edges: list[dict] = []
-    seen: set[tuple[str, str]] = set()
-    for raw in as_list(content.get("edges")):
-        if not isinstance(raw, dict):
-            continue
-        a = alias.get(str(raw.get("from", raw.get("source"))))
-        b = alias.get(str(raw.get("to", raw.get("target"))))
-        if not a or not b or a == b or (a, b) in seen:
-            continue
-        seen.add((a, b))
-        edges.append({"from": a, "to": b, "label": clean(raw.get("label") or raw.get("text"), 60), "dash": bool(raw.get("dash"))})
+    def says(raw: dict) -> tuple[str, ...]:
+        return clean(raw.get("label") or raw.get("text")), "dashed" if raw.get("dash") else ""
+
+    edges = [
+        {"from": a, "to": b, "label": c.text(raw.get("label") or raw.get("text"), 60), "dash": bool(raw.get("dash"))}
+        for a, b, raw in c.links(content.get("edges"), ids, says)
+    ]
 
     lay = layered_layout(specs, [(e["from"], e["to"]) for e in edges], direction=direction, layer_gap=62 if direction == "TB" else 84, node_gap=44 if direction == "TB" else 30)
     tb = direction == "TB"
@@ -172,8 +174,4 @@ def build_flowchart(content: dict, theme: str | None = None) -> dict:
     for e, props in zip(edges, routes, strict=False):
         c.edge(e["from"], e["to"], **props)
 
-    scene = c.finish(width, top + lay["size"][1] + room["bottom"] + MARGIN)
-    if unknown_kinds:
-        seen_kinds = sorted(set(unknown_kinds))
-        scene["meta"]["warnings"] = [f"Unknown node kind {k!r} was drawn as a plain process box." for k in seen_kinds]
-    return scene
+    return c.finish(width, top + lay["size"][1] + room["bottom"] + MARGIN)

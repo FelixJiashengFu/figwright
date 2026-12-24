@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..layout import layered_layout
-from .common import MARGIN, Canvas, as_list, clean, has_cjk, slug
+from .common import MARGIN, Canvas, as_list, clean, has_cjk, names
 
 # entity type -> (node type, soft colour slot; -1 = neutral panel)
 TYPES = {
@@ -207,59 +207,74 @@ def _entity_size(c: Canvas, etype: str, text: str, fs: float) -> tuple[float, fl
     return max(92.0, tw + 34), max(44.0, th + 22)
 
 
+def _relation(raw: dict) -> str:
+    """The type of a relation in our own words, or as it was written when it is unknown."""
+    rtype = clean(raw.get("type") or raw.get("relation") or raw.get("head")).lower() or "activate"
+    return _REL_ALIASES.get(rtype, rtype)
+
+
 def build_pathway(content: dict, theme: str | None = None) -> dict:
     """Build from ``{"title", "entities": [{"id", "name", "type", "location"}], "relations": [{"from", "to", "type", "label"}]}``."""
-    c = Canvas(theme, "pathway", clean(content.get("title"), 160))
+    c = Canvas(theme, "pathway", content.get("title"), 160)
     fs = float(c.style["fontSize"]) - 1
 
     specs: list[dict] = []
-    alias: dict[str, str] = {}
-    used: set[str] = set()
+    ids: dict[str, list[str]] = {}
+    by_name: dict[str, list[str]] = {}
+    given: set[str] = set()
+    c.taken.update(("title", "membrane", "nucleus"))  # drawn by us, with these ids
+    no_name: list[str] = []
+    unknown_types: list[str] = []
+    unknown_places: list[str] = []
     for i, raw in enumerate(as_list(content.get("entities") or content.get("nodes"))):
         if not isinstance(raw, dict):
             raw = {"name": raw}
-        name = clean(raw.get("name") or raw.get("text") or raw.get("label"), 80)
+        name = c.text(raw.get("name") or raw.get("text") or raw.get("label"), 80)
         if not name:
+            if any(raw.values()):
+                no_name.append(raw.get("id") or f"#{i + 1}")
             continue
-        etype = str(raw.get("type") or raw.get("kind") or "protein").strip().lower()
+        etype = clean(raw.get("type") or raw.get("kind")).lower() or "protein"
         etype = _TYPE_ALIASES.get(etype, etype)
         if etype not in TYPES:
+            unknown_types.append(etype)
             etype = "protein"
         loc = str(raw.get("location") or raw.get("compartment") or "").strip().lower()
         loc = _LOCATION_ALIASES.get(loc, loc)
         placed_by_author = loc in BANDS
         if loc not in BANDS:
-            loc = _DEFAULT_LOCATION.get(etype, "cytoplasm")
+            usual = _DEFAULT_LOCATION.get(etype, "cytoplasm")
+            if loc:
+                unknown_places.append(f"{loc} → {usual}")
+            loc = usual
         orig = str(raw.get("id") if raw.get("id") is not None else name)
-        nid = slug(orig, f"p{i + 1}")
-        while nid in used or nid in ("title", "membrane", "nucleus"):
-            nid += "_"
-        used.add(nid)
-        alias[orig] = nid
-        alias.setdefault(name, nid)
+        nid = c.box_id(orig, f"p{i + 1}")
+        if raw.get("id") is not None:
+            given.add(orig)
+        ids.setdefault(orig, []).append(nid)
+        by_name.setdefault(name, []).append(nid)
         w, h = _entity_size(c, etype, name, fs)
         specs.append({"id": nid, "text": name, "etype": etype, "loc": loc, "w": w, "h": h, "free": not placed_by_author})
     if not specs:
         raise ValueError("The pathway has no entities.")
+    ids.update({name: boxes for name, boxes in by_name.items() if name not in given})  # an id wins over a name
     by_id = {s["id"]: s for s in specs}
     zh = has_cjk(c.scene["title"], *(s["text"] for s in specs))
     L = _LABELS["zh" if zh else "en"]
 
+    c.note(f"Entities without a name were left out: {names(no_name)}.", no_name)
+    c.note(f"Unknown entity types were drawn as proteins: {names(unknown_types, once=True)}.", unknown_types)
+    c.note(f"Unknown locations were replaced by the usual one for the type: {names(unknown_places, once=True)}.", unknown_places)
+
     rels: list[dict] = []
-    seen: set[tuple[str, str]] = set()
-    for raw in as_list(content.get("relations") or content.get("edges")):
-        if not isinstance(raw, dict):
-            continue
-        a = alias.get(str(raw.get("from", raw.get("source"))))
-        b = alias.get(str(raw.get("to", raw.get("target"))))
-        if not a or not b or a == b or (a, b) in seen:
-            continue
-        seen.add((a, b))
-        rtype = str(raw.get("type") or raw.get("relation") or raw.get("head") or "activate").strip().lower()
-        rtype = _REL_ALIASES.get(rtype, rtype)
+    unknown_relations: list[str] = []
+    for a, b, raw in c.links(content.get("relations") or content.get("edges"), ids, lambda raw: (clean(raw.get("label") or raw.get("text")), _relation(raw))):
+        rtype = _relation(raw)
         if rtype not in RELATIONS:
+            unknown_relations.append(rtype)
             rtype = "activate"
-        rels.append({"from": a, "to": b, "type": rtype, "label": clean(raw.get("label") or raw.get("text"), 40)})
+        rels.append({"from": a, "to": b, "type": rtype, "label": c.text(raw.get("label") or raw.get("text"), 40)})
+    c.note(f"Unknown relation types were drawn as activation arrows: {names(unknown_relations, once=True)}. Use activate, inhibit, bind, translocate, indirect or indirect_inhibit.", unknown_relations)
 
     bands = {s["id"]: BANDS[s["loc"]] for s in specs}
 

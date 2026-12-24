@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 
-from .common import MARGIN, Canvas, as_list, clean, pick_icon
+from .common import MARGIN, Canvas, as_list, clean, names
 
 CARD_W = 190.0
 ICON = 64.0
@@ -23,18 +23,28 @@ def _per_row(n: int) -> int:
 
 def build_workflow(content: dict, theme: str | None = None) -> dict:
     """Build from ``{"title": ..., "steps": [{"title", "detail", "icon"}]}``."""
-    c = Canvas(theme, "workflow", clean(content.get("title"), 160))
-    steps = []
-    for raw in as_list(content.get("steps"))[:MAX_STEPS]:
+    c = Canvas(theme, "workflow", content.get("title"), 160)
+    steps: list[dict] = []
+    no_title: list[str] = []
+    beyond: list[str] = []
+    for i, raw in enumerate(as_list(content.get("steps"))):
         if not isinstance(raw, dict):
             raw = {"title": raw}
-        title = clean(raw.get("title") or raw.get("name") or raw.get("text"), 80)
-        detail = clean(raw.get("detail") or raw.get("description"), 160)
-        if not title:
+        given = raw.get("title") or raw.get("name") or raw.get("text")
+        if not clean(given):
+            if any(raw.values()):
+                no_title.append(clean(raw.get("detail") or raw.get("description")) or f"#{i + 1}")
             continue
-        steps.append({"title": title, "detail": detail, "icon": pick_icon(raw.get("icon"), f"{title} {detail}")})
+        if len(steps) == MAX_STEPS:
+            beyond.append(given)
+            continue
+        title = c.text(given, 80)
+        detail = c.text(raw.get("detail") or raw.get("description"), 160)
+        steps.append({"title": title, "detail": detail, "icon": c.icon(raw.get("icon"), f"{title} {detail}")})
     if not steps:
         raise ValueError("The workflow has no steps.")
+    c.note(f"Steps without a title were left out: {names(no_title)}.", no_title)
+    c.note(f"A workflow holds {MAX_STEPS} steps; left out: {names(beyond)}.", beyond)
 
     fs = float(c.style["fontSize"])
     fs_detail = 13.0

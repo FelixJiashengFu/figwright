@@ -14,6 +14,7 @@ number that is quietly left out changes the totals.
 from __future__ import annotations
 
 import math
+import re
 from itertools import pairwise
 from typing import Any
 
@@ -28,6 +29,12 @@ PHASE_GAP = 16.0
 MAX_ROWS = 60  # databases, or reasons, in one box
 MAX_NAME = 200  # characters
 MAX_COUNT = 10**12
+# Text in place of the count of databases or registers; any other text without a digit is a name.
+WORDS = {
+    **dict.fromkeys(("", "-", "–", "—", "/", "n/a", "na", "null", "nan", "not applicable", "不适用"), ""),
+    **dict.fromkeys(("none", "no", "nil", "无", "没有"), "none"),
+    **dict.fromkeys(("unknown", "unclear", "not known", "not reported", "not given", "not stated", "not available", "nr", "tbd", "未知", "不详", "不明", "不清楚", "未报告", "未提供", "待定"), "unknown"),
+}
 COUNTS = ("databases", "registers", "duplicates", "automation", "other_removed", "screened", "excluded", "sought", "not_retrieved", "assessed", "included_studies", "included_reports")
 
 _T = {
@@ -81,8 +88,40 @@ def label(key: str, lang: str) -> str:
     return _T[lang][key].rstrip(":：")
 
 
+def _bare(value: Any) -> bool:
+    """Whether ``value`` is a number standing where a list of names could be: the total."""
+    if isinstance(value, str):
+        return bool(re.fullmatch(r"[-+]?[\d\s,，.]*\d[\d\s,，.]*", value.strip()))
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _says(value: Any) -> str:
+    """What stands in place of the count of databases or registers: ``names``, ``unknown``, ``none``, or ``""`` for a count or nothing."""
+    if isinstance(value, (list, tuple, dict)):
+        return "names"
+    if not isinstance(value, str) or any(ch.isdigit() for ch in value):
+        return ""
+    word = value.strip(" \t\r\n.。()（）").lower()
+    return WORDS.get(word, "names" if word.strip("?？ ") else "unknown")
+
+
+def _added(rows: list[tuple[str, int | None]]) -> int | None:
+    """The counts of ``rows`` added up, or None while one of them is unknown."""
+    counts = [n for _name, n in rows if n is not None]
+    return sum(counts) if rows and len(counts) == len(rows) else None
+
+
+def _agree(warnings: list[str], what: str, added: int | None, total: int | None) -> int | None:
+    """The total to go on: what the parts add up to, if that is known. A different total that was given is reported."""
+    if added is None:
+        return total
+    if total is not None and added != total:
+        warnings.append(f"{what}: the counts add up to {added}, but {total} was given as the total.")
+    return added
+
+
 def _count(value: Any) -> int | None:
-    """The number of records in ``value``, or None when it is blank or says "unknown". Anything else is a ValueError."""
+    """The number of records in ``value``, or None when it is blank or text without a digit, such as "unknown". Anything else is a ValueError."""
     if isinstance(value, str):
         digits = "".join(value.split()).replace(",", "").replace("，", "")
         if not any(ch.isdigit() for ch in digits):
@@ -111,7 +150,7 @@ def _read(content: dict) -> tuple[dict, list[str], list[str]]:
 
     def rows(value: Any, key: str, name_keys: tuple[str, ...]) -> list[tuple[str, int | None]]:
         out: list[tuple[str, int | None]] = []
-        if isinstance(value, dict):
+        if isinstance(value, dict) and not any(k in value for k in name_keys):
             value = [{"name": k, "n": v} for k, v in value.items()]
         for raw in as_list(value):
             row = raw if isinstance(raw, dict) else {"name" if isinstance(raw, str) else "n": raw}
@@ -124,17 +163,40 @@ def _read(content: dict) -> tuple[dict, list[str], list[str]]:
                 out.append((name, n))
             elif n is not None:
                 problems.append(f"{label(key, 'en')}: the count {n} has no name.")
-        if len(out) > MAX_ROWS:
-            problems.append(f"{label(key, 'en')}: {len(out)} rows were given and the figure holds {MAX_ROWS}. Combine the smaller ones.")
         return out
 
-    d: dict[str, Any] = {key: number(content.get(key), label(key, "en")) for key in COUNTS}
+    def rows_or_total(key: str, others: tuple[str, ...], name_keys: tuple[str, ...]) -> tuple[list[tuple[str, int | None]], int | None]:
+        """The rows under any of these keys, and the total: from its own key, or the number that stands in place of a list."""
+        found: list[tuple[str, int | None]] = []
+        total = number(content.get(f"{key}_total"), label(key, "en"))
+        for source in (key, *others):
+            value = content.get(source)
+            if source in COUNTS and source not in named:
+                continue  # read as a count of its own
+            if _bare(value):
+                total = _agree(notes, label(key, "en"), number(value, label(key, "en")), total)
+            elif value:
+                have = {name for name, _n in found}  # the same row under two keys is one row
+                found += [row for row in rows(value, key, name_keys) if row not in found and (row[1] is not None or row[0] not in have)]
+        return found, total
+
+    source_keys = ("name", "source", "database", "register")
+    named = {key for key in ("databases", "registers") if _says(content.get(key)) == "names"}
+    d: dict[str, Any] = {key: None if key in named else number(content.get(key), label(key, "en")) for key in COUNTS}
     if d["included_studies"] is None:
         d["included_studies"] = number(content.get("included"), label("included_studies", "en"))
-    d["identified_total"] = number(content.get("identified_total"), label("identified", "en"))
-    d["reasons_total"] = number(content.get("excluded_reports_total"), label("excluded_reports", "en"))
-    d["sources"] = rows(content.get("identified") or content.get("sources"), "identified", ("name", "source", "database"))
-    d["reasons"] = rows(content.get("excluded_reports") or content.get("reasons"), "excluded_reports", ("reason", "name"))
+    d["sources"], d["identified_total"] = rows_or_total("identified", ("sources", "databases"), source_keys)
+    d["register_rows"] = rows(content["registers"], "registers", source_keys) if "registers" in named else []
+    if d["register_rows"]:
+        d["registers"] = _added(d["register_rows"])
+    elif d["sources"] and _says(content.get("registers")) == "unknown":
+        d["register_rows"] = [("", None)]  # drawn below the databases, and the sum stays open
+    elif _says(content.get("registers")) == "none":
+        d["registers"] = 0
+    d["reasons"], d["reasons_total"] = rows_or_total("excluded_reports", ("reasons",), ("reason", "name"))
+    for key, n in (("identified", len(d["sources"]) + len(d["register_rows"])), ("excluded_reports", len(d["reasons"]))):
+        if n > MAX_ROWS:
+            problems.append(f"{label(key, 'en')}: {n} rows were given and the figure holds {MAX_ROWS}. Combine the smaller ones.")
     return d, problems, notes
 
 
@@ -154,17 +216,40 @@ def prisma_check(content: dict) -> tuple[dict, list[str]]:
         raise ValueError(problems[0])
     d["checked"] = 0
 
-    if d["sources"]:
-        identified = sum(n for _name, n in d["sources"] if n is not None) if all(n is not None for _name, n in d["sources"]) else None
-    elif d["databases"] is not None or d["registers"] is not None:
-        identified = (d["databases"] or 0) + (d["registers"] or 0)
+    def agree(key: str, counts: list[int | None], total: int | None) -> int | None:
+        """What ``counts`` add up to, or the total that was given while one of them is unknown."""
+        if None in counts or not counts:
+            known = sum(n for n in counts if n is not None)
+            if total is not None and known > total:
+                warnings.append(f"{label(key, 'en')}: {total} - {known} is negative; check the numbers.")
+            return total
+        d["checked"] += total is not None
+        return _agree(warnings, label(key, "en"), sum(counts), total)
+
+    total, registers = d["identified_total"], d["registers"]
+    sources = [n for _name, n in d["sources"]]
+    databases = agree("databases", sources, d["databases"])
+    # Named registers show their own counts; next to named databases, registers count only when they are mentioned.
+    unnamed = d["register_rows"] == [("", None)] or not (d["register_rows"] or sources)
+    if total is not None and registers is not None and d["databases"] is None and not sources:
+        # Only the total and the registers were given: the other records came from the databases.
+        identified = total
+        if total >= registers:
+            d["databases"] = total - registers
+        else:
+            warnings.append(f"{label('databases', 'en')}: {total} - {registers} is negative; check the numbers.")
+    elif total is not None and registers is None and unnamed and databases is not None and total >= databases:
+        # The other way round: what the databases leave of the total came from the registers.
+        identified, d["registers"], d["register_rows"] = total, total - databases, []
     else:
-        identified = d["identified_total"]
+        parts = [databases] if databases is not None else sources or [None if registers is None else 0]
+        parts += [n for _name, n in d["register_rows"]] or [registers or 0]
+        identified = agree("identified", parts, total)
     d["identified_total"] = identified
     removed_parts = [d["duplicates"], d["automation"], d["other_removed"]]
     removed = sum(v or 0 for v in removed_parts) if any(v is not None for v in removed_parts) else None
     d["removed_total"] = removed
-    reasons_total = sum(n for _r, n in d["reasons"] if n is not None) if d["reasons"] and all(n is not None for _r, n in d["reasons"]) else d["reasons_total"]
+    reasons_total = agree("excluded_reports", [n for _name, n in d["reasons"]], d["reasons_total"])
     d["reasons_total"] = reasons_total
 
     def derive(key: str, a: int | None, b: int | None, what: str) -> None:
@@ -189,16 +274,14 @@ def prisma_check(content: dict) -> tuple[dict, list[str]]:
         if d["included_reports"] is not None:
             if d["included_reports"] != expect:
                 warnings.append(f"Reports of included studies: expected {d['assessed']} - {reasons_total} = {expect}, but {d['included_reports']} was given.")
+        elif expect < 0:
+            warnings.append(f"Included: {d['assessed']} - {reasons_total} is negative; check the numbers.")
         elif d["included_studies"] is None:
-            if expect >= 0:
-                d["included_studies"] = expect
-            else:
-                warnings.append(f"Included: {d['assessed']} - {reasons_total} is negative; check the numbers.")
-        elif d["included_studies"] != expect:
-            if d["included_studies"] < expect:
-                d["included_reports"] = expect  # several reports can describe one study
-            else:
-                warnings.append(f"Studies included: {d['included_studies']} is more than the {expect} reports left after exclusions.")
+            d["included_studies"] = expect
+        elif d["included_studies"] < expect:
+            d["included_reports"] = expect  # several reports can describe one study
+        elif d["included_studies"] > expect:
+            warnings.append(f"Studies included: {d['included_studies']} is more than the {expect} reports left after exclusions.")
     return d, warnings
 
 
@@ -210,11 +293,12 @@ def build_prisma(content: dict, theme: str | None = None) -> dict:
     """Build a PRISMA 2020 flow diagram. See :func:`prisma_check` for the accepted numbers."""
     d, warnings = prisma_check(content)
     lang = str(content.get("lang") or "").lower()
-    title = clean(content.get("title"), 160)
+    c = Canvas(theme, "prisma", content.get("title"), 160)
+    c.notes += warnings
+    title = c.scene["title"]
     if lang not in ("zh", "en"):
-        lang = "zh" if has_cjk(title, *(name for name, _n in d["sources"] + d["reasons"])) else "en"
+        lang = "zh" if has_cjk(title, *(name for name, _n in d["sources"] + d["register_rows"] + d["reasons"])) else "en"
     T = _T[lang]
-    c = Canvas(theme, "prisma", title)
     fs = 14.0
 
     def n(v: int | None) -> str:
@@ -223,15 +307,20 @@ def build_prisma(content: dict, theme: str | None = None) -> dict:
     def line(label: str, v: int | None) -> str:
         return f"{label} {n(v)}"
 
-    if d["sources"]:
-        src_lines = [line(name, v) for name, v in d["sources"]]
-    elif d["databases"] is None and d["registers"] is None and d["identified_total"] is not None:
+    src_lines = [line(name, v) for name, v in d["sources"]] or [line(T["databases"], d["databases"])]
+    if d["register_rows"]:
+        src_lines += [line(name or T["registers"], v) for name, v in d["register_rows"]]
+    elif d["registers"] is not None or not d["sources"]:
+        src_lines.append(line(T["registers"], d["registers"]))
+    if not d["sources"] and not d["register_rows"] and d["databases"] is None and d["registers"] is None and d["identified_total"] is not None:
         # Only the total is known: say that, rather than two boxes of "?".
         src_lines = [n(d["identified_total"])]
-    else:
-        src_lines = [line(T["databases"], d["databases"]), line(T["registers"], d["registers"])]
+    elif d["identified_total"] is not None and any(v is None for _name, v in d["sources"] + d["register_rows"]):
+        src_lines.insert(0, n(d["identified_total"]))  # the rows do not show what they add up to
     removed_lines = [line(T["duplicates"], d["duplicates"]), line(T["automation"], d["automation"]), line(T["other_removed"], d["other_removed"])]
     reason_lines = [line(name, v) for name, v in d["reasons"]] or [n(d["reasons_total"])]
+    if d["reasons_total"] is not None and any(v is None for _name, v in d["reasons"]):
+        reason_lines.insert(0, n(d["reasons_total"]))
     included = f"{T['included_studies']}\n{n(d['included_studies'])}"
     if d["included_reports"] is not None:
         included += f"\n{T['included_reports']}\n{n(d['included_reports'])}"
@@ -276,7 +365,4 @@ def build_prisma(content: dict, theme: str | None = None) -> dict:
         label_fs = max(8.0, min(float(fs), (length - 24) / max(0.1, text_width(T[phase], 1.0, True))))
         c.add("rect", cx - length / 2, cy - PHASE_W / 2, length, PHASE_W, id=f"phase_{phase}", text=T[phase], rotation=-90, fill=c.soft(0), stroke=c.strong(0), strokeWidth=1.5, fontSize=round(label_fs, 1), fontWeight="bold", role="phase")
 
-    scene = c.finish(width, y - ROW_GAP + MARGIN)
-    if warnings:
-        scene["meta"]["warnings"] = warnings
-    return scene
+    return c.finish(width, y - ROW_GAP + MARGIN)

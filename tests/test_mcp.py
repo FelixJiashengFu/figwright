@@ -137,6 +137,12 @@ def test_a_template_is_laid_out_without_any_model(server):
     assert not [i for i in rep.get("issues", []) if "overlap" in i]
 
 
+def test_a_template_says_what_it_left_out(server):
+    content = {"nodes": [{"id": "a", "text": "Start"}], "edges": [{"from": "a", "to": "zz"}]}
+    out = call(server, "build_template", kind="flowchart", content=content)
+    assert any("unknown id" in note for note in report(out)["notes"])
+
+
 def test_a_template_kind_that_does_not_exist_lists_the_ones_that_do(server):
     assert "flowchart" in failure(server, "build_template", kind="mindmap", content={})
 
