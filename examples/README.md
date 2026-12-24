@@ -68,7 +68,7 @@ figwright plot src/figwright/data/bcg-vaccine-trials-1994.csv -o forest.png \
 
 ### Mauna Loa monthly atmospheric CO₂
 
-The Data tab's **Sample data** button and the template gallery load 34 observed
+The **Sample data** button in **Charts** loads 34 observed
 monthly means from January 2024 through October 2026, grouped by calendar year.
 The three columns are the source year and month and the original `average`
 column renamed to `co2_ppm`. The values are expressed in parts per million and

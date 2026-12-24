@@ -45,8 +45,9 @@ def project_delete(pid: str) -> dict:
 
 
 @router.post("/api/projects/{pid}/duplicate")
-def project_duplicate(pid: str) -> dict:
-    return store.duplicate_project(pid)
+async def project_duplicate(pid: str, request: Request) -> dict:
+    """Copy a project. The page sends the ``name`` in the language it is showing."""
+    return await call(store.duplicate_project, pid, (await _json(request)).get("name"))
 
 
 @router.get("/api/projects/{pid}/thumb.svg")

@@ -3,13 +3,14 @@ import assert from 'node:assert/strict';
 
 import { EVENTS, emit, on } from '../../src/figwright/web/core/events.js';
 
-test('EVENTS exposes all 8 frozen fw:* custom event names', () => {
+test('EVENTS exposes all 9 frozen fw:* custom event names', () => {
   assert.ok(Object.isFrozen(EVENTS));
   assert.deepEqual(Object.values(EVENTS).sort(), [
     'fw:appearance',
     'fw:chart-loaded',
     'fw:image-loaded',
     'fw:lang',
+    'fw:saved',
     'fw:scene-loaded',
     'fw:tab',
     'fw:template-plot',

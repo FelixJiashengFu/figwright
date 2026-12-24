@@ -1,6 +1,7 @@
 /* Shared DOM, dialog, notification, tab, and icon-select helpers. */
 
 import { getLang, name, t } from '../i18n.js';
+import { iconLabel } from '../icon-names.js';
 import { say } from '../notes.js';
 import { EVENTS, emit } from './events.js';
 import { state } from './state.js';
@@ -40,12 +41,12 @@ export function busy(text, onCancel) {
   if (wasHidden || prev !== text) busyText(text);
 }
 
-export function busyText(text) {
+/** Progress on screen. `spoken` is what a screen reader hears; pass '' for a mere change of the clock. */
+export function busyText(text, spoken = text) {
   if (typeof document === 'undefined') return;
-  const label = say(text) || '';
   const node = document.getElementById('busy-text');
-  if (node) node.textContent = label;
-  if (label) announce(label, 'polite');
+  if (node) node.textContent = say(text) || '';
+  if (spoken) announce(spoken, 'polite');
 }
 
 export function cancelBusy() {
@@ -168,6 +169,11 @@ export function icon(name) {
   return `<svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#${name}"></use></svg>`;
 }
 
+/** Once a thumbnail has loaded: one taller than wide shows its top part, for the whole would be a sliver. */
+export function markTall({ target }) {
+  target.closest('.thumb').classList.toggle('tall', target.naturalHeight > target.naturalWidth);
+}
+
 let nextControlId = 0;
 export function uid(prefix = 'fw') { return `${prefix}-${++nextControlId}`; }
 
@@ -240,7 +246,8 @@ export function dialog(build) {
       e.preventDefault();
       close(undefined);
     };
-    const onClose = () => close(undefined);
+    // The dialog before this one reports its closing late, when this one is already open.
+    const onClose = () => { if (!box.open) close(undefined); };
     const onKey = (e) => {
       if (e.key === 'Escape' && !e.isComposing) {
         e.preventDefault();
@@ -285,12 +292,13 @@ export function dialog(build) {
   });
 }
 
-export function confirmBox(message, okLabel) {
+/** Ask before going on. `danger` marks a step that cannot be undone. */
+export function confirmBox(message, okLabel, danger = false) {
   return dialog((box, close) => {
     box.append(el('p', { text: message }));
     box.append(el('div', { class: 'actions' }, [
       el('button', { class: 'ghost', text: t('cancel'), onclick: () => close(false) }),
-      el('button', { class: 'primary', text: okLabel || t('ok'), onclick: () => close(true) }),
+      el('button', { class: danger ? 'primary danger' : 'primary', text: okLabel || t('ok'), onclick: () => close(true) }),
     ]));
   });
 }
@@ -299,7 +307,7 @@ export function prompt(message, value) {
   return dialog((box, close) => {
     box.append(el('p', { text: message }));
     const input = el('input', { type: 'text', value: value || '', 'aria-label': message });
-    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') close(input.value.trim()); });
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) close(input.value.trim()); });
     box.append(input);
     box.append(el('div', { class: 'actions' }, [
       el('button', { class: 'ghost', text: t('cancel'), onclick: () => close(undefined) }),
@@ -343,9 +351,7 @@ export function fillIconSelect(select, current) {
   for (const [cat, names] of byCat) {
     const label = (cats[cat] && (cats[cat][getLang()] || cats[cat].zh)) || cat;
     const group = el('optgroup', { label });
-    for (const n of names.sort()) {
-      group.append(el('option', { value: n, text: getLang() === 'zh' ? ((meta[n] && meta[n].zh) || n) : n, selected: n === current }));
-    }
+    for (const n of names.sort()) group.append(el('option', { value: n, text: iconLabel(n), selected: n === current }));
     select.append(group);
   }
   if (current) select.value = current;

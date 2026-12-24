@@ -2,19 +2,22 @@
  * Every change goes through commit(), which redraws, refreshes the panels and pushes an undo step. */
 
 import { api } from './core/api.js';
-import { announce, status } from './core/dom.js';
+import { status } from './core/dom.js';
 import { EVENTS, emit, on } from './core/events.js';
 import { state } from './core/state.js';
+import { setupKeys } from './canvas-keys.js';
+import { drawOverlay, rotateSpot } from './canvas-overlay.js';
+import { announceIssues, drawIssues, setupIssues } from './issue-list.js';
 import { themeById } from './styles.js';
 import { getLang, t } from './i18n.js';
 import * as S from './scene.js';
 import { say } from './notes.js';
+import { endName } from './object-names.js';
 import { drawProps, drawLayers, drawConnect, setupConnect, syncPropsCoords, syncLayerSelection } from './panels.js';
 import { importFigure } from './projects.js';
 import { fitView, freeArea } from './view.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const HANDLES = [['nw', 0, 0], ['n', 0.5, 0], ['ne', 1, 0], ['e', 1, 0.5], ['se', 1, 1], ['s', 0.5, 1], ['sw', 0, 1], ['w', 0, 0.5]];
 const MIN_SIZE = 12;
 
 const uid = (prefix, taken) => {
@@ -98,7 +101,6 @@ export class Editor {
     this.rebuildIndices();
     this.revision = this.nextRevision++;
     if (opts.silent) this.markSaved();
-    for (const id of [...this.selection]) if (!this.byId(id)) this.selection.delete(id);
     this.fit(opts.keepSelection ? null : undefined);
     this.render();
     if (opts.notes && opts.notes.length) status(opts.notes.map(say).join('  ·  '));
@@ -144,6 +146,7 @@ export class Editor {
     this.visibleNodesById = visibleNodesById;
     this.edgeById = edgeById;
     this.edgesByNode = edgesByNode;
+    for (const id of this.selection) if (!this.byId(id)) this.selection.delete(id);
   }
 
   byId(id) {
@@ -186,7 +189,6 @@ export class Editor {
     this.scene = JSON.parse(previous.scene);
     this.rebuildIndices();
     this.revision = previous.revision;
-    this.selection.clear();
     this.connectFrom = null;
     this.render();
     this.checkLater();
@@ -362,7 +364,7 @@ export class Editor {
   }
 
   syncOverlay() {
-    this.overlayLayer.innerHTML = this.overlay();
+    this.overlayLayer.innerHTML = drawOverlay(this);
     const selCount = document.getElementById('sel-count');
     if (selCount) selCount.textContent = this.selection.size ? `${this.selection.size}` : '';
   }
@@ -562,82 +564,6 @@ export class Editor {
     return inner ? `<defs>${inner}</defs>` : '';
   }
 
-  /** Selection outlines, resize handles and connection ports, drawn in scene units. */
-  overlay() {
-    const parts = [];
-    const k = 1 / this.zoom;
-    for (const id of this.selection) {
-      const node = this.nodeById[id];
-      if (node) {
-        const rot = node.rotation ? ` transform="rotate(${node.rotation} ${node.x + node.w / 2} ${node.y + node.h / 2})"` : '';
-        parts.push(`<rect class="outline" x="${node.x}" y="${node.y}" width="${node.w}" height="${node.h}" stroke-width="${1.5 * k}"${rot}/>`);
-        continue;
-      }
-      const edge = this.edgeById[id];
-      if (edge) {
-        const g = S.edgeGeometry(this.scene, edge, this.nodeById);
-        if (g) parts.push(`<path class="outline" d="${g.path}" stroke-width="${Math.max(3, g.width + 3) * k}" stroke-opacity="0.35" fill="none"/>`);
-      }
-    }
-    if (this.selection.size === 1) {
-      const node = this.nodeById[[...this.selection][0]];
-      if (node && !node.locked && !node.hidden) {
-        const r = 4 * k;
-        const hitSize = 24 * k;
-        const halfHit = 12 * k;
-        const inwardW = Math.min(halfHit, Math.max(r, node.w * 0.25));
-        const inwardH = Math.min(halfHit, Math.max(r, node.h * 0.25));
-        const rotX = node.x + node.w / 2;
-        const rotY = node.y - 22 * k;
-        const rot = node.rotation ? ` transform="rotate(${node.rotation} ${node.x + node.w / 2} ${node.y + node.h / 2})"` : '';
-        parts.push(`<g${rot}>`);
-        for (const [kind, fx, fy] of HANDLES) {
-          const hx = node.x + node.w * fx;
-          const hy = node.y + node.h * fy;
-          const hitX = fx === 0 ? hx + inwardW - hitSize : (fx === 1 ? hx - inwardW : hx - halfHit);
-          const hitY = fy === 0 ? hy + inwardH - hitSize : (fy === 1 ? hy - inwardH : hy - halfHit);
-          parts.push(`<rect class="handle-hit ${kind}" data-handle="${kind}" x="${hitX}" y="${hitY}" width="${hitSize}" height="${hitSize}"/>`);
-        }
-        parts.push(`<circle class="handle-hit rot" data-handle="rotate" cx="${rotX}" cy="${rotY}" r="${halfHit}"/>`);
-        for (const [kind, fx, fy] of HANDLES) {
-          parts.push(`<rect class="handle ${kind}" data-handle="${kind}" x="${node.x + node.w * fx - r}" y="${node.y + node.h * fy - r}" width="${2 * r}" height="${2 * r}" rx="${r * 0.4}" stroke-width="${1.5 * k}"/>`);
-        }
-        parts.push(`<circle class="handle rot" data-handle="rotate" cx="${rotX}" cy="${rotY}" r="${r}" stroke-width="${1.5 * k}"/>`);
-        parts.push('</g>');
-      }
-    }
-    if (this.tool === 'connect') {
-      const portIds = new Set();
-      if (this.hover) portIds.add(this.hover);
-      if (this.connectFrom?.node) portIds.add(this.connectFrom.node);
-      for (const id of this.selection) {
-        if (!this.isEdge(id)) portIds.add(id);
-      }
-      const portR = 5 * k;
-      const portHitR = 12 * k;
-      for (const id of portIds) {
-        const node = this.nodeById[id];
-        if (!node || node.hidden) continue;
-        for (const side of ['top', 'right', 'bottom', 'left']) {
-          const [px, py] = S.sideAnchor(node, side, 0);
-          const active = (this.drag && this.drag.node === node.id && this.drag.side === side)
-            || (this.connectFrom && this.connectFrom.node === node.id && this.connectFrom.side === side);
-          parts.push(`<circle class="port-hit" data-port="${side}" data-node="${node.id}" cx="${px}" cy="${py}" r="${portHitR}"/>`);
-          parts.push(`<circle class="port${active ? ' on' : ''}" data-port="${side}" data-node="${node.id}" cx="${px}" cy="${py}" r="${portR}" stroke-width="${1.5 * k}"/>`);
-        }
-      }
-    }
-    if (this.drag && this.drag.kind === 'marquee') {
-      const { x0, y0, x1, y1 } = this.drag;
-      parts.push(`<rect class="marquee-rect" x="${Math.min(x0, x1)}" y="${Math.min(y0, y1)}" width="${Math.abs(x1 - x0)}" height="${Math.abs(y1 - y0)}" stroke-width="${k}"/>`);
-    }
-    if (this.drag && this.drag.kind === 'connect' && this.drag.to) {
-      const [ax, ay] = this.drag.from;
-      parts.push(`<path class="outline" d="M${ax} ${ay} L${this.drag.to[0]} ${this.drag.to[1]}" stroke-width="${2 * k}" stroke-dasharray="${6 * k} ${4 * k}"/>`);
-    }
-    return parts.join('');
-  }
-
   /* ---------------------------------------------------------------- view */
   fit(force) {
     if (force === null) return;
@@ -662,6 +588,11 @@ export class Editor {
     this.pan.x += (after[0] - before[0]) * this.zoom;
     this.pan.y += (after[1] - before[1]) * this.zoom;
     this.render({ viewport: true, overlay: true });
+  }
+
+  panBy(dx, dy) {
+    this.pan = { x: this.pan.x + dx, y: this.pan.y + dy };
+    this.svg.style.transform = `translate(${this.pan.x}px, ${this.pan.y}px)`;
   }
 
   toScene(clientX, clientY) {
@@ -882,6 +813,9 @@ export class Editor {
     };
     const onBlur = () => finish(true);
     const onKey = (e) => {
+      // Save, export and the command search are the app's own: keep the text, then let them through.
+      const ours = (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && ['s', 'e', 'k'].includes(e.key.toLowerCase());
+      if (ours && !e.isComposing) { finish(true, true); return; }
       e.stopPropagation();
       if (e.key === 'Escape') { e.preventDefault(); finish(false, true); }
       if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); finish(true, true); }
@@ -905,14 +839,8 @@ export class Editor {
 
   setIssues(issues) {
     this.issues = (issues || []).filter((i) => i.code !== 'empty');
-    const box = document.getElementById('issues');
-    const errors = this.issues.filter((i) => i.severity === 'error').length;
-    box.classList.toggle('bad', errors > 0);
-    if (!this.issues.length) { box.textContent = ''; box.title = ''; return; }
-    const label = getLang() === 'zh' ? `版面提示 ${this.issues.length}` : `${this.issues.length} layout notes`;
-    box.textContent = label;
-    box.title = this.issues.map((i) => say(i.message)).join('\n');
-    announce(label, 'polite');
+    drawIssues(this);
+    announceIssues(this);
   }
 
   /* --------------------------------------------------------------- events */
@@ -947,7 +875,8 @@ export class Editor {
       }
       if (handle && this.selection.size === 1) {
         const node = (this.scene.nodes || []).find((n) => n.id === [...this.selection][0]);
-        this.drag = { kind: handle === 'rotate' ? 'rotate' : 'resize', handle, node, start: { ...node }, origin: [x, y], before: this.snapshot() };
+        const spot = rotateSpot(this.scene, node, this.zoom);
+        this.drag = { kind: handle === 'rotate' ? 'rotate' : 'resize', handle, node, spot, start: { ...node }, origin: [x, y], before: this.snapshot() };
         capture();
         return;
       }
@@ -1047,7 +976,9 @@ export class Editor {
       if (d.kind === 'rotate') {
         const n = d.node;
         const [cx, cy] = S.center(n);
-        let deg = (Math.atan2(y - cy, x - cx) * 180) / Math.PI + 90;
+        // The handle can be above or below the object, so count from where it was taken.
+        const swept = Math.atan2(y - cy, x - cx) - Math.atan2(d.origin[1] - cy, d.origin[0] - cx);
+        let deg = (d.start.rotation || 0) + (swept * 180) / Math.PI;
         if (e.shiftKey) deg = Math.round(deg / 15) * 15;
         n.rotation = Math.round(((deg % 360) + 360) % 360);
         if (n.rotation === 0) delete n.rotation;
@@ -1104,9 +1035,7 @@ export class Editor {
             this.connectFrom = { node: d.node, side: d.side };
             this.selection.clear();
             this.selection.add(d.node);
-            const node = this.byId(d.node);
-            const label = (node?.text || '').split('\n')[0] || d.node;
-            status(t('connect.pickTarget', { name: label }));
+            status(t('connect.pickTarget', { name: endName(this.scene, d.node) }));
             this.render({ overlay: true, props: true, layersSelection: true });
           }
         } else {
@@ -1165,47 +1094,12 @@ export class Editor {
         this.scheduleFrame();
       } else {
         e.preventDefault();
-        this.pan.x -= e.deltaX;
-        this.pan.y -= e.deltaY;
-        this.svg.style.transform = `translate(${this.pan.x}px, ${this.pan.y}px)`;
+        this.panBy(-e.deltaX, -e.deltaY);
       }
     }, { passive: false });
 
-    wrap.addEventListener('keydown', (e) => {
-      if (e.isComposing || this.drag) return;
-      const mod = e.metaKey || e.ctrlKey;
-      if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? this.redo() : this.undo(); return; }
-      if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); this.redo(); return; }
-      if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); this.duplicate(); return; }
-      if (mod && e.key.toLowerCase() === 'a') {
-        e.preventDefault();
-        for (const n of this.scene.nodes) if (!n.locked && !n.hidden && (n.type !== 'note' || this.showNotes)) this.selection.add(n.id);
-        this.render({ overlay: true, props: true, layersSelection: true });
-        return;
-      }
-      if (mod && e.key.toLowerCase() === 'g') { e.preventDefault(); e.shiftKey ? this.ungroup() : this.group(); return; }
-      if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); this.remove([...this.selection]); return; }
-      if (e.key === 'Escape') { this.connectFrom = null; this.selection.clear(); this.setTool('select'); return; }
-      if (e.key === 'Enter' && this.selection.size === 1) { e.preventDefault(); this.editText([...this.selection][0]); return; }
-      if (['v', 'c', 't', 'n'].includes(e.key.toLowerCase()) && !mod) {
-        this.setTool({ v: 'select', c: 'connect', t: 'text', n: 'note' }[e.key.toLowerCase()]);
-        return;
-      }
-      if (e.key.startsWith('Arrow')) {
-        const step = e.shiftKey ? 10 : 1;
-        const dx = (e.key === 'ArrowRight' ? step : 0) - (e.key === 'ArrowLeft' ? step : 0);
-        const dy = (e.key === 'ArrowDown' ? step : 0) - (e.key === 'ArrowUp' ? step : 0);
-        const nodes = this.movingNodes();
-        if (!nodes.length) return;
-        e.preventDefault();
-        this.change(
-          () => { for (const n of nodes) { n.x += dx; n.y += dy; } },
-          undefined,
-          { dirtyNodes: nodes.map((n) => n.id), overlay: true, propsCoords: true },
-        );
-      }
-    });
-
+    setupKeys(this);
+    setupIssues(this);
     for (const b of document.querySelectorAll('#toolbar button[data-tool]')) {
       b.addEventListener('click', () => this.setTool(b.dataset.tool));
     }
@@ -1214,17 +1108,15 @@ export class Editor {
     document.getElementById('zoom-in').addEventListener('click', () => this.setZoom(this.zoom * 1.2));
     document.getElementById('zoom-out').addEventListener('click', () => this.setZoom(this.zoom / 1.2));
     document.getElementById('zoom-fit').addEventListener('click', () => { this.fit(); this.render({ viewport: true, overlay: true }); });
-    document.getElementById('add-shape').addEventListener('change', (e) => {
-      if (e.target.value) this.addNode(e.target.value);
+    const addFrom = (id, add) => document.getElementById(id).addEventListener('change', (e) => {
+      const { value } = e.target;
       e.target.value = '';
+      if (!value) return;
+      this.wrap.focus();   // the next keys are for the new object, not for the menu
+      add(value);
     });
-    document.getElementById('add-icon').addEventListener('change', (e) => {
-      if (e.target.value) this.addNode('icon', undefined, e.target.value);
-      e.target.value = '';
-    });
-    document.getElementById('issues').addEventListener('click', () => {
-      if (this.issues && this.issues.length) status(this.issues.map((i) => say(i.message)).join('  ·  '));
-    });
+    addFrom('add-shape', (type) => this.addNode(type));
+    addFrom('add-icon', (icon) => this.addNode('icon', undefined, icon));
     window.addEventListener('resize', () => { if (this.fitted) this.fit(); this.render({ viewport: true, overlay: true }); });
     on(EVENTS.TAB, (e) => { if (e.detail === 'draw' && this.needsFit) { this.fit(); this.render({ viewport: true, overlay: true }); } });
     this.wrap.addEventListener('dragover', (e) => e.preventDefault());

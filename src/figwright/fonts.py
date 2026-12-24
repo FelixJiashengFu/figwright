@@ -104,11 +104,36 @@ def name_chinese_font(svg: str) -> str:
     return ElementTree.tostring(root, encoding="unicode")
 
 
+def thicken_chinese(fig) -> None:
+    """Make bold Chinese text in a Matplotlib figure look bold in a picture.
+
+    Matplotlib leaves a face without a bold cut as it is, next to Latin letters that
+    are bold. The whole line is drawn regular with a thicker outline instead. Not for
+    SVG: outlined text is written as shapes there, and a browser thickens it anyway.
+    """
+    from matplotlib import patheffects
+    from matplotlib.text import Text
+
+    for text in fig.findobj(Text):
+        if text.get_weight() in ("bold", 600, 700, 800, 900) and _CHINESE_RUN.search(text.get_text()):
+            text.set_weight("normal")
+            text.set_path_effects([patheffects.withStroke(linewidth=_BOLD_EM * text.get_fontsize(), foreground=text.get_color())])
+
+
 def name_east_asian_font(xml) -> None:
-    """Name the Chinese face next to every Latin face in a piece of PowerPoint XML."""
+    """Name the Chinese face next to every Latin face in a piece of PowerPoint XML.
+
+    The titles of a chart name no face at all. PowerPoint gives them the Latin face
+    of the chart but not its Chinese one, so they get both by name.
+    """
     from pptx.oxml import parse_xml
     from pptx.oxml.ns import nsdecls, qn
 
+    named = [latin.get("typeface") for latin in xml.iter(qn("a:latin"))]
+    if named:
+        for props in xml.iter(qn("a:rPr"), qn("a:defRPr")):
+            if props.find(qn("a:latin")) is None:
+                props.get_or_add_latin().set("typeface", named[0])
     for latin in xml.iter(qn("a:latin")):
         following = latin.getnext()
         if following is None or following.tag != qn("a:ea"):

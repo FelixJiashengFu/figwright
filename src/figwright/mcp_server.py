@@ -126,6 +126,20 @@ def load_scene_file(path_text: str) -> dict:
     return normalize_scene(obj)
 
 
+def open_table(path_text: str, sheet: str = "") -> tuple[Any, dict]:
+    """A table file, or a saved chart project with the chart it was saved as: ``(table, {"spec", "theme", "notes", "sheets"})``."""
+    from . import chart_project, plot
+
+    name, raw = Path(path_text).name, read_input(path_text)
+    if chart_project.is_project(name, raw):
+        if sheet:
+            raise ValueError("A chart project holds one table. Use 'sheet' with a workbook.")
+        df, project = chart_project.loads(raw)
+        return df, {"spec": project["spec"], "theme": project["theme"], "notes": [], "sheets": []}
+    df, read = plot.read_table(name, raw, sheet=sheet or None)
+    return df, {"spec": {}, "theme": "", "notes": read["notes"], "sheets": plot.sheet_names(name, raw)}
+
+
 def preview(scene: dict) -> Image:
     from .render import render_png
     from .scene import scene_bounds
@@ -142,7 +156,7 @@ def save_figure(scene: dict, name: str, fmt: str, dpi: float = 300.0, width_mm: 
     fmt = fmt.lower().lstrip(".")
     notes: list[str] = []
     if fmt == "svg":
-        data: bytes | str = render_svg(scene)
+        data: bytes | str = render_svg(scene, width_mm=width_mm)
     elif fmt == "json":
         data = json.dumps({"app": "figwright", "version": __version__, "scene": scene}, ensure_ascii=False, indent=1)
     elif fmt == "html":
@@ -150,7 +164,7 @@ def save_figure(scene: dict, name: str, fmt: str, dpi: float = 300.0, width_mm: 
     elif fmt == "pptx":
         from .export_pptx import scene_to_pptx
 
-        data, notes = scene_to_pptx(scene, disclosure=export_share.disclosure(scene, lang))
+        data, notes = scene_to_pptx(scene, disclosure=export_share.disclosure(scene, lang), width_mm=width_mm)
     elif fmt in ("png", "jpg", "jpeg", "tif", "tiff", "webp", "pdf"):
         data, info = export_share.export_raster(scene, fmt, dpi=dpi, width_mm=width_mm)
         notes = [info["note"]] if info.get("note") else []
@@ -301,7 +315,7 @@ def build_server() -> Any:
 
     @server.tool(
         title="Save a figure in another format",
-        description="Convert a Figwright figure to PPTX (editable shapes), SVG, PNG, TIFF, JPEG, WebP or PDF. width_mm takes a journal column width, e.g. 89 for single column, 183 for double.",
+        description="Convert a Figwright figure to PPTX (editable shapes), SVG, PNG, TIFF, JPEG, WebP or PDF. width_mm takes a journal column width, e.g. 89 for single column, 183 for double; it sets the size of every format except JSON and HTML.",
         structured_output=False,
     )
     @expected
@@ -321,7 +335,12 @@ def build_server() -> Any:
             "Turn a CSV, TSV, XLSX or JSON table into a chart with the statistics a paper needs "
             "(error bars, group comparison with significance brackets, regression fit), including Kaplan-Meier "
             "survival curves (log-rank, hazard ratio, risk table), dose-response fits (EC50/IC50) and forest plots. "
-            "Describe the chart in words with 'ask', or give an explicit spec. "
+            "Describe the chart in words with 'ask', or give an explicit spec: {'kind', 'x', 'y': [columns], 'group', 'title', 'error', 'stats', 'fit', 'logx', ...}. "
+            "kind 'survival': x = follow-up time, y = [event column], group = arm; 'event_value' names the value that means the event happened "
+            "when the column is not coded 1 = event, 0 = censored; 'at_risk' false leaves out the risk table. "
+            "kind 'dose': x = dose as measured, y = [response], 'fit' draws the four-parameter curve and 'logx' false makes the dose axis linear. "
+            "kind 'forest': x = study label, y = [estimate, lower limit, upper limit] in that order, 'logx' true for ratios (RR, OR, HR), 'fit' true pools the studies. "
+            "A saved .fwchart.json project opens with its own table, spec and theme; what you pass is applied on top. "
             "Use 'sheet' to pick any Excel worksheet listed in describe_table's 'sheets' output. "
             "Supports declarative row/group filtering via 'filters' (or spec['filters']): "
             "[{'column': col, 'op': 'in'|'not_in', 'values': [...]}, "
@@ -335,25 +354,27 @@ def build_server() -> Any:
         from . import plot
         from .generate import suggest_plot
 
-        df = plot.load_table(Path(table_file).name, read_input(table_file), sheet=sheet or None)
-        use = dict(spec or {})
+        df, opened = open_table(table_file, sheet)
+        theme = theme or opened["theme"]
+        use = {**opened["spec"], **(spec or {})}
         if filters:
             use["filters"] = [*list(use.get("filters") or []), *list(filters)]
         if ask:
             use, _info = suggest_plot(ask, plot.describe(df), use or None)
         fmt = format.lower().lstrip(".")
-        if fmt not in ("svg", "png", "pdf", "pptx"):
-            raise ValueError("Charts can be saved as svg, png, pdf or pptx.")
+        if fmt not in ("svg", "png", "tif", "tiff", "pdf", "pptx"):
+            raise ValueError("Charts can be saved as svg, png, tiff, pdf or pptx.")
         data, info = plot.render_plot(df, use, theme or None, "svg" if fmt == "pptx" else fmt, dpi=dpi)
+        info["notes"] = opened["notes"] + (info.get("notes") or [])
         if fmt == "pptx":
             from .export_pptx import plot_to_pptx
 
             data, notes = plot_to_pptx(df, use, theme or None, caption=plot.caption(info, lang))
             path = write_output(data, name or Path(table_file).stem, ".pptx")
-            return result(path, None, (info.get("notes") or []) + notes, spec=info["spec"], caption=plot.caption(info, lang), filter=info.get("filter"))
+            return result(path, None, info["notes"] + notes, spec=info["spec"], caption=plot.caption(info, lang), filter=info.get("filter"))
         path = write_output(data, name or Path(table_file).stem, "." + fmt)
         report = {"saved": str(path), "bytes": path.stat().st_size, "spec": info["spec"], "caption": plot.caption(info, lang)}
-        if info.get("notes"):
+        if info["notes"]:
             report["notes"] = info["notes"]
         if info.get("filter", {}).get("active"):
             report["filter"] = info["filter"]
@@ -368,15 +389,19 @@ def build_server() -> Any:
 
     @server.tool(
         title="Describe a table",
-        description="The columns of a table file, their types and a few example values, so a chart can be asked for by column name. For Excel workbooks, returns 'sheets' and accepts an optional 'sheet' name to inspect any worksheet.",
+        description="The columns of a table file, their types and a few example values, so a chart can be asked for by column name. For Excel workbooks, returns 'sheets' and accepts an optional 'sheet' name to inspect any worksheet. For a saved .fwchart.json project it also returns the chart's theme and spec.",
     )
     @expected
     def describe_table(table_file: str, sheet: str = "") -> str:
         from . import plot
 
-        raw = read_input(table_file)
-        df = plot.load_table(Path(table_file).name, raw, sheet=sheet or None)
-        return json.dumps({"rows": len(df), "columns": plot.describe(df), "sheets": plot.sheet_names(Path(table_file).name, raw)}, ensure_ascii=False, indent=1, default=str)
+        df, opened = open_table(table_file, sheet)
+        about = {"rows": len(df), "columns": plot.describe(df), "sheets": opened["sheets"]}
+        if opened["notes"]:
+            about["notes"] = opened["notes"]
+        if opened["spec"]:
+            about["chart"] = {"theme": opened["theme"], "spec": opened["spec"]}
+        return json.dumps(about, ensure_ascii=False, indent=1, default=str)
 
     @server.tool(
         title="Trace a picture into vector shapes",

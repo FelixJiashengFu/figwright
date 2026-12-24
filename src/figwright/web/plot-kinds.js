@@ -19,16 +19,34 @@ export function hasOwnFields(kind) { return OWN.includes(kind); }
 export function kindPatch(from, to) {
   if (!hasOwnFields(from) && !hasOwnFields(to)) return { kind: to };
   const cleared = Object.fromEntries(['x', 'y', 'group', 'label', 'error', 'stats', 'fit', 'logx', 'logy',
-    'at_risk', 'event_value', 'colors', 'xlabel', 'ylabel'].map((key) => [key, undefined]));
+    'at_risk', 'event_value', 'colors', 'xlabel', 'ylabel', 'limits'].map((key) => [key, undefined]));
   return { ...cleared, kind: to };
 }
 
-/** Append the fields for one of these charts. `kit` holds the panel's own row, select and set helpers. */
-export function ownFields(box, { spec, names, numeric, row, select, set, table, errors }) {
+/**
+ * What changes when one of a forest plot's three columns (0 estimate, 1 lower
+ * limit, 2 upper limit) is chosen. A set that is not complete is kept in place in
+ * `limits`, which only this page reads: a column must not slide into another role
+ * because the one before it is still empty. Setting one of three back to automatic
+ * lets the server match them all again.
+ */
+export function forestColumns(spec, role, value) {
+  const now = spec.limits || [0, 1, 2].map((i) => spec.y?.[i] || null);
+  const restart = !value && now.every(Boolean);
+  const next = now.map((column, i) => (i === role ? value : column === value ? null : column));
+  if (restart || !next.some(Boolean)) return { y: [], limits: undefined };
+  return next.every(Boolean) ? { y: next, limits: undefined } : { y: [], limits: next };
+}
+
+/**
+ * Append the fields for one of these charts. The other arguments are the panel's own
+ * helpers; `hold` keeps a change without drawing, for a choice that is not complete.
+ */
+export function ownFields(box, { spec, names, numeric, row, select, set, hold, table, errors }) {
   const zh = getLang() === 'zh';
   const say = (cn, en) => (zh ? cn : en);
   const auto = say('自动', 'auto');
-  const [y, low, high] = spec.y || [];
+  const [y] = spec.y || [];
   const pick = (key, label, list, value, patch, blank = auto) =>
     box.append(row(key, label, select(list, value, (v) => set(patch(v || null)), null, blank)));
   const check = (key, label, on, patch) => {
@@ -43,9 +61,11 @@ export function ownFields(box, { spec, names, numeric, row, select, set, table, 
     pick('x', say('随访时间', 'Time'), numeric.filter((n) => n !== y), spec.x, (v) => ({ x: v }));
     pick('y', say('事件状态', 'Event'), names.filter((n) => n !== spec.x), y, (v) => ({ y: v ? [v] : [], event_value: null }));
     const values = table.filter_options?.[y]?.values || [];
+    const read = spec.coding?.event || [];
     if ((values.length > 1 && values.length <= 12) || spec.event_value) {
       pick('event_value', say('表示事件的值', 'Event value'), [...new Set([...values, spec.event_value].filter(Boolean))],
-        spec.event_value, (v) => ({ event_value: v }));
+        spec.event_value, (v) => ({ event_value: v }),
+        read.length ? say(`自动（${read.join('、')}）`, `auto (${read.join(', ')})`) : auto);
     }
     group(say('分组', 'Group'));
     check('stats', say('Log-rank 检验和风险比', 'Log-rank test and hazard ratio'), spec.stats !== false, (v) => ({ stats: v }));
@@ -62,11 +82,15 @@ export function ownFields(box, { spec, names, numeric, row, select, set, table, 
     check('points', say('显示每个重复', 'Show every replicate'), spec.points !== false, (v) => ({ points: v }));
     check('logx', say('剂量取对数轴', 'Log dose axis'), spec.logx !== false, (v) => ({ logx: v }));
   } else {
-    const limits = (i) => (v) => { const next = [y, low, high]; next[i] = v; return { y: next.filter(Boolean) }; };
-    pick('x', say('研究名称', 'Study'), names.filter((n) => !(spec.y || []).includes(n)), spec.x, (v) => ({ x: v }));
-    pick('y', say('估计值', 'Estimate'), numeric, y, limits(0));
-    pick('low', say('95% CI 下限', 'Lower limit'), numeric, low, limits(1));
-    pick('high', say('95% CI 上限', 'Upper limit'), numeric, high, limits(2));
+    const chosen = spec.limits || spec.y || [];
+    pick('x', say('研究名称', 'Study'), names.filter((n) => !chosen.includes(n)), spec.x, (v) => ({ x: v }));
+    for (const [role, key, label] of [[0, 'y', say('估计值', 'Estimate')], [1, 'low', say('95% CI 下限', 'Lower limit')], [2, 'high', say('95% CI 上限', 'Upper limit')]]) {
+      box.append(row(key, label, select(numeric, chosen[role], (v) => {
+        const patch = forestColumns(spec, role, v || null);
+        (patch.limits ? hold : set)(patch);
+      }, null, spec.limits ? say('请选择', 'choose') : auto)));
+    }
+    if (spec.limits) box.append(el('p', { class: 'note', text: say('三列都选好后才会画图。', 'The chart is drawn once all three columns are chosen.') }));
     group(say('亚组', 'Subgroup'));
     check('fit', say('随机效应合并', 'Random-effects pooling'), Boolean(spec.fit), (v) => ({ fit: v }));
     check('logx', say('比值，用对数轴（RR、OR、HR）', 'Ratio on a log axis (RR, OR, HR)'), Boolean(spec.logx), (v) => ({ logx: v }));

@@ -21,19 +21,27 @@ import zipfile
 import zlib
 from typing import Any
 
-from .fonts import CHINESE
+from .fonts import CHINESE, thicken_chinese
+from .plot_filters import (
+    MAX_ROWS,
+    PlotError,
+    apply_filters,
+    describe_filter,
+    filter_options,  # noqa: F401 - used as plot.filter_options
+    is_number,
+    normalize_filters,
+    parse_filter_expr,  # noqa: F401 - used as plot.parse_filter_expr
+)
+from .table_header import LOOK, find_header, footnotes, left_out, text_rows
 from .themes import get_theme, label_color
 
 KINDS = ("bar", "line", "scatter", "box", "violin", "hist", "heatmap", "pie", "volcano", "survival", "dose", "forest")
 ERRORS = ("sd", "sem", "ci95")
 PALETTES = ("theme", "okabe", "viridis", "mono")
-FILTER_OPS = ("in", "not_in", "range", "top_n")
-MAX_FILTERS = 20
 MAX_BYTES = 20 * 1024 * 1024
 MAX_UNZIPPED_BYTES = 40 * 1024 * 1024
 MAX_ZIP_ENTRIES = 1000
 _ZIP_CHUNK_BYTES = 64 * 1024
-MAX_ROWS = 200_000
 MAX_COLS = 200
 MAX_LINE_GROUPS = 12
 MAX_PNG_PIXELS = 80_000_000
@@ -43,10 +51,6 @@ _READY = False
 _FONTS = ["Arial", "Helvetica", "Liberation Sans", "DejaVu Sans", *CHINESE]
 _OKABE = ["#0072b2", "#e69f00", "#009e73", "#cc79a7", "#56b4e9", "#d55e00", "#f0e442", "#000000"]
 _MONO = ["#1f2937", "#6b7280", "#9ca3af", "#374151", "#d1d5db", "#111827"]
-
-
-class PlotError(ValueError):
-    """The table or the spec cannot be plotted; the message is for the user."""
 
 
 def _setup() -> None:
@@ -105,6 +109,14 @@ def _check_xlsx_zip(data: bytes) -> None:
 
 def load_table(filename: str, data: bytes, sheet: str | int | None = None):
     """Read CSV / TSV / Excel / JSON into a DataFrame."""
+    return read_table(filename, data, sheet)[0]
+
+
+def read_table(filename: str, data: bytes, sheet: str | int | None = None, header: int | None = None) -> tuple[Any, dict]:
+    """Read a table and say how: ``(DataFrame, {"header_row": 1-based row or None, "notes": [...]})``.
+
+    ``header`` names the header row; without it, a title above the header is recognised.
+    """
     import pandas as pd
 
     if len(data) > MAX_BYTES:
@@ -113,18 +125,40 @@ def load_table(filename: str, data: bytes, sheet: str | int | None = None):
     try:
         if name.endswith((".xlsx", ".xlsm")):
             _check_xlsx_zip(data)
-            df = pd.read_excel(io.BytesIO(data), sheet_name=sheet if sheet not in (None, "") else 0, engine="openpyxl", nrows=MAX_ROWS + 1, keep_default_na=False, na_values=[""])
+            options = {"sheet_name": sheet if sheet not in (None, "") else 0, "keep_default_na": False, "na_values": [""]}
+            with pd.ExcelFile(io.BytesIO(data), engine="openpyxl") as book:
+                top = pd.read_excel(book, header=None, nrows=max(LOOK, header or 0), **options)
+                rows = top.astype(object).where(top.notna(), None).to_numpy(dtype=object).tolist()
+                at = _header_at(rows, header)
+                df = _clean(pd.read_excel(book, header=at, nrows=MAX_ROWS + 1, **options))
         elif name.endswith(".xls"):
             raise PlotError("Old .xls files are not supported; save the workbook as .xlsx or CSV.")
         elif name.endswith(".json"):
-            df = pd.read_json(io.BytesIO(data))
+            return _clean(pd.read_json(io.BytesIO(data))), {"header_row": None, "notes": []}
         else:
-            return parse_text_table(decode_text(data))
+            text = decode_text(data)
+            if "\x00" in text or text.lstrip().startswith("|"):
+                return parse_text_table(text), {"header_row": None, "notes": []}
+            found = text_rows(text, max(LOOK, header or 0))
+            rows = [row for _start, row in found]
+            at = _header_at(rows, header)
+            df = parse_text_table(text[found[at][0]:] if at else text)
     except PlotError:
         raise
     except Exception as exc:
         raise PlotError(f"The table could not be read ({type(exc).__name__}: {str(exc)[:160]}).") from exc
-    return _clean(df)
+    dropped = footnotes(df) if at else 0
+    if dropped:
+        df = _clean(df.iloc[:-dropped])
+    return df, {"header_row": at + 1, "notes": left_out(rows, at, dropped)}
+
+
+def _header_at(rows: list[list], header: int | None) -> int:
+    if header is None:
+        return find_header(rows)
+    if not 1 <= header <= len(rows):
+        raise PlotError(f"There is no row {header} to use as the header.")
+    return header - 1
 
 
 def sheet_names(filename: str, data: bytes) -> list[str]:
@@ -263,12 +297,6 @@ def _clean(df):
     return df.reset_index(drop=True)
 
 
-def is_number(series) -> bool:
-    import pandas as pd
-
-    return bool(pd.api.types.is_numeric_dtype(series)) and not bool(pd.api.types.is_bool_dtype(series))
-
-
 def describe(df) -> list[dict]:
     """Column summary for the UI and for the spec-writing model (a few example values, never the whole table)."""
     out = []
@@ -277,287 +305,6 @@ def describe(df) -> list[dict]:
         examples = [(round(float(v), 4) if is_number(df[c]) else str(v)[:40]) for v in s.head(4).tolist()]
         out.append({"name": c, "type": "number" if is_number(df[c]) else "text", "unique": int(s.nunique()), "rows": len(s), "examples": examples})
     return out
-
-
-def _format_value(v: Any, numeric: bool) -> str:
-    if numeric:
-        fv = float(v)
-        if fv.is_integer():
-            return str(int(fv))
-        return f"{fv:g}"
-    return str(v)
-
-
-def filter_options(df, max_values: int = 100) -> dict[str, dict]:
-    """Per-column filter metadata (distinct values for low/medium cardinality, min/max for numeric) for the UI."""
-    out: dict[str, dict] = {}
-    for c in df.columns:
-        s = df[c].dropna()
-        num = is_number(df[c])
-        entry: dict[str, Any] = {"type": "number" if num else "text", "unique": int(s.nunique())}
-        if num and len(s):
-            entry["min"] = float(s.min())
-            entry["max"] = float(s.max())
-        if 0 < entry["unique"] <= max_values:
-            raw_vals = s.tolist()
-            entry["values"] = list(dict.fromkeys(_format_value(v, num) for v in raw_vals))
-        out[c] = entry
-    return out
-
-
-def parse_filter_expr(expr: str) -> dict:
-    """Parse a CLI --filter expression into a raw filter rule dict."""
-    import json
-
-    text = (expr or "").strip()
-    if not text:
-        raise PlotError("Filter expression cannot be empty.")
-    if text.startswith("{"):
-        try:
-            obj = json.loads(text)
-        except ValueError as exc:
-            raise PlotError(f"Invalid filter JSON ({exc}).") from None
-        if not isinstance(obj, dict):
-            raise PlotError("A JSON filter must be an object.")
-        return obj
-    m = re.fullmatch(r"top:(\d+)(?::(.+))?", text, re.IGNORECASE)
-    if m:
-        return {"op": "top_n", "n": int(m.group(1)), "column": None, "by": m.group(2).strip() if m.group(2) else None}
-    m = re.fullmatch(r"([^:=!<>]+?):top:(\d+)(?::(.+))?", text, re.IGNORECASE)
-    if m:
-        return {"op": "top_n", "n": int(m.group(2)), "column": m.group(1).strip(), "by": m.group(3).strip() if m.group(3) else None}
-    m = re.fullmatch(r"([^=!<>]+?)!=(.+)", text)
-    if m:
-        vals = [v.strip() for v in m.group(2).split(",") if v.strip()]
-        return {"column": m.group(1).strip(), "op": "not_in", "values": vals}
-    m = re.fullmatch(r"([^=!<>]+?)>=(.+)", text)
-    if m:
-        try:
-            lo = float(m.group(2).strip())
-        except ValueError:
-            raise PlotError(f"Filter lower bound must be a number: {text!r}.") from None
-        return {"column": m.group(1).strip(), "op": "range", "min": lo, "max": None}
-    m = re.fullmatch(r"([^=!<>]+?)<=(.+)", text)
-    if m:
-        try:
-            hi = float(m.group(2).strip())
-        except ValueError:
-            raise PlotError(f"Filter upper bound must be a number: {text!r}.") from None
-        return {"column": m.group(1).strip(), "op": "range", "min": None, "max": hi}
-    m = re.fullmatch(r"([^=!<>]+?)(?:=|:)\s*([+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\.\.([+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)", text)
-    if m:
-        return {"column": m.group(1).strip(), "op": "range", "min": float(m.group(2)), "max": float(m.group(3))}
-    m = re.fullmatch(r"([^=!<>]+?)=(.+)", text)
-    if m:
-        vals = [v.strip() for v in m.group(2).split(",") if v.strip()]
-        return {"column": m.group(1).strip(), "op": "in", "values": vals}
-    raise PlotError(
-        f"Could not parse filter {text!r}. Use col=a,b, col!=a,b, col>=10, col<=50, col=10..50, top:20, col:top:6, or a JSON object."
-    )
-
-
-def _normalize_filters(raw_filters: Any, col, numeric: list[str]) -> list[dict]:
-    if raw_filters is None:
-        return []
-    if not isinstance(raw_filters, list):
-        raise PlotError("Filters must be a list of filter rules.")
-    if len(raw_filters) > MAX_FILTERS:
-        raise PlotError(f"At most {MAX_FILTERS} filters can be applied at once.")
-    out: list[dict] = []
-    aliases = {
-        "eq": "in", "equals": "in", "keep": "in", "include": "in",
-        "ne": "not_in", "neq": "not_in", "exclude": "not_in",
-        "between": "range", "bounds": "range", "gte": "min", "lte": "max",
-        "top": "top_n", "head": "top_n", "limit": "top_n",
-    }
-
-    def bound(val: Any, label: str, cname: str) -> float | None:
-        if val is None or val == "":
-            return None
-        if isinstance(val, bool):
-            raise PlotError(f"Range filter {label} on '{cname}' must be a number.")
-        try:
-            fv = float(val)
-        except (TypeError, ValueError, OverflowError):
-            raise PlotError(f"Range filter {label} on '{cname}' must be a number.") from None
-        if not math.isfinite(fv):
-            raise PlotError(f"Range filter {label} on '{cname}' must be a finite number.")
-        return fv
-
-    for item in raw_filters:
-        if not isinstance(item, dict):
-            raise PlotError("Each filter rule must be a JSON object.")
-        op = str(item.get("op") or "").lower().strip()
-        if not op:
-            if "values" in item or "value" in item:
-                op = "in"
-            elif "min" in item or "max" in item:
-                op = "range"
-            elif "n" in item:
-                op = "top_n"
-        op = aliases.get(op, op)
-        if op == "min":
-            item = {**item, "op": "range", "min": item.get("min", item.get("value")), "max": None}
-            op = "range"
-        elif op == "max":
-            item = {**item, "op": "range", "min": None, "max": item.get("max", item.get("value"))}
-            op = "range"
-        if op not in FILTER_OPS:
-            raise PlotError(f"Unknown filter operator {op!r}. Available: {', '.join(FILTER_OPS)}.")
-
-        if op in ("in", "not_in"):
-            raw_col = item.get("column")
-            if raw_col in (None, ""):
-                raise PlotError(f"Filter '{op}' requires a column name.")
-            cname = col(raw_col)
-            if cname is None:
-                continue
-            vals = item.get("values")
-            if vals is None and "value" in item:
-                vals = [item["value"]]
-            if isinstance(vals, (str, int, float)) and not isinstance(vals, bool):
-                vals = [vals]
-            if not isinstance(vals, (list, tuple)):
-                raise PlotError(f"Filter '{op}' on '{cname}' requires a list of values.")
-            clean_vals = list(dict.fromkeys(str(v) for v in vals if v is not None and str(v) != ""))
-            if not clean_vals:
-                raise PlotError(f"Filter '{op}' on '{cname}' needs at least one value.")
-            out.append({"column": cname, "op": op, "values": clean_vals})
-        elif op == "range":
-            raw_col = item.get("column")
-            if raw_col in (None, ""):
-                raise PlotError("Filter 'range' requires a column name.")
-            cname = col(raw_col)
-            if cname is None:
-                continue
-            if cname not in numeric:
-                raise PlotError(f"Range filter requires a numeric column, but '{cname}' is text.")
-            lo = bound(item.get("min"), "min", cname)
-            hi = bound(item.get("max"), "max", cname)
-            if lo is None and hi is None:
-                raise PlotError(f"Range filter on '{cname}' needs a min or max value.")
-            if lo is not None and hi is not None and lo > hi:
-                raise PlotError(f"Range filter on '{cname}' has min ({lo:g}) greater than max ({hi:g}).")
-            out.append({"column": cname, "op": "range", "min": lo, "max": hi})
-        elif op == "top_n":
-            raw_n = item.get("n")
-            if isinstance(raw_n, bool) or raw_n is None:
-                raise PlotError(f"Filter 'top_n' requires a positive integer n (1–{MAX_ROWS:,}).")
-            try:
-                nf = float(raw_n)
-            except (TypeError, ValueError, OverflowError):
-                raise PlotError(f"Filter 'top_n' requires a positive integer n (1–{MAX_ROWS:,}).") from None
-            if not math.isfinite(nf) or not nf.is_integer() or not 1 <= int(nf) <= MAX_ROWS:
-                raise PlotError(f"Filter 'top_n' requires a positive integer n (1–{MAX_ROWS:,}).")
-            n_val = int(nf)
-            raw_col = item.get("column")
-            cname = col(raw_col) if raw_col not in (None, "") else None
-            if raw_col not in (None, "") and cname is None:
-                continue
-            raw_by = item.get("by")
-            by_name = col(raw_by) if raw_by not in (None, "") else None
-            if raw_by not in (None, "") and by_name is None:
-                continue
-            if by_name is not None and by_name not in numeric:
-                raise PlotError(f"Filter 'top_n' sort column '{by_name}' must be numeric.")
-            out.append({"op": "top_n", "n": n_val, "column": cname, "by": by_name})
-    return out
-
-
-def _describe_filter(rule: dict) -> str:
-    op = rule["op"]
-    if op in ("in", "not_in"):
-        vals = rule["values"]
-        shown = ", ".join(vals[:5]) + (f", … (+{len(vals) - 5})" if len(vals) > 5 else "")
-        verb = "in" if op == "in" else "not in"
-        return f"{rule['column']} {verb} [{shown}]"
-    if op == "range":
-        lo, hi = rule["min"], rule["max"]
-        if lo is not None and hi is not None:
-            return f"{lo:g} ≤ {rule['column']} ≤ {hi:g}"
-        if lo is not None:
-            return f"{rule['column']} ≥ {lo:g}"
-        return f"{rule['column']} ≤ {hi:g}"
-    n, cname, by = rule["n"], rule.get("column"), rule.get("by")
-    target = cname or "rows"
-    return f"top {n} {target}" + (f" by {by}" if by else "")
-
-
-def apply_filters(df, spec: dict) -> tuple[Any, dict]:
-    """Apply canonical spec['filters'] using structured pandas Series operations."""
-    import pandas as pd
-
-    total = len(df)
-    filters = spec.get("filters") or []
-    if not filters:
-        return df, {"total_rows": total, "kept_rows": total, "rules": [], "active": False}
-
-    sub = df
-    rules = [_describe_filter(rule) for rule in filters]
-    for rule in filters:
-        op = rule["op"]
-        if op in ("in", "not_in"):
-            cname = rule["column"]
-            series = sub[cname]
-            str_vals = set(rule["values"])
-            present = series.notna()
-            if is_number(series):
-                num_vals: set[float] = set()
-                for v in str_vals:
-                    try:
-                        fv = float(v)
-                        if math.isfinite(fv):
-                            num_vals.add(fv)
-                    except ValueError:
-                        pass
-                formatted = series.where(~present, series.map(lambda v: _format_value(v, True) if pd.notna(v) else ""))
-                matched = present & (series.isin(num_vals) | series.astype(str).isin(str_vals) | formatted.isin(str_vals))
-            else:
-                matched = present & series.astype(str).isin(str_vals)
-            sub = sub[matched] if op == "in" else sub[~matched]
-        elif op == "range":
-            cname = rule["column"]
-            vals = pd.to_numeric(sub[cname], errors="coerce")
-            mask = vals.notna()
-            if rule["min"] is not None:
-                mask = mask & (vals >= rule["min"])
-            if rule["max"] is not None:
-                mask = mask & (vals <= rule["max"])
-            sub = sub[mask]
-        elif op == "top_n":
-            n = rule["n"]
-            cname = rule.get("column")
-            by = rule.get("by")
-            if cname is None:
-                if by is not None:
-                    scores = pd.to_numeric(sub[by], errors="coerce")
-                    valid = sub[scores.notna()]
-                    top_idx = scores.loc[valid.index].nlargest(n).index
-                    sub = sub.loc[top_idx]
-                else:
-                    sub = sub.head(n)
-            else:
-                present = sub[cname].notna()
-                num_col = is_number(sub[cname])
-                labels = sub.loc[present, cname].map(lambda v, _n=num_col: _format_value(v, _n))
-                if len(labels):
-                    first_order = {lab: idx for idx, lab in enumerate(dict.fromkeys(labels.tolist()))}
-                    if by is not None:
-                        vals = pd.to_numeric(sub.loc[present, by], errors="coerce")
-                        scores = vals.groupby(labels, sort=False).mean().dropna()
-                        ranked = sorted(scores.index.tolist(), key=lambda k: (-float(scores[k]), first_order[k]))
-                    else:
-                        counts = labels.value_counts(sort=False)
-                        ranked = sorted(counts.index.tolist(), key=lambda k: (-int(counts[k]), first_order[k]))
-                    keep_cats = set(ranked[:n])
-                    all_labels = sub[cname].map(lambda v, _n=num_col: _format_value(v, _n) if pd.notna(v) else "")
-                    sub = sub[present & all_labels.isin(keep_cats)]
-                else:
-                    sub = sub.iloc[0:0]
-        if sub.empty:
-            raise PlotError(f"No rows match the active filters ({'; '.join(rules)}). Adjust or clear the filters.")
-
-    return sub.reset_index(drop=True), {"total_rows": total, "kept_rows": len(sub), "rules": rules, "active": True}
 
 
 def normalize_spec(spec: Any, df) -> dict:
@@ -692,7 +439,7 @@ def normalize_spec(spec: Any, df) -> dict:
     error = str(spec.get("error") or "none").lower() if "error" in spec else ("sem" if kind in ("bar", "line") else "none")
     palette = str(spec.get("palette") or "theme").lower()
     test = str(spec.get("test") or "parametric").lower()
-    filters = _normalize_filters(spec.get("filters"), col, numeric)
+    filters = normalize_filters(spec.get("filters"), col, numeric)
     return {
         "kind": kind,
         "x": x,
@@ -1297,7 +1044,8 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
             part = sub if g is None else sub[sub[spec["group"]].astype(str) == g]
             ax.hist(part[x].to_numpy(dtype=float), bins=edges_all, color=colors[i], alpha=0.8 if g is None else 0.55, edgecolor=t["bg"], linewidth=lw or 0.6, label=g, zorder=2)
         ax.set_xlabel(xlabel or x)
-        ax.set_ylabel(ylabel or "Count")
+        chinese = any(re.search("[\u3400-\u9fff]", text) for text in [t for t in (spec["title"], xlabel) if t] or [x])
+        ax.set_ylabel(ylabel or ("频数" if chinese else "Count"))
         if spec["group"]:
             ax.legend(frameon=False, fontsize=fs - 1)
 
@@ -1432,11 +1180,13 @@ def render_plot(df, spec: dict, theme: str | None = None, fmt: str = "svg", dpi:
     """Draw the chart. Returns ``(image bytes, info)`` where info carries statistics and notes."""
     spec = normalize_spec(spec, df)
     filtered_df, filter_meta = apply_filters(df, spec)
-    if fmt not in ("svg", "png", "pdf"):
-        raise PlotError("Charts can be saved as svg, png or pdf.")
-    if fmt == "png":
+    fmt = {"tif": "tiff"}.get(fmt, fmt)
+    if fmt not in ("svg", "png", "tiff", "pdf"):
+        raise PlotError("Charts can be saved as svg, png, tiff or pdf.")
+    bitmap = fmt in ("png", "tiff")
+    if bitmap:
         if not math.isfinite(dpi) or not 1 <= dpi <= 1200:
-            raise PlotError("Chart PNG resolution must be between 1 and 1200 DPI.")
+            raise PlotError("The chart resolution must be between 1 and 1200 DPI.")
         width, height = (spec[key] * dpi for key in ("width", "height"))
         if width * height > MAX_PNG_PIXELS or max(width, height) > 16000:
             raise PlotError("The chart would exceed 80 megapixels or 16000 pixels on one side. Reduce the DPI or chart dimensions.")
@@ -1451,14 +1201,17 @@ def render_plot(df, spec: dict, theme: str | None = None, fmt: str = "svg", dpi:
         try:
             info = _draw(fig, ax, filtered_df, spec, theme)
             fig.tight_layout()
+            if fmt != "svg":
+                thicken_chinese(fig)
             buf = io.BytesIO()
-            fig.savefig(buf, format=fmt, dpi=dpi if fmt == "png" else 100, facecolor=fig.get_facecolor(), metadata={"Date": None} if fmt == "svg" else None)
+            options: dict = {"metadata": {"Date": None}} if fmt == "svg" else {"pil_kwargs": {"compress_level": 1}} if bitmap else {}
+            fig.savefig(buf, format="png" if bitmap else fmt, dpi=dpi if bitmap else 100, facecolor=fig.get_facecolor(), **options)
         except PlotError:
             raise
         except Exception as exc:
             raise PlotError(f"The chart could not be drawn ({type(exc).__name__}: {str(exc)[:160]}).") from exc
     info["filter"] = filter_meta
-    if filter_meta["active"]:
+    if filter_meta["kept_rows"] < filter_meta["total_rows"]:
         info.setdefault("notes", []).append(
             f"Filtered to {filter_meta['kept_rows']:,} of {filter_meta['total_rows']:,} rows ({'; '.join(filter_meta['rules'])})."
         )
@@ -1467,7 +1220,24 @@ def render_plot(df, spec: dict, theme: str | None = None, fmt: str = "svg", dpi:
             f"There is no column called '{name}' in this table, so the chart was drawn with another one; the columns are: {', '.join(str(c) for c in df.columns)}"
         )
     info["spec"] = spec
+    if bitmap:
+        from PIL import Image
+
+        from .export_share import flatten, write_bitmap
+
+        with Image.open(buf) as drawn:
+            return write_bitmap(flatten(drawn), fmt, dpi), info
     return buf.getvalue(), info
+
+
+TESTS_ZH = {
+    "Welch's t-test": "Welch t 检验",
+    "Mann-Whitney U test": "Mann–Whitney U 检验",
+    "one-way ANOVA": "单因素方差分析",
+    "Kruskal-Wallis": "Kruskal–Wallis 检验",
+    "one-way ANOVA with Tukey HSD": "单因素方差分析，事后用 Tukey HSD 比较",
+    "Kruskal-Wallis with Holm-corrected Mann-Whitney U tests": "Kruskal–Wallis 检验，事后用经 Holm 校正的 Mann–Whitney U 检验比较",
+}
 
 
 def caption(info: dict, lang: str = "en") -> str:
@@ -1478,18 +1248,20 @@ def caption(info: dict, lang: str = "en") -> str:
     err = {"sd": "SD", "sem": "SEM", "ci95": "95% CI"}.get(info.get("error") or "")
     axes = ", ".join(axis for axis in ("x", "y") if spec.get(f"log{axis}"))
     flt = info.get("filter") or {}
+    removed = flt and flt["kept_rows"] < flt["total_rows"]  # a filter that keeps every row changed nothing
     if lang == "zh":
-        if flt.get("active"):
-            parts.append(f"已筛选保留 {flt['kept_rows']:,} / {flt['total_rows']:,} 行（{'；'.join(flt['rules'])}）。")
+        if removed:
+            rules = "；".join(describe_filter(rule, "zh") for rule in spec["filters"])
+            parts.append(f"筛选后保留 {flt['kept_rows']:,} / {flt['total_rows']:,} 行（{rules}）。")
         if err:
             parts.append(f"数据以均值 ± {err} 表示。")
         st = info.get("stats") or {}
         if st.get("test"):
             ns = "、".join(f"{g['name']} n = {g['n']}" for g in st.get("groups", []))
-            parts.append(f"统计检验：{st['test']}（{ns}）。")
+            parts.append(f"统计检验：{TESTS_ZH.get(st['test'], st['test'])}（{ns}）。")
             om = st.get("omnibus")
             if om:
-                parts.append(f"整体检验 {om['test']}：p = {om['p']:.3g}。")
+                parts.append(f"整体检验（{TESTS_ZH.get(om['test'], om['test'])}）：p = {om['p']:.3g}。")
             parts.append("ns 不显著，* p < 0.05，** p < 0.01，*** p < 0.001，**** p < 0.0001。")
         if info.get("fit"):
             f = info["fit"]
@@ -1498,7 +1270,7 @@ def caption(info: dict, lang: str = "en") -> str:
         if info.get("counts") is not None and spec.get("kind") == "volcano":
             parts.append(f"阈值：|log2FC| ≥ {spec['fc_threshold']:g} 且 p < {spec['p_threshold']:g}。")
     else:
-        if flt.get("active"):
+        if removed:
             parts.append(f"Filtered to {flt['kept_rows']:,} of {flt['total_rows']:,} rows ({'; '.join(flt['rules'])}).")
         if err:
             parts.append(f"Data are shown as mean ± {err}.")
@@ -1516,4 +1288,4 @@ def caption(info: dict, lang: str = "en") -> str:
             parts.append(f"Linear regression{scale}: r = {f['r']:.3f}, R² = {f['r2']:.3f}, p = {f['p']:.3g}, n = {f['n']}.")
         if info.get("counts") is not None and spec.get("kind") == "volcano":
             parts.append(f"Thresholds: |log2FC| ≥ {spec['fc_threshold']:g} and p < {spec['p_threshold']:g}.")
-    return " ".join(parts + plot_bio.caption(info, lang))
+    return ("" if lang == "zh" else " ").join(parts + plot_bio.caption(info, lang))

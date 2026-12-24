@@ -12,7 +12,7 @@
   [data-dark="starry"] { --bd-top: #0c1220; --bd-mid: #121c33; --bd-low: #1b2947; --glow: #2a4478; --accent: #6ec8ff; }
   [data-dark="nebula"] { --bd-top: #26133d; --bd-mid: #140a24; --bd-low: #07040f; --glow: #9a3fa8; --accent: #bca4ff; }
   [data-dark="blueprint"] { --bd-top: #14507f; --bd-mid: #0e3a66; --bd-low: #0a2a4d; --glow: #2470ac; --accent: #f6bc5c; }
-  [data-dark="sunset"] { --bd-top: #281d27; --bd-mid: #4b2a33; --bd-low: #7a4236; --glow: #e8925a; --accent: #fa8672; }
+  [data-dark="sunset"] { --bd-top: #281d27; --bd-mid: #4b2a33; --bd-low: #7a4236; --glow: #e8925a; --accent: #ff9684; }
 }
 @media (prefers-color-scheme: light) {
   [data-light="lab"] { --bd-top: #f7f9fc; --bd-mid: #eef2f7; --bd-low: #e2e8ef; --glow: #ffffff; --accent: #0054b8; }

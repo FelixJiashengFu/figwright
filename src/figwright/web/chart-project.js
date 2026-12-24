@@ -10,7 +10,8 @@ const zh = () => getLang() === 'zh';
 export function sourceLabel(plot) {
   const { table, sheet, template, lastFile } = plot;
   if (table.project) return table.project.source;
-  if (template) return template.source || template.desc?.[getLang()] || template.id;
+  // Never the description: it is advice to the user, not a statement of origin.
+  if (template) return template.source || (zh() ? 'Figwright 示例数据（虚构）' : 'Figwright sample data (made up)');
   if (lastFile) return [lastFile.name, sheet || table.sheets[0]].filter(Boolean).join(' · ');
   return zh() ? '粘贴的数据' : 'Pasted data';
 }

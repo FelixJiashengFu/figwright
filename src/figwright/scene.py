@@ -355,11 +355,11 @@ def normalize_node(raw: Any, style: dict, used: set[str], index: int) -> dict | 
             icon = match_icon(icon + " " + (out.get("text") or ""), default="target")
         out["icon"] = icon
     if t == "image":
-        href = n.get("href")
-        href = href if isinstance(href, str) else ""
-        # Embedded data only: see render._safe_href.
-        low = href.strip().lower()
-        out["href"] = href if low.startswith("data:image/") and not low.startswith("data:image/svg") else ""
+        href = n.get("href") if isinstance(n.get("href"), str) else ""
+        # Embedded data only: see render._safe_href. A chart keeps the size it was made for, in mm, and its smallest lettering, in pt.
+        out["href"] = href if re.match(r"\s*data:image/(?!svg)", href, re.IGNORECASE) else ""
+        if isinstance(made := n.get("print"), dict) and all((_num(made.get(k)) or 0) > 0 for k in ("w", "h", "pt")):
+            out["print"] = {k: _num(made[k]) for k in ("w", "h", "pt")}
     if t == "path":
         d = n.get("d") or n.get("path")
         out["d"] = _text(d) if isinstance(d, str) else ""

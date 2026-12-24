@@ -115,7 +115,7 @@ export function chooseStyle(current, chart = false, plot = null) {
       } });
     const vision = el('select', { id: 'style-vision', 'aria-label': t('field.cvd') },
       ['', 'gray', ...state.meta.cvd_kinds].map(value => el('option', {
-        value, text: value === 'gray' ? (zh ? '灰度打印' : 'Grayscale') : name('cvd', value),
+        value, text: value === 'gray' ? (zh ? '灰度打印' : 'Greyscale') : name('cvd', value),
       })));
     const filter = el('div', { class: 'proof-filter', 'aria-hidden': 'true' });
     vision.onchange = () => {

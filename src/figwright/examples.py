@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from importlib.resources import files
 
+from .builders.prisma import label as prisma_label
+
 
 def _data(name: str) -> str:
     return files("figwright").joinpath("data", name).read_text(encoding="utf-8")
@@ -189,18 +191,9 @@ TEMPLATE_FORMS: list[dict] = [
         # The web client builds a small form from this instead of a canned example,
         # because a PRISMA diagram is only ever as good as the reviewer's own counts.
         "fields": [
-            {"id": "identified", "kind": "sources", "label": {"zh": "各数据库检出记录", "en": "Records found in each database"}},
-            {"id": "duplicates", "kind": "number", "label": {"zh": "去重后删除", "en": "Duplicates removed"}},
-            {"id": "automation", "kind": "number", "label": {"zh": "自动工具标记删除", "en": "Removed by automation tools"}},
-            {"id": "other_removed", "kind": "number", "label": {"zh": "其他原因删除", "en": "Removed for other reasons"}},
-            {"id": "screened", "kind": "number", "label": {"zh": "筛选的记录", "en": "Records screened"}},
-            {"id": "excluded", "kind": "number", "label": {"zh": "筛选阶段排除", "en": "Records excluded"}},
-            {"id": "sought", "kind": "number", "label": {"zh": "寻找全文", "en": "Reports sought for retrieval"}},
-            {"id": "not_retrieved", "kind": "number", "label": {"zh": "未获取全文", "en": "Reports not retrieved"}},
-            {"id": "assessed", "kind": "number", "label": {"zh": "全文评估", "en": "Reports assessed for eligibility"}},
-            {"id": "excluded_reports", "kind": "reasons", "label": {"zh": "全文排除及原因", "en": "Reports excluded, with reasons"}},
-            {"id": "included_studies", "kind": "number", "label": {"zh": "纳入研究数", "en": "Studies included"}},
-            {"id": "included_reports", "kind": "number", "label": {"zh": "纳入报告数", "en": "Reports of included studies"}},
+            {"id": key, "kind": {"identified": "sources", "excluded_reports": "reasons"}.get(key, "number"),
+             "label": {"zh": prisma_label(key, "zh"), "en": prisma_label(key, "en")}}
+            for key in ("identified", "duplicates", "automation", "other_removed", "screened", "excluded", "sought", "not_retrieved", "assessed", "excluded_reports", "included_studies", "included_reports")
         ],
         "label": {"zh": "PRISMA 2020 流程图", "en": "PRISMA 2020 flow diagram"},
         "desc": {"zh": "填数字即可，程序核对前后是否对得上", "en": "Fill in the counts; the arithmetic is checked for you"},

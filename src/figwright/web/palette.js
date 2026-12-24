@@ -4,10 +4,11 @@ import { setAppearance, setBackdrop } from './appearance.js';
 import { dialog, el, icon, showTab, toast } from './core/dom.js';
 import { state } from './core/state.js';
 import { getLang, name, otherWording, t } from './i18n.js';
+import { iconLabel } from './icon-names.js';
 import { cropToContents } from './panels.js';
-import { reveal, togglePanels } from './panes.js';
+import { narrow, reveal, showPanel, togglePanels } from './panes.js';
 import { setPrintWidth, showAtPrintSize, toggleRulers } from './rulers.js';
-import { shortcutSheet } from './shell.js';
+import { keycaps, shortcutSheet } from './shell.js';
 
 const LIMIT = 40;
 
@@ -39,12 +40,22 @@ export function rank(query, entries, limit = LIMIT) {
     .map((x) => x.entry);
 }
 
-const press = (id) => () => {
-  const button = document.getElementById(id);
-  if (button.disabled) toast(t('cmd.unavailable'), true);
+const pressNode = (button) => {
+  if (!button || button.disabled) toast(t('cmd.unavailable'), true);
   else button.click();
 };
-const onDraw = (run) => () => { showTab('draw'); run(); };
+const press = (id) => () => pressNode(document.getElementById(id));
+
+/** Run a command on the drawing page with the canvas in view, and leave the keyboard there unless it moved on. */
+const onDraw = (run) => () => {
+  showTab('draw');
+  if (narrow()) showPanel(document.getElementById('tab-draw'), 'canvas');
+  run();
+  const { activeElement } = document;
+  if (!activeElement?.getClientRects().length || activeElement === document.body) state.editor.wrap.focus();
+};
+/** Something new is on the canvas and selected: the arrow keys and Delete should act on it. */
+const adding = (run) => onDraw(() => { state.editor.wrap.focus(); run(); });
 const pickFile = (id) => () => document.getElementById(id).click();
 
 function entries(useTemplate) {
@@ -86,10 +97,10 @@ function entries(useTemplate) {
     }), { words: `${theme.label[other]} ${theme.id} theme style 风格` });
   }
   for (const type of meta.node_types.filter((n) => !['path', 'image'].includes(n))) {
-    add(t('field.shape'), 'canvas', name('node', type), onDraw(() => editor.addNode(type)), { words: `${type} shape 形状` });
+    add(t('field.shape'), 'canvas', name('node', type), adding(() => editor.addNode(type)), { words: `${type} shape 形状` });
   }
   for (const [id, info] of Object.entries(icons.meta || {})) {
-    add(t('field.icon'), 'spark', lang === 'zh' ? info.zh || id : id, onDraw(() => editor.addNode('icon', undefined, id)), { words: `${id} ${info.zh || ''} icon 图标`, art: id });
+    add(t('field.icon'), 'spark', iconLabel(id), adding(() => editor.addNode('icon', undefined, id)), { words: `${id} ${info.zh || ''} icon 图标`, art: id });
   }
   for (const mode of ['system', 'light', 'dark']) {
     add(t('cmd.appearance'), { system: 'auto', light: 'sun', dark: 'moon' }[mode], t(`appearance.${mode}`), () => setAppearance(mode), { words: `${mode} theme appearance 外观 深色 浅色` });
@@ -113,6 +124,7 @@ export async function openPalette(useTemplate) {
       role: 'combobox', 'aria-expanded': 'true', 'aria-controls': 'palette-list', 'aria-autocomplete': 'list', autocomplete: 'off', spellcheck: 'false',
     });
     const list = el('div', { id: 'palette-list', role: 'listbox', 'aria-label': t('cmd.title') });
+    const news = el('p', { role: 'status' });
     let shown = [];
     let at = 0;
     const mark = (next) => {
@@ -127,20 +139,29 @@ export async function openPalette(useTemplate) {
     const draw = () => {
       shown = rank(input.value, all);
       list.replaceChildren();
-      if (!shown.length) list.append(el('p', { class: 'note', text: t('cmd.none') }));
+      list.hidden = !shown.length;
+      input.setAttribute('aria-expanded', String(shown.length > 0));
+      // The number of results is only spoken; that there are none is shown too.
+      news.className = shown.length ? 'sr-only' : 'note palette-none';
+      news.textContent = shown.length ? t('cmd.count', { n: shown.length }) : t('cmd.none');
       // Browsing shows headings; search results are ordered by match instead.
       const browsing = !input.value.trim();
       let group = '';
+      let host = list;
       shown.forEach((entry, i) => {
-        if (browsing && entry.group !== group) list.append(el('p', { class: 'palette-group', role: 'presentation', text: group = entry.group }));
-        list.append(el('div', {
+        if (browsing && entry.group !== group) {
+          group = entry.group;
+          host = el('div', { role: 'group', 'aria-label': group }, [el('p', { class: 'palette-group', 'aria-hidden': 'true', text: group })]);
+          list.append(host);
+        }
+        host.append(el('div', {
           id: `palette-${i}`, role: 'option', class: 'palette-option',
           onclick: () => close(entry), onpointermove: () => { if (at !== i) mark(i); },
         }, [
           el('span', { class: 'palette-icon', html: icon(entry.glyph) }),
           el('span', { class: 'grow', text: entry.label }),
           browsing ? null : el('span', { class: 'muted', text: entry.group }),
-          entry.keys ? el('span', { class: 'keys' }, entry.keys.split(' ').map((k) => el('kbd', { text: k }))) : null,
+          entry.keys ? keycaps(entry.keys) : null,
         ]));
       });
       mark(0);
@@ -152,7 +173,7 @@ export async function openPalette(useTemplate) {
       if (step) { e.preventDefault(); mark(at + step); }
       if (e.key === 'Enter' && shown[at]) { e.preventDefault(); close(shown[at]); }
     });
-    box.append(el('h2', { class: 'sr-only', text: t('cmd.title') }), input, list);
+    box.append(el('h2', { class: 'sr-only', text: t('cmd.title') }), input, list, news);
     draw();
   });
   document.getElementById('dialog').classList.remove('palette');
@@ -161,21 +182,54 @@ export async function openPalette(useTemplate) {
 
 const typing = (node) => Boolean(node?.closest?.('input, textarea, select, [contenteditable=true]'));
 
+/**
+ * A field hands over its value when the keyboard leaves it, so leave the one
+ * being typed in and come back. The change draws the properties afresh a moment
+ * later. Returns whether a field was open.
+ */
+export async function commitField() {
+  const field = document.activeElement;
+  if (!typing(field)) return false;
+  field.blur();
+  field.focus();
+  await new Promise((r) => { setTimeout(r); });
+  if (document.activeElement === document.body && document.body.dataset.tab === 'draw') state.editor.wrap.focus();
+  return true;
+}
+
+/** What the save and export keys press on each page that has something to save or export. */
+const KEY_BUTTONS = {
+  draw: { s: '#save-project', e: '#export' },
+  plot: { s: '#plot-project-save', e: '#plot-toolbar [data-chart-action].primary' },
+};
+
+async function saveOrExport(key) {
+  const tab = document.body.dataset.tab;
+  if (!KEY_BUTTONS[tab]) { toast(t('cmd.unavailable')); return; }
+  const committed = await commitField();
+  const button = () => document.querySelector(KEY_BUTTONS[tab][key]);
+  // A chart whose setting has just changed is being drawn again; its buttons wait for that.
+  for (let i = 0; tab === 'plot' && committed && button()?.disabled && i < 60; i++) await new Promise((r) => { setTimeout(r, 50); });
+  pressNode(button());
+}
+
 export function setupPalette(useTemplate) {
   const open = () => openPalette(useTemplate);
   document.getElementById('open-palette').addEventListener('click', open);
   window.addEventListener('keydown', (e) => {
-    if (e.isComposing || document.getElementById('dialog').open) return;
+    if (e.isComposing) return;
+    const inDialog = document.getElementById('dialog').open;
     const mod = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
     if (mod && !e.shiftKey && !e.altKey && ['k', 's', 'e'].includes(key)) {
       // The browser's own Save would download the page; ours saves the figure.
-      if (key !== 'k' && document.body.dataset.tab !== 'draw') { if (key === 's') e.preventDefault(); return; }
       e.preventDefault();
+      if (inDialog) return;
       if (key === 'k') open();
-      else press(key === 's' ? 'save-project' : 'export')();
+      else saveOrExport(key);
       return;
     }
+    if (inDialog) return;
     if (mod && e.key === '\\') { e.preventDefault(); togglePanels(); return; }
     if (mod || typing(e.target)) return;
     if (e.key === '?') { e.preventDefault(); shortcutSheet(); }

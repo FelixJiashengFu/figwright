@@ -7,6 +7,8 @@ are our own translation.
 
 Besides drawing, :func:`prisma_check` does the arithmetic reviewers do by hand:
 it fills in numbers that follow from the others and reports any that do not add up.
+Every row and count it is given is either used or complained about, because a
+number that is quietly left out changes the totals.
 """
 
 from __future__ import annotations
@@ -23,6 +25,10 @@ COL_GAP = 64.0
 ROW_GAP = 34.0
 PHASE_W = 30.0
 PHASE_GAP = 16.0
+MAX_ROWS = 60  # databases, or reasons, in one box
+MAX_NAME = 200  # characters
+MAX_COUNT = 10**12
+COUNTS = ("databases", "registers", "duplicates", "automation", "other_removed", "screened", "excluded", "sought", "not_retrieved", "assessed", "included_studies", "included_reports")
 
 _T = {
     "en": {
@@ -61,74 +67,111 @@ _T = {
         "excluded": "排除的记录",
         "sought": "尝试获取全文的报告",
         "not_retrieved": "未能获取的报告",
-        "assessed": "评估是否合格的报告",
+        "assessed": "评估合格性的报告",
         "excluded_reports": "排除的报告：",
-        "included_studies": "纳入综述的研究",
+        "included_studies": "纳入研究",
         "included_reports": "纳入研究的报告",
         "n": "（n = {}）",
     },
 }
 
 
-def _int(value: Any) -> int | None:
-    if isinstance(value, bool) or value is None:
-        return None
-    if isinstance(value, (int, float)):
-        return int(value) if not math.isnan(value) and value >= 0 else None
+def label(key: str, lang: str) -> str:
+    """The name of a box or count, the same in the figure, the form and the messages."""
+    return _T[lang][key].rstrip(":：")
+
+
+def _count(value: Any) -> int | None:
+    """The number of records in ``value``, or None when it is blank or says "unknown". Anything else is a ValueError."""
     if isinstance(value, str):
-        digits = value.replace(",", "").replace(" ", "").replace("，", "")
-        if digits.isdigit():
-            return int(digits)
-    return None
+        digits = "".join(value.split()).replace(",", "").replace("，", "")
+        if not any(ch.isdigit() for ch in digits):
+            return None
+        if not digits.isdecimal() or len(digits) > 20:
+            raise ValueError(value)
+        value = int(digits)
+    if value is None or (isinstance(value, float) and math.isnan(value)):
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= MAX_COUNT or value != int(value):
+        raise ValueError(value)
+    return int(value)
 
 
-def _pairs(value: Any, name_keys: tuple[str, ...]) -> list[tuple[str, int | None]]:
-    out: list[tuple[str, int | None]] = []
-    if isinstance(value, dict):
-        value = [{"name": k, "n": v} for k, v in value.items()]
-    for raw in as_list(value):
-        if isinstance(raw, dict):
-            name = ""
-            for k in name_keys:
-                if raw.get(k):
-                    name = clean(raw[k], 80)
-                    break
-            n = _int(raw.get("n", raw.get("count", raw.get("value"))))
+def _read(content: dict) -> tuple[dict, list[str], list[str]]:
+    """``(numbers, problems, notes)``: what was given, entries that cannot be used, and names that were shortened."""
+    problems: list[str] = []
+    notes: list[str] = []
+
+    def number(value: Any, what: str) -> int | None:
+        try:
+            return _count(value)
+        except ValueError:
+            problems.append(f"{what}: '{clean(value, 40)}' is not a usable count. Give a whole number of 0 or more.")
+            return None
+
+    def rows(value: Any, key: str, name_keys: tuple[str, ...]) -> list[tuple[str, int | None]]:
+        out: list[tuple[str, int | None]] = []
+        if isinstance(value, dict):
+            value = [{"name": k, "n": v} for k, v in value.items()]
+        for raw in as_list(value):
+            row = raw if isinstance(raw, dict) else {"name" if isinstance(raw, str) else "n": raw}
+            name = next((clean(row[k], 10_000) for k in name_keys if row.get(k)), "")
+            n = number(row.get("n", row.get("count", row.get("value"))), clean(name, 60) or label(key, "en"))
             if name:
+                if len(name) > MAX_NAME:
+                    name = name[: MAX_NAME - 1].rstrip() + "…"
+                    notes.append(f"A name longer than {MAX_NAME} characters was shortened: {name[:60]}…")
                 out.append((name, n))
-        elif isinstance(raw, str) and raw.strip():
-            out.append((clean(raw, 80), None))
-    return out[:12]
+            elif n is not None:
+                problems.append(f"{label(key, 'en')}: the count {n} has no name.")
+        if len(out) > MAX_ROWS:
+            problems.append(f"{label(key, 'en')}: {len(out)} rows were given and the figure holds {MAX_ROWS}. Combine the smaller ones.")
+        return out
+
+    d: dict[str, Any] = {key: number(content.get(key), label(key, "en")) for key in COUNTS}
+    if d["included_studies"] is None:
+        d["included_studies"] = number(content.get("included"), label("included_studies", "en"))
+    d["identified_total"] = number(content.get("identified_total"), label("identified", "en"))
+    d["reasons_total"] = number(content.get("excluded_reports_total"), label("excluded_reports", "en"))
+    d["sources"] = rows(content.get("identified") or content.get("sources"), "identified", ("name", "source", "database"))
+    d["reasons"] = rows(content.get("excluded_reports") or content.get("reasons"), "excluded_reports", ("reason", "name"))
+    return d, problems, notes
+
+
+def prisma_problems(content: dict) -> list[str]:
+    """Entries that have to be corrected before the diagram can be drawn."""
+    return _read(content)[1]
 
 
 def prisma_check(content: dict) -> tuple[dict, list[str]]:
-    """Return ``(numbers, warnings)``: derived values filled in, inconsistencies listed."""
-    d: dict[str, Any] = {}
-    for key in ("databases", "registers", "duplicates", "automation", "other_removed", "screened", "excluded", "sought", "not_retrieved", "assessed", "included_studies", "included_reports"):
-        d[key] = _int(content.get(key))
-    if d["included_studies"] is None:
-        d["included_studies"] = _int(content.get("included"))
-    d["sources"] = _pairs(content.get("identified") or content.get("sources"), ("name", "source", "database"))
-    d["reasons"] = _pairs(content.get("excluded_reports") or content.get("reasons"), ("reason", "name"))
-    warnings: list[str] = []
+    """Return ``(numbers, warnings)``: derived values filled in, inconsistencies listed.
+
+    ``numbers["checked"]`` is how many sums could be compared with a number that was given.
+    Raises ValueError for an entry that is not a count or has no name.
+    """
+    d, problems, warnings = _read(content)
+    if problems:
+        raise ValueError(problems[0])
+    d["checked"] = 0
 
     if d["sources"]:
         identified = sum(n for _name, n in d["sources"] if n is not None) if all(n is not None for _name, n in d["sources"]) else None
     elif d["databases"] is not None or d["registers"] is not None:
         identified = (d["databases"] or 0) + (d["registers"] or 0)
     else:
-        identified = _int(content.get("identified_total"))
+        identified = d["identified_total"]
     d["identified_total"] = identified
     removed_parts = [d["duplicates"], d["automation"], d["other_removed"]]
     removed = sum(v or 0 for v in removed_parts) if any(v is not None for v in removed_parts) else None
     d["removed_total"] = removed
-    reasons_total = sum(n for _r, n in d["reasons"] if n is not None) if d["reasons"] and all(n is not None for _r, n in d["reasons"]) else _int(content.get("excluded_reports_total"))
+    reasons_total = sum(n for _r, n in d["reasons"] if n is not None) if d["reasons"] and all(n is not None for _r, n in d["reasons"]) else d["reasons_total"]
     d["reasons_total"] = reasons_total
 
     def derive(key: str, a: int | None, b: int | None, what: str) -> None:
         if a is None or b is None:
             return
         expect = a - b
+        d["checked"] += d[key] is not None
         if d[key] is None:
             if expect >= 0:
                 d[key] = expect
@@ -142,6 +185,7 @@ def prisma_check(content: dict) -> tuple[dict, list[str]]:
     derive("assessed", d["sought"], d["not_retrieved"] if d["not_retrieved"] is not None else (0 if d["assessed"] is None and d["sought"] is not None else None), "Reports assessed for eligibility")
     if d["assessed"] is not None and reasons_total is not None:
         expect = d["assessed"] - reasons_total
+        d["checked"] += d["included_reports"] is not None or d["included_studies"] is not None
         if d["included_reports"] is not None:
             if d["included_reports"] != expect:
                 warnings.append(f"Reports of included studies: expected {d['assessed']} - {reasons_total} = {expect}, but {d['included_reports']} was given.")

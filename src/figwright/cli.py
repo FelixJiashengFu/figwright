@@ -96,13 +96,13 @@ def save_scene(scene: dict, path: Path, fmt: str | None = None, dpi: float = 300
         raise CliError("--no-embed applies to SVG export. Choose --format svg or an .svg output path.")
     notes: list[str] = []
     if fmt == "svg":
-        _write(path, render_svg(scene, include_notes=include_notes, embed_scene=embed))
+        _write(path, render_svg(scene, include_notes=include_notes, embed_scene=embed, width_mm=width_mm))
     elif fmt == "json":
         _write(path, json.dumps({"app": "figwright", "version": __version__, "scene": scene}, ensure_ascii=False, indent=1))
     elif fmt == "pptx":
         from .export_pptx import scene_to_pptx
 
-        data, notes = scene_to_pptx(scene, include_notes=include_notes, disclosure=export_share.disclosure(scene, lang))
+        data, notes = scene_to_pptx(scene, include_notes=include_notes, disclosure=export_share.disclosure(scene, lang), width_mm=width_mm)
         _write(path, data)
     elif fmt == "html":
         _write(path, export_share.share_html(scene, lang, include_notes=include_notes))
@@ -295,7 +295,7 @@ def cmd_plot(args: argparse.Namespace) -> int:
     paths = [p] + ([out] if out else []) + ([project_path] if project_path else [])
     if len({path.resolve() for path in paths}) != len(paths):
         raise CliError("Use separate files for the input, chart and saved project.")
-    fmt = _fmt_of(out, args.format, ("svg", "png", "pdf", "pptx")) if out else None
+    fmt = _fmt_of(out, args.format, ("svg", "png", "tif", "tiff", "pdf", "pptx")) if out else None
     theme = args.theme
     limit = chart_project.MAX_BYTES if p.suffix.lower() == ".json" else plot.MAX_BYTES
     with p.open("rb") as f:
@@ -311,7 +311,8 @@ def cmd_plot(args: argparse.Namespace) -> int:
         if project["version"] != __version__:
             _say(f"  note: project saved by Figwright {project['version']}, now using {__version__}")
     else:
-        df = plot.load_table(p.name, raw, args.sheet)
+        df, read = plot.read_table(p.name, raw, args.sheet)
+        _report(read["notes"])
         spec = {}
         source = p.name
         if project_path:
@@ -540,7 +541,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     def size_args(p: argparse.ArgumentParser) -> None:
         p.add_argument("--dpi", type=float, default=300.0, help="resolution of bitmap output (default 300)")
-        p.add_argument("--width-mm", type=float, default=None, help="physical width of bitmap output, e.g. 89 for one journal column")
+        p.add_argument("--width-mm", type=float, default=None, help="printed width, e.g. 89 for one journal column (all formats except JSON and HTML)")
         p.add_argument("--lang", choices=("en", "zh"), default="en", help="language of generated text such as the AI disclosure")
 
     p = sub.add_parser("serve", help="start the app (the default when no command is given)")
@@ -601,10 +602,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("table", help="CSV, TSV, XLSX, JSON or a .fwchart.json chart project")
     p.add_argument("--save-project", metavar="FILE.fwchart.json", help="also save a portable chart project including the complete imported table")
     p.add_argument("--source", help="source label saved in the project, e.g. a DOI (defaults to the input filename)")
-    p.add_argument("-o", "--output", default=None, help=".svg, .png, .pdf or .pptx (required unless --describe is given)")
+    p.add_argument("-o", "--output", default=None, help=".svg, .png, .tif, .pdf or .pptx (required unless --describe is given)")
     p.add_argument("--describe", action="store_true", help="print the column summary (type, unique count, non-null rows, examples)")
     p.add_argument("--filter", action="append", default=None, metavar="RULE", help="repeat to filter rows: col=a,b, col!=a, col>=10, col<=50, col=10..50, top:20, col:top:6, or JSON")
-    p.add_argument("--format", default=None, choices=("svg", "png", "pdf", "pptx"))
+    p.add_argument("--format", default=None, choices=("svg", "png", "tif", "tiff", "pdf", "pptx"))
     p.add_argument("--sheet", default=None)
     p.add_argument("--kind", default=None, choices=PLOT_KINDS)
     p.add_argument("--x", default=None)

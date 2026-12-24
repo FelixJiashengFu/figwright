@@ -1,6 +1,7 @@
 /* The frame around the tools: icons, sliders, tooltips and the shortcut sheet. */
 
 import { dialog, el } from './core/dom.js';
+import { EVENTS, on } from './core/events.js';
 import { setupAppearance } from './appearance.js';
 import { getLang, t } from './i18n.js';
 import { setupPanes } from './panes.js';
@@ -18,19 +19,27 @@ const SHORTCUTS = [
     ['Ctrl Z', 'keys.undo'], ['Ctrl Shift Z', 'keys.redo'], ['Ctrl D', 'keys.duplicate'], ['Ctrl A', 'keys.all'],
     ['Ctrl G', 'keys.group'], ['Ctrl Shift G', 'keys.ungroup'], ['Del', 'keys.delete'], ['← ↑ → ↓', 'keys.nudge'],
   ]],
-  ['keys.view', [['Ctrl + wheel', 'keys.zoom'], ['Alt + drag', 'keys.pan']]],
+  ['keys.view', [['Ctrl + wheel', 'keys.zoom'], ['Alt + drag', 'keys.pan'], ['← ↑ → ↓', 'keys.panArrows']]],
 ];
 
 const isMac = () => /mac/i.test(navigator.platform || '');
 
+/** One key as it is written on this computer's keyboard. */
+export function keyName(key, mac = isMac()) {
+  return (mac && { Ctrl: '⌘', Alt: '⌥', Shift: '⇧' }[key]) || { wheel: t('keys.wheel'), drag: t('keys.drag') }[key] || key;
+}
+
+/** A label such as "Undo (Ctrl+Z)", as a Mac writes it. */
+export function macLabel(text) {
+  return text.replace(/(?:(?:Ctrl|Alt|Shift)\+)+/g, (keys) => ['Alt', 'Shift', 'Ctrl'].filter((key) => keys.includes(key)).map((key) => keyName(key, true)).join(''));
+}
+
+export function keycaps(combo) {
+  const parts = combo === '← ↑ → ↓' ? combo.split(' ') : combo.split(/ \+ | /);
+  return el('span', { class: 'keys' }, parts.map((key) => el('kbd', { text: keyName(key) })));
+}
+
 export function shortcutSheet() {
-  const mac = isMac();
-  const keycaps = (combo) => {
-    const parts = combo === '← ↑ → ↓' ? combo.split(' ') : combo.split(/ \+ | /);
-    return el('span', { class: 'keys' }, parts.map((k) => el('kbd', {
-      text: { Ctrl: mac ? '⌘' : 'Ctrl', Alt: mac ? '⌥' : 'Alt', wheel: t('keys.wheel'), drag: t('keys.drag') }[k] || k,
-    })));
-  };
   return dialog((box, close) => {
     box.append(el('h2', { text: t('keys.title') }));
     box.append(el('div', { class: 'shortcut-groups' }, SHORTCUTS.map(([heading, rows]) => el('section', {}, [
@@ -39,6 +48,18 @@ export function shortcutSheet() {
     ]))));
     box.append(el('div', { class: 'actions' }, [el('button', { class: 'primary', text: t('close'), onclick: () => close() })]));
   });
+}
+
+/** Mac users see ⌘ where the written labels say Ctrl. */
+function setupMacLabels() {
+  for (const key of document.querySelectorAll('[data-ctrl]')) key.textContent = '⌘';
+  const rewrite = () => {
+    for (const node of document.querySelectorAll('[data-i-ctrl]')) {
+      for (const name of ['title', 'aria-label']) node.setAttribute(name, macLabel(node.getAttribute(name) || ''));
+    }
+  };
+  rewrite();
+  on(EVENTS.LANG, rewrite);
 }
 
 /** Fill a slider's track up to its thumb. Sliders come and go, so this listens on the page. */
@@ -58,7 +79,6 @@ export function setupShell() {
   setupAppearance();
   setupSliders();
   document.getElementById('shortcuts').addEventListener('click', () => shortcutSheet());
-  // Mac users see ⌘ where the written label says Ctrl.
-  if (isMac()) for (const key of document.querySelectorAll('[data-ctrl]')) key.textContent = '⌘';
+  if (isMac()) setupMacLabels();
   document.documentElement.lang = getLang();
 }

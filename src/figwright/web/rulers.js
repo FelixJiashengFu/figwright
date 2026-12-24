@@ -9,7 +9,7 @@ import { announce, el, status } from './core/dom.js';
 import { EVENTS, on } from './core/events.js';
 import { state } from './core/state.js';
 import { getLang, t } from './i18n.js';
-import { columnSpans, legibility, MAX_MM, MIN_PT, printHeight, printZoom, tickSteps } from './print-size.js';
+import { columnSpans, legibility, MAX_MM, MIN_PT, printHeight, printZoom, tickSteps, uncheckedPictures } from './print-size.js';
 import { visualBox } from './scene.js';
 import { freeArea } from './view.js';
 
@@ -130,27 +130,49 @@ function draw() {
 export function redrawRulers() { if (!frame) frame = requestAnimationFrame(draw); }
 
 /* ------------------------------------------------------- readout and picker */
-let lastWarning = '';
+
+/**
+ * What this width does to the lettering of `scene`: the ids of the lettering that
+ * gets too small, a short `text` and a longer `hint`. Both are '' without lettering.
+ */
+export function letteringNote(scene, mm) {
+  const { min, small } = legibility(scene, mm);
+  const pictures = uncheckedPictures(scene) > 0;
+  if (min === null) return { small, text: pictures ? t('print.unchecked') : '', hint: pictures ? t('print.uncheckedHint', { hint: '' }).trim() : '' };
+  const text = t(small.length ? 'print.low' : 'print.min', { pt: (Math.round(min * 10) / 10).toFixed(1) });
+  const hint = small.length ? t('print.lowHint', { n: small.length, limit: MIN_PT }) : t('print.allFine', { limit: MIN_PT });
+  if (!pictures) return { small, text, hint };
+  // The bar has room for one warning: lettering that is too small comes first.
+  return { small, text: small.length ? text : t('print.uncheckedToo', { text }), hint: t('print.uncheckedHint', { hint }) };
+}
+
+const warned = { low: '', tall: '' };
+/** Pass on a warning when it is new. Returns whether it was. */
+function isNews(kind, text) {
+  const news = Boolean(text) && text !== warned[kind];
+  warned[kind] = text;
+  return news;
+}
+
 function readout() {
   const ed = state.editor;
   if (!ed?.scene) return;
   const { mm } = printWidth();
-  const tall = Math.round(printHeight(ed.scene, mm));
+  const high = Math.round(printHeight(ed.scene, mm));
+  const tall = high > MAX_MM ? t('print.tall', { limit: MAX_MM }) : '';
   const height = document.getElementById('print-height');
-  height.textContent = `× ${tall} mm`;
-  height.classList.toggle('tall', tall > MAX_MM);
-  height.title = tall > MAX_MM ? t('print.tall', { limit: MAX_MM }) : '';
+  height.textContent = t(tall ? 'print.heightTall' : 'print.height', { mm: high });
+  height.classList.toggle('tall', Boolean(tall));
+  height.title = tall;
+  if (isNews('tall', tall)) status(tall);
+  else if (!tall && document.getElementById('status').textContent === t('print.tall', { limit: MAX_MM })) status('');
   const button = document.getElementById('print-min');
-  const { min, small } = legibility(ed.scene, mm);
-  button.classList.toggle('hidden', min === null);
+  const { small, text, hint } = letteringNote(ed.scene, mm);
+  button.classList.toggle('hidden', !text);
   button.classList.toggle('low', small.length > 0);
-  if (min === null) { lastWarning = ''; return; }
-  const pt = (Math.round(min * 10) / 10).toFixed(1);
-  button.textContent = t(small.length ? 'print.low' : 'print.min', { pt });
-  button.title = t(small.length ? 'print.lowHint' : 'print.minHint', { n: small.length, limit: MIN_PT });
-  const warning = small.length ? button.title : '';
-  if (warning && warning !== lastWarning) announce(warning, 'polite');
-  lastWarning = warning;
+  button.textContent = text;
+  button.title = hint;
+  if (isNews('low', small.length ? hint : '')) announce(hint, 'polite');
 }
 
 function fillWidths() {
@@ -168,10 +190,24 @@ export function setPrintWidth(id) {
   redrawRulers();
 }
 
+/** The line that says the figure is at its printed size, and the zoom it is about. */
+const claim = { text: '', zoom: 0 };
+
 export function showAtPrintSize() {
   const ed = state.editor;
-  ed.setZoom(printZoom(ed.scene, printWidth().mm));
-  status(t('print.actual.done'));
+  const wanted = printZoom(ed.scene, printWidth().mm);
+  ed.setZoom(wanted);
+  const reached = Math.abs(ed.zoom / wanted - 1) < 0.005;
+  claim.text = reached ? t('print.actual.done') : t('print.actual.limited', { zoom: Math.round(ed.zoom * 100) });
+  claim.zoom = ed.zoom;
+  status(claim.text);
+}
+
+/** Take the line back once the figure is shown at another size. */
+function checkClaim() {
+  if (!claim.text || state.editor.zoom === claim.zoom) return;
+  if (document.getElementById('status').textContent === claim.text) status('');
+  claim.text = '';
 }
 
 function setRulers(shown) {
@@ -192,16 +228,17 @@ export function setupRulers() {
   document.getElementById('zoom-print').addEventListener('click', showAtPrintSize);
   document.getElementById('show-rulers').addEventListener('change', (e) => setRulers(e.target.checked));
   document.getElementById('print-min').addEventListener('click', () => {
-    const { small } = legibility(ed.scene, printWidth().mm);
-    if (!small.length) return;
-    ed.selection = new Set(small);
-    ed.render({ overlay: true, props: true, layersSelection: true });
-    status(t('print.lowHint', { n: small.length, limit: MIN_PT }));
+    const { small, hint } = letteringNote(ed.scene, printWidth().mm);
+    if (small.length) {
+      ed.selection = new Set(small);
+      ed.render({ overlay: true, props: true, layersSelection: true });
+    }
+    status(hint);
   });
 
   // Every zoom, pan and edit ends up in the canvas element, so watching it
   // keeps the rulers right without a hook in each editor action.
-  new MutationObserver(redrawRulers).observe(ed.svg, { attributes: true, attributeFilter: ['style', 'width', 'height'] });
+  new MutationObserver(() => { redrawRulers(); checkClaim(); }).observe(ed.svg, { attributes: true, attributeFilter: ['style', 'width', 'height'] });
   new MutationObserver(redrawRulers).observe(ed.overlayLayer, { childList: true });
   let queued = 0;
   const later = () => { if (!queued) queued = setTimeout(() => { queued = 0; readout(); }, 120); };

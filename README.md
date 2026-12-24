@@ -1,35 +1,37 @@
 <div align="center">
-  <img src="src/figwright/web/logo.svg" width="58" height="58" alt="">
+  <img src="src/figwright/web/logo.svg" width="76" height="76" alt="">
   <h1>Figwright · 图匠</h1>
-  <p><strong>按期刊栏宽画科研示意图和统计图，导出可继续编辑的 SVG 和 PowerPoint。全部在本机完成。</strong></p>
-  <p>Draw research figures at their printed size, on your own computer. Export SVG and PowerPoint you can still edit.</p>
+  <p><strong>在自己的电脑上画论文插图和统计图，按期刊栏宽排版，导出还能继续编辑的 PowerPoint 和 SVG。</strong></p>
+  <p><a href="README.en.md">English</a>　·　<a href="#quickstart">安装</a>　·　<a href="#first-chart">五分钟上手</a>　·　<a href="https://github.com/FelixJiashengFu/figwright/releases/tag/v0.4.0">下载 v0.4.0</a></p>
 
-[![Release v0.3.0](https://img.shields.io/badge/Release-v0.3.0-11685f)](https://github.com/FelixJiashengFu/figwright/releases/tag/v0.3.0) [![Tests](https://github.com/FelixJiashengFu/figwright/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/FelixJiashengFu/figwright/actions/workflows/ci.yml) [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB)](https://www.python.org/downloads/) [![MIT License](https://img.shields.io/badge/License-MIT-2f855a)](LICENSE)
-
-**[下载 v0.3.0 安装包][wheel]**　·　**[下载 CO₂ 示例工程][demo]**　·　[安装步骤](#quickstart)　·　[试用示例](#first-chart)　·　[English](#english)
+[![Release v0.4.0](https://img.shields.io/badge/Release-v0.4.0-2f6fb7)](https://github.com/FelixJiashengFu/figwright/releases/tag/v0.4.0) [![Tests](https://github.com/FelixJiashengFu/figwright/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/FelixJiashengFu/figwright/actions/workflows/ci.yml) [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB)](https://www.python.org/downloads/) [![MIT License](https://img.shields.io/badge/License-MIT-2f855a)](LICENSE)
 
 </div>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/workshop-desktop-dark.png">
-  <img src="docs/assets/workshop-desktop-light.png" alt="图匠画图工作台。中间是六步实验流程图，四周是毫米标尺，标尺上的红线标出期刊的两栏，右侧是所选文字的属性。" width="100%">
+  <img src="docs/assets/workshop-desktop-light.png" alt="图匠画图工作台。中间是六步实验流程图，上方和左侧是毫米标尺，标尺上的红线标出期刊的两栏，右侧是所选文字的属性。" width="100%">
 </picture>
 
 <p align="center"><sub>实验流程模板按双栏 183 mm 排版。标尺以毫米计，红线是期刊的两栏，底部显示印出来后最小的字有几磅。</sub></p>
 
-> [!NOTE]
-> 本页介绍 `main` 分支的新版工作台，含新增的生存曲线、剂量反应曲线和森林图。这些尚未发布，v0.3.0 安装包仍是旧界面。想先用新版，请[从源码安装](#from-source)。
-> This page describes the unreleased version on `main`. The v0.3.0 package has the earlier interface and nine chart types.
+**你可以用它**
 
-[三种医学统计图](#published-data) · [按印刷尺寸画](#print-size) · [绘图工作台](#workflows) · [风格对照](#styles) · [插画与重绘](#illustrations) · [示例与数据](#gallery) · [导出格式](#formats) · [统计方法](#statistics) · [模型与 MCP](#models) · [开发与测试](#development) · [贡献者](#contributors)
+- **画示意图**：流程图、信号通路、图文摘要、PRISMA 流程图和海报。从模板开始，或写一句话生成，再拖动修改。
+- **做统计图**：打开 CSV 或 Excel，选好列就出图。十二种图表，含生存曲线、剂量反应曲线和森林图，检验方法和图注一起给出。
+- **按期刊要求交稿**：选单栏或双栏，字印出来太小会变红。导出 PPTX、SVG、PDF、TIFF 和 PNG。
+
+绘图、统计和导出都在本机完成，不需要账号或 API 密钥。想让 AI 帮忙起草图稿或插画时，再到设置里接入自己的模型。
+
+[和已发表结果的核对](#published-data) · [按印刷尺寸画](#print-size) · [工作台](#workflows) · [风格](#styles) · [插画与重绘](#illustrations) · [模板](#templates) · [示例与数据](#gallery) · [导出格式](#formats) · [统计方法](#statistics) · [模型、隐私与 MCP](#models) · [开发与测试](#development)
 
 <a id="published-data"></a>
 
-## 用已发表的数据核对过 · Checked against published results
+## 用已发表的数据核对过
 
 生存曲线、剂量反应曲线和森林图随软件附带三份已发表的真实数据。下面三张图由内置命令直接生成，图上的统计量与原始文献或常用 R 软件包的结果一致，并写成了[自动测试](tests/test_biostats.py)。
 
-| 生存曲线 · Survival | 剂量反应 · Dose-response | 森林图 · Forest plot |
+| 生存曲线 | 剂量反应 | 森林图 |
 | --- | --- | --- |
 | ![6-MP 与安慰剂组的缓解期生存曲线，附风险人数表](docs/assets/chart-survival.png) | ![阿魏酸抑制黑麦草根长的四参数曲线，标出 IC50](docs/assets/chart-dose.png) | ![13 项卡介苗试验的森林图与随机效应合并值](docs/assets/chart-forest.png) |
 | Kaplan–Meier 曲线、删失标记、风险人数表、log-rank 检验和风险比。数据：[Freireich 等，1963](https://doi.org/10.1182/blood.V21.6.699.699) | 四参数拟合，给出 EC50 或 IC50 及 95% CI。数据不足以确定时不标数值。数据：[Inderjit 等，2002](https://doi.org/10.1034/j.1399-3054.2002.1140312.x) | 各研究的估计、区间和权重，可选随机效应合并与异质性。数据：[Colditz 等，1994](https://doi.org/10.1001/jama.1994.03510330076038) |
@@ -38,7 +40,7 @@
 
 <a id="print-size"></a>
 
-## 按印刷尺寸画 · Draw at printed size
+## 按印刷尺寸画
 
 ![图文摘要按单栏 89 mm 显示，底部红字提示最小字只有 3.2 pt](docs/assets/print-size.png)
 
@@ -46,7 +48,7 @@
 
 <a id="quickstart"></a>
 
-## 安装与启动 · Quick start
+## 安装与启动
 
 准备好 **Python 3.10+**，在新目录里运行对应命令。首次安装需要联网。安装后，模板、数据图、风格预览和导出都能在本机运行，无需 API 密钥。
 
@@ -54,7 +56,7 @@
 
 ```bash
 python3 -m venv .venv
-.venv/bin/python -m pip install "https://github.com/FelixJiashengFu/figwright/releases/download/v0.3.0/figwright-0.3.0-py3-none-any.whl"
+.venv/bin/python -m pip install "https://github.com/FelixJiashengFu/figwright/releases/download/v0.4.0/figwright-0.4.0-py3-none-any.whl"
 .venv/bin/figwright doctor
 .venv/bin/figwright
 ```
@@ -63,7 +65,7 @@ python3 -m venv .venv
 
 ```powershell
 py -3 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install "https://github.com/FelixJiashengFu/figwright/releases/download/v0.3.0/figwright-0.3.0-py3-none-any.whl"
+.\.venv\Scripts\python.exe -m pip install "https://github.com/FelixJiashengFu/figwright/releases/download/v0.4.0/figwright-0.4.0-py3-none-any.whl"
 .\.venv\Scripts\figwright.exe doctor
 .\.venv\Scripts\figwright.exe
 ```
@@ -71,20 +73,20 @@ py -3 -m venv .venv
 浏览器会打开本地工作台。若未自动打开，请访问终端显示的地址。默认监听 `127.0.0.1`，从 `8765` 开始查找空闲端口。保持终端运行，结束时按 `Ctrl+C`。下次启动只需在同一目录执行最后一行。
 
 <details>
-<summary><strong>手动下载、文件校验与源码安装（含新版） · Downloads, checksums and source install</strong></summary>
+<summary><strong>手动下载、文件校验与源码安装</strong></summary>
 
-| [v0.3.0 发布附件](https://github.com/FelixJiashengFu/figwright/releases/tag/v0.3.0) | 用途 |
+| [v0.4.0 发布附件](https://github.com/FelixJiashengFu/figwright/releases/tag/v0.4.0) | 用途 |
 | --- | --- |
-| [figwright-0.3.0-py3-none-any.whl][wheel] | 通用 Python 安装包。已下载时，可将上方安装命令中的网址替换为文件路径。 |
-| [figwright-0.3.0.tar.gz][sdist] | 用 pip 从源码分发包构建安装。 |
+| [figwright-0.4.0-py3-none-any.whl][wheel] | 通用 Python 安装包。已下载时，可将上方安装命令中的网址替换为文件路径。 |
+| [figwright-0.4.0.tar.gz][sdist] | 用 pip 从源码分发包构建安装。 |
 | [mauna-loa.fwchart.json][demo] | 含 34 条观测、来源、分组和双栏版式，可直接在「数据图」打开。 |
 | [SHA256SUMS.txt][sums] | 前三个文件的 SHA-256 校验值。 |
 
-下载全部四个文件到同一目录后，在 macOS 运行 `shasum -a 256 -c SHA256SUMS.txt`，Linux 运行 `sha256sum -c SHA256SUMS.txt`。若只下载了一个附件，直接计算它的 SHA-256，再与清单中对应的行核对。PowerShell 可用 `Get-FileHash .\figwright-0.3.0-py3-none-any.whl -Algorithm SHA256`。
+下载全部四个文件到同一目录后，在 macOS 运行 `shasum -a 256 -c SHA256SUMS.txt`，Linux 运行 `sha256sum -c SHA256SUMS.txt`。若只下载了一个附件，直接计算它的 SHA-256，再与清单中对应的行核对。PowerShell 可用 `Get-FileHash .\figwright-0.4.0-py3-none-any.whl -Algorithm SHA256`。
 
 <a id="from-source"></a>
 
-从源码运行可用 [v0.3.0 源码 ZIP](https://github.com/FelixJiashengFu/figwright/archive/refs/tags/v0.3.0.zip)，也可克隆仓库。克隆得到的是 `main` 分支的新版。
+从源码运行可用 [v0.4.0 源码 ZIP](https://github.com/FelixJiashengFu/figwright/archive/refs/tags/v0.4.0.zip)，也可克隆仓库。
 
 ```bash
 git clone https://github.com/FelixJiashengFu/figwright.git
@@ -101,7 +103,7 @@ macOS 可双击 `start.command`，Linux 可在终端执行，Windows 运行 `sta
 ## 从同一份数据做论文图和报告图
 
 1. **打开工程。** 下载 [Mauna Loa 图表工程][demo]，进入 **数据图 → 打开图表工程**。可以看到 2024、2025、2026 三条折线。也可直接点 **实测示例** 从内置表格开始。
-2. **设置版式。** 在右侧 **出版设置** 选择 85 mm 单栏、180 mm 双栏或 16∶9 演示。准备黑白打印时，在 **系列区分** 中选择交替线型。
+2. **设置版式。** 在右侧 **出版设置** 选择 89 mm 单栏、183 mm 双栏或 16∶9 演示。准备黑白打印时，在 **系列区分** 中选择交替线型。
 3. **比较配色。** 打开 **风格 → 对照原稿**，试试「印刷校样」和「极光」。应用风格后再做 **逐项调色**，因为切换主题或配色会清除单独指定的色号。
 4. **分别保存。** 点 **保存图表工程** 留下可重新计算的源文件，点 **PPTX** 导出可编辑的折线图。把图放到画布上得到的是静态快照。
 
@@ -111,7 +113,7 @@ macOS 可双击 `start.command`，Linux 可在终端执行，Windows 运行 `sta
 [图表工程指南](docs/chart-projects.md) · [出版设置](docs/charts.md#publication-settings--出版设置) · [原始观测与示例命令](#gallery) · [更新记录](CHANGELOG.md)
 
 <details>
-<summary><strong>用命令行导出 PPTX 和三套 SVG 校样 · CLI example</strong></summary>
+<summary><strong>用命令行导出 PPTX 和三套 SVG 校样</strong></summary>
 
 把[工程文件][demo]放到 `.venv` 所在目录，在该目录运行。以下示例使用 macOS / Linux。Windows PowerShell 可将 `.venv/bin/figwright` 换成 `.\.venv\Scripts\figwright.exe`。
 
@@ -125,35 +127,35 @@ macOS 可双击 `start.command`，Linux 可在终端执行，Windows 运行 `sta
 </details>
 
 <details>
-<summary><strong>单栏设置与手机界面实拍 · Publication and mobile views</strong></summary>
+<summary><strong>单栏设置与手机界面实拍</strong></summary>
 
-![单栏输出设为 85 × 64 mm，逐项修改 2025 年折线颜色](docs/assets/publication.png)
+![单栏输出设为 89 × 67 mm，逐项修改 2025 年折线颜色](docs/assets/publication.png)
 
 <p align="center">
   <img src="docs/assets/workshop-mobile-light.png" width="275" alt="手机浅色模式打开 CO₂ 工程">
   <img src="docs/assets/style-mobile.png" width="275" alt="手机深色模式对照原图和极光主题">
 </p>
 
-手机上点击「工具」打开工程，点击「检查器」调整出版设置，再切回「工作区」查看图表。
+手机上点 **工具** 打开工程，点 **属性** 调整出版设置，再切回 **画布** 查看图表。
 
 </details>
 
 <a id="workflows"></a>
 
-## 工作台 · Workflows
+## 工作台
 
 | 你要做什么 | 从哪里开始 | 建议保留 |
 | --- | --- | --- |
-| 画流程图、信号通路或图文摘要 | **画图 → 模板**，从[六种模板](#templates)中选一个例子，再双击修改文字 | 带内嵌场景的 SVG 或图稿 JSON |
+| 画流程图、信号通路或图文摘要 | **画图 → 开始 → 模板**，从[六种模板](#templates)中选一个例子，再双击修改文字 | 带内嵌场景的 SVG 或图稿 JSON |
 | 从 CSV 或 Excel 做统计图 | **数据图 → 打开表格**，指定横轴、纵轴和分组 | 图表工程与原始表格 |
 | 比较几套投稿配色 | **风格 → 对照原稿**，点 ☆ 收藏，再导出 SVG 包 | 原稿、校样和校验清单 |
-| 写系统综述的 PRISMA 流程图 | **画图 → 模板 → PRISMA 2020**，在表单里填各库检出数、排除原因和纳入数 | 图稿 JSON 与原始计数 |
-| 准备插画或局部重绘 | **画图 → AI 插画** 或 **图片工坊 → 局部重绘** | 原图、提示词和最终图稿 |
+| 写系统综述的 PRISMA 流程图 | **画图 → 开始 → 模板 → PRISMA 2020**，在表单里填各库检出数、排除原因和纳入数 | 图稿 JSON 与原始计数 |
+| 准备插画或局部重绘 | **画图 → 插画** 或 **图片工坊 → 局部重绘** | 原图、提示词和最终图稿 |
 
 <table>
   <tr>
     <td width="58%"><img alt="PRISMA 表单，提示筛选的记录对不上：1537 − 410 = 1127，填的是 1145" src="docs/assets/prisma-form.png"></td>
-    <td><img alt="命令面板，可搜索操作、模板、图标和风格" src="docs/assets/command-palette.png"></td>
+    <td><img alt="搜索框，可查找操作、模板、图标和风格" src="docs/assets/command-palette.png"></td>
   </tr>
   <tr>
     <td>PRISMA 表单边填边核对。数字对不上时，直接写出算式和差在哪里。</td>
@@ -162,17 +164,17 @@ macOS 可双击 `start.command`，Linux 可在终端执行，Windows 运行 `sta
 </table>
 
 <details>
-<summary>工作台功能、项目历史和键盘操作 · Workspace reference</summary>
+<summary>工作台功能、项目历史和键盘操作</summary>
 
 <table>
-  <tr><th>Desktop · light</th><th>Mobile · dark</th></tr>
+  <tr><th>桌面，浅色</th><th>手机，深色</th></tr>
   <tr>
     <td><img alt="桌面端工作台，MAPK 模板按单栏显示，选中 EGFR 后右侧列出它的属性" src="docs/assets/workspace-desktop.png" width="720"></td>
-    <td><img alt="移动端深色工作台，可切换工具、画布和检查器" src="docs/assets/workspace-mobile.png" width="195"></td>
+    <td><img alt="手机上的深色工作台，可切换画布、工具和属性" src="docs/assets/workspace-mobile.png" width="195"></td>
   </tr>
 </table>
 
-两张截图使用同一个信号通路模板。桌面同时显示工具、画布和检查器。手机通过画布上方的按钮切换面板。
+两张截图使用同一个信号通路模板。桌面同时显示工具、画布和属性。手机通过画布上方的按钮切换。
 
 | 功能 | 操作与输出 |
 | --- | --- |
@@ -183,10 +185,10 @@ macOS 可双击 `start.command`，Linux 可在终端执行，Windows 运行 `sta
 | 表格图 | 导入 CSV、TSV、XLSX、XLSM 或 JSON，选择列、组、误差、对数轴及可用统计。可导出独立图表，或添加图表快照到示意图。 |
 | 图片工坊 | 位图分色描摹及路径简化、去噪、锐化、匀光、裁切、背景去除、印刷尺寸调整。矢量化适合线稿、标识和色块。照片被分层量化，放大使用 Lanczos 重采样。 |
 | 打开文件 | 把表格、图稿、图片或文档拖进窗口，会自动送到对应的页面。 |
-| 未存草稿 | 画布内容每隔几秒存在本浏览器里。意外关闭后再打开，会问是否恢复。清除浏览器数据会一并清掉草稿，正式保存请用存档。 |
-| 项目 | 存档、另存项目、复制、批注和按版本恢复。修订号用于识别其他标签页先写入的修改。遇到冲突可保留当前编辑为副本。恢复旧稿后，点存档才将它保存为当前版本。 |
+| 未存草稿 | 画布内容每隔几秒存在本浏览器里。意外关闭后再打开，会问是否恢复。清除浏览器数据会一并清掉草稿，正式保存请点保存。 |
+| 项目 | 保存、另存一份、复制、批注和按版本恢复。修订号用于识别其他标签页先写入的修改。遇到冲突可保留当前编辑为副本。恢复旧稿后，点保存才会成为当前版本。 |
 
-界面图标为本项目绘制，明暗主题和排版变量改编自 Apple 发起的开源 Swift-DocC-Render。资源随应用安装。外观可跟随系统，也可固定为浅色或深色。窄屏可切换画布、工具和检查器。中英界面使用同一组控件，未翻译的引擎诊断会显示英文。[上游提交与许可证](src/figwright/web/vendor/README.md)
+面板和工具栏浮在画布上，按 <kbd>Ctrl</kbd>/<kbd>⌘</kbd> <kbd>\</kbd> 可以全部收起，只留图稿。右上角的 **外观** 里有 14 套背景，深浅各 7 套，也可以跟随系统，或关掉半透明效果。界面设计取自作者的另一个项目 [Particle/Dance](https://github.com/FelixJiashengFu/particle-rust-dance-)。图标为本项目绘制，部分颜色和排版变量改编自开源的 Swift-DocC-Render。[上游提交与许可证](src/figwright/web/vendor/README.md)
 
 触屏可在画布中拖动图元，使用显式缩放控件。按 `?` 查看全部快捷键。使用键盘时先聚焦画布，再用 `V` 选择、`C` 连线、`T` 加文字、`N` 加批注，方向键微移。`Ctrl/Cmd+Z` 撤销，`Ctrl/Cmd+Shift+Z` 重做，`Ctrl/Cmd+G` 分组。
 
@@ -194,16 +196,16 @@ macOS 可双击 `start.command`，Linux 可在终端执行，Windows 运行 `sta
 
 <a id="styles"></a>
 
-## 图稿和数据图风格 · Figure and chart styles
+## 图稿和数据图风格
 
-点 **风格**，在 16 套预设里按中英文名搜索。空画布展示示例，打开作品后可直接对照原稿，检查灰度打印和三种色觉模拟。点 **应用风格** 确认，按 Esc 取消。图稿支持 `Ctrl/Cmd+Z` 撤销，也可以在离线修改框中输入“换成暖纸图鉴风格”。
+点 **风格**，在 16 套预设里按中英文名搜索。空画布展示示例，打开作品后可直接对照原稿，检查灰度打印和三种色觉模拟。点 **应用风格** 确认，按 Esc 取消。图稿支持 `Ctrl/Cmd+Z` 撤销，也可以在右侧 **对话** 里输入「换成暖纸图鉴风格」。
 
 点 ☆ 最多收藏 6 套风格。收藏按浏览器和站点保存。**导出 SVG 包** 从原稿分别生成原色校样和 SHA-256 清单，合计 SVG 上限为 64 MiB。图表校样按各主题配色生成，不沿用逐项调色。校样保留图中可见的内容，省略批注和内嵌工程。后续编辑请另存图稿或图表工程。
 
 ![原稿与极光风格并排预览，右侧可选风格或收藏](docs/assets/figure-styles.png)
 
 <details>
-<summary><strong>16 套主题、适用场景及 CLI 示例 · Theme catalogue</strong></summary>
+<summary><strong>16 套主题、适用场景及 CLI 示例</strong></summary>
 
 | 风格 | 视觉特点 | 适用场景 |
 | --- | --- | --- |
@@ -219,11 +221,11 @@ macOS 可双击 `start.command`，Linux 可在终端执行，Windows 运行 `sta
 | 墨蓝 `ink`、珊瑚 `coral`、森林 `forest` | 默认墨蓝、暖色和自然色 | 日常画图 |
 | 极简灰 `mono`、色盲友好 `okabe` | 灰度线型或 Okabe–Ito 配色 | 黑白打印和颜色区分 |
 
-数据图默认跟随图稿风格。在数据图页单独选择风格会切换到该套配色，图稿保持原样。点 **跟随图稿风格** 可重新同步。在图形设置里仍可单选配色。热图保留连续色阶，火山图用方向不同的三角标记区分上调和下调。以下为同一份 Mauna Loa 数据的深色版。
+数据图默认跟随图稿风格。在数据图页单独选择风格会切换到该套配色，图稿保持原样。点 **跟随图稿风格** 可重新同步。在图表设置里仍可单选配色。热图保留连续色阶，火山图用方向不同的三角标记区分上调和下调。以下为同一份 Mauna Loa 数据的深色版。
 
 ![深夜蓝图风格的 Mauna Loa CO₂ 月均浓度折线图](docs/assets/co2-blueprint.png)
 
-Use **Styles** above the canvas or chart. Select **Use figure style** to link charts back to the drawing. The CLI and MCP tools accept the same theme IDs. The font actually used depends on the fonts installed locally.
+命令行和 MCP 使用同一组风格代号。中文用楷体，西文用 Arial 或 Georgia 一类字体，实际字体取决于电脑上装了哪些。
 
 ```bash
 figwright template workflow examples/workflow.json -o workflow.svg --theme journal
@@ -240,7 +242,7 @@ figwright plot src/figwright/data/mauna-loa-co2-2024-2026.csv -o co2-blueprint.p
 
 <a id="illustrations"></a>
 
-## 插画和局部重绘 · Illustration styles
+## 插画和局部重绘
 
 在 **浏览风格与提示词** 中按用途筛选 16 种风格，可编辑描述、查看和复制完整提示词。新建插画时可插入图稿主题色。局部重绘会在提交时把选区作为参考图发给图像模型。缩略图是本地 SVG 示意。浏览和编辑不调用模型，实际生成需要图像服务，离线演示使用占位图。[风格目录及科学使用注意事项](docs/illustrations.md)
 
@@ -248,7 +250,7 @@ figwright plot src/figwright/data/mauna-loa-co2-2024-2026.csv -o co2-blueprint.p
 
 <a id="templates"></a>
 
-## 六种模板 · Templates
+## 六种模板
 
 | `kind` | 内容 | 中英示例 |
 | --- | --- | --- |
@@ -263,11 +265,11 @@ PRISMA 构建器会核对阶段计数的算术关系。纳排原因、研究数�
 
 <a id="gallery"></a>
 
-## 示例与实测数据 · Gallery
+## 示例与实测数据
 
 下方复现命令均从源码仓库根目录运行，使用已激活的虚拟环境。
 
-### Mauna Loa 月均 CO₂ · NOAA observations
+### Mauna Loa 月均 CO₂
 
 ![NOAA Mauna Loa 月均二氧化碳浓度，按 2024、2025 和 2026 年三条线绘制](docs/assets/mauna-loa-co2.png)
 
@@ -275,10 +277,10 @@ PRISMA 构建器会核对阶段计数的算术关系。纳排原因、研究数�
 
 [下载双栏图表工程][demo] · [查看工程参数](examples/mauna-loa.fwchart.json)
 
-In **Charts**, set X to `month`, Y to `co2_ppm`, and Group to `year`. Each row is already a monthly mean, so turn off error bars.
+在 **数据图** 里，横轴选 `month`，纵轴选 `co2_ppm`，分组选 `year`。每行已经是月均值，误差线请选「不画」。
 
 <details>
-<summary>复现观测图 · Reproduce the NOAA chart</summary>
+<summary>复现观测图</summary>
 
 ```bash
 figwright plot src/figwright/data/mauna-loa-co2-2024-2026.csv -o co2.png \
@@ -289,12 +291,12 @@ figwright plot src/figwright/data/mauna-loa-co2-2024-2026.csv -o co2.png \
 
 </details>
 
-### 模板输出 · Template renders
+### 模板输出
 
 <table>
   <tr>
-    <th>实验流程 · Workflow</th>
-    <th>文献筛选 · PRISMA 2020</th>
+    <th>实验流程</th>
+    <th>PRISMA 2020</th>
   </tr>
   <tr>
     <td><img alt="Figwright 生成的六步实验流程图" src="docs/assets/workflow.png" width="480"></td>
@@ -309,7 +311,7 @@ figwright plot src/figwright/data/mauna-loa-co2-2024-2026.csv -o co2.png \
 这些图片由仓库中的模板实际导出。流程、PRISMA、模拟剂量反应（`dose-response.csv`）及肿瘤体积样例供软件演示，引用数据时请查看每个例子的来源说明。[示例目录](examples/README.md)
 
 <details>
-<summary>复现这两张图 · Reproduce the gallery</summary>
+<summary>复现这两张图</summary>
 
 ```bash
 figwright template workflow examples/workflow.json -o workflow.png --width-mm 152.4 --dpi 160
@@ -319,7 +321,7 @@ figwright template prisma examples/prisma.json -o prisma.png --width-mm 152.4 --
 </details>
 
 <details>
-<summary><strong>从模板生成可编辑图稿，再用 CLI 修改 · Diagram CLI</strong></summary>
+<summary><strong>从模板生成可编辑图稿，再用 CLI 修改</strong></summary>
 
 以下命令从源码仓库根目录执行。先在当前终端激活环境，macOS / Linux 用 `source .venv/bin/activate`，Windows PowerShell 用 `.\.venv\Scripts\Activate.ps1`。也可用环境中可执行文件的完整路径代替 `figwright`。
 
@@ -339,7 +341,7 @@ figwright refine out/qc.svg "Set font size to 20" -o out/qc-revised.svg
 
 <a id="formats"></a>
 
-## 文件格式与再编辑 · File formats
+## 文件格式与再编辑
 
 | 输出 | 适用场景与编辑范围 |
 | --- | --- |
@@ -361,7 +363,7 @@ figwright refine out/qc.svg "Set font size to 20" -o out/qc-revised.svg
 
 <a id="statistics"></a>
 
-## 图表与统计方法 · Chart methods
+## 图表与统计方法
 
 十二类图表为 `bar`、`line`、`scatter`、`box`、`violin`、`hist`、`heatmap`、`pie`、`volcano`、`survival`、`dose`、`forest`。列名、缺失和异常值处理对结果有直接影响。命令行可重复 `--y` 选择多个数值列，也支持传入 `--spec` JSON。建议保留输入表和绘制命令以便复现。
 
@@ -384,7 +386,7 @@ figwright refine out/qc.svg "Set font size to 20" -o out/qc-revised.svg
 
 <a id="models"></a>
 
-## 模型、隐私与 MCP · Models, privacy and MCP
+## 模型、隐私与 MCP
 
 默认配置的 `text` 使用离线规则。需要模型时打开 **设置**，填写对应服务设置，列出可用模型，分别给 `text`、`vision`、`image` 选择模型，并运行测试。服务商列表中的角色表示接口预设，具体能力取决于模型和账户。无需把模型名或密钥写进项目源文件。[服务商配置](docs/providers.md)
 
@@ -401,7 +403,7 @@ figwright config role text openai YOUR_MODEL_ID
 - MCP 通过标准输入与输出连接 Codex、Claude 等客户端，提供 11 个工具，含查询能力、绘制、检查、导出和图像操作。普通 wheel 默认不含 MCP 依赖。使用源码安装时执行 `python -m pip install -e ".[mcp]"`，再配置客户端启动 `figwright mcp`。默认输出目录是 `~/Figwright`，可用 `FIGWRIGHT_OUTPUT_DIR` 改路径。[客户端配置与文件范围](docs/mcp.md)
 
 <details>
-<summary>服务地址与远程访问 · Server settings</summary>
+<summary>服务地址与远程访问</summary>
 
 使用 `figwright serve --port 8765 --no-browser` 启动后手动打开地址。若需在可信网络中从其他设备访问，使用 `figwright serve --allow-remote`，并打开终端打印的令牌地址。跨网络部署请先配置 HTTPS。远程用户会共用该服务的项目和模型配置。
 
@@ -409,12 +411,12 @@ figwright config role text openai YOUR_MODEL_ID
 
 <a id="development"></a>
 
-## 架构与验证 · Architecture and verification
+## 架构与验证
 
-[v0.3.0](https://github.com/FelixJiashengFu/figwright/releases/tag/v0.3.0) 发布时本地通过 747 项测试。[合并前](https://github.com/FelixJiashengFu/figwright/actions/runs/48930096141)和[合并后](https://github.com/FelixJiashengFu/figwright/actions/runs/48930428777)的 Linux、macOS、Windows × Python 3.10、3.13 检查均已通过。版本记录见 [CHANGELOG](CHANGELOG.md)。
+每次提交都会在 Linux、macOS、Windows 和 Python 3.10、3.13 上[自动测试](https://github.com/FelixJiashengFu/figwright/actions/workflows/ci.yml)。版本记录见 [CHANGELOG](CHANGELOG.md)。
 
 <details>
-<summary>渲染路径与源码索引 · Architecture and code map</summary>
+<summary>渲染路径与源码索引</summary>
 
 ```mermaid
 flowchart LR
@@ -459,58 +461,24 @@ python -m pytest
 - 对账测试在 Node.js 中执行 JavaScript 并与 Python 渲染对比，覆盖仓库内的场景样本。安装 Node.js 后才会运行这项检查。[渲染对账测试](tests/test_parity.py)
 - 服务商协议由假服务和 SDK 测试覆盖。连接实际账号后应在设置页验证所选模型。PPTX 的测试会读回生成文件并检查形状、原生图表和说明。正式交付前在目标演示软件中检查版式。[服务商测试](tests/test_providers.py) · [导出测试](tests/test_export.py)
 
-<details>
-<summary>v0.2.0 回顾 · Previous release</summary>
-
-- 改版研究工作台，加入打包在本地的开源面板资源。新增 NOAA 实测数据示例与长表分组折线，覆盖图表预览和导出。
-- 加强表格与场景输入处理、导出选项和透明图像处理。可省略 SVG 的内嵌编辑数据，批注开关同样作用于可编辑的嵌入数据。
-- 项目恢复使用稳定快照标识。长任务服务限制并发与积压，队列内取消会阻止任务开始，运行中取消会舍弃结果。
-- MCP 避免重名输出覆盖原件，拒绝经符号链接读取文件。普通配置修改只持久化保存值，进程环境覆盖继续按变量生效。
-
-</details>
-
-<a id="english"></a>
-
-## English
-
-Run the [installation commands](#quickstart) for your platform, then download the [Mauna Loa project][demo] and choose **Charts → Open project**. You should see three annual series with 12, 12 and 10 monthly observations. No model key is needed for this example.
-
-- **To prepare a paper**, open **Publication** and choose a single or double column. Use different marker shapes and line patterns when printing in grayscale.
-- **To check a figure at its printed size**, choose a column width under the canvas. The rulers switch to millimetres and the smallest lettering is shown in points. It turns red below 5 pt.
-- **For survival, dose-response and forest plots**, open the bundled published data in **Charts**, then load your own table. [Columns and methods](docs/charts.md#survival-dose-response-and-forest-plots)
-- **To prepare slides**, try **Styles → Compare** and select Aurora. Apply a theme before adjusting individual colours. Switching the theme resets colour overrides.
-- **To revise the plot**, save a `.fwchart.json` project. It includes the full cleaned table and its source, even columns you did not plot. Review them before sharing. A chart placed on the drawing canvas is a static snapshot.
-- **To make a diagram**, start from a template in **Draw**. Save the editable scene as JSON or export an SVG with the scene embedded.
-
-With the downloaded project in your current directory and Figwright on your PATH, export a native PowerPoint chart and three SVG proofs.
-
-```bash
-figwright plot mauna-loa.fwchart.json -o co2.pptx
-figwright proofs mauna-loa.fwchart.json --themes proof aurora atlas -o co2-styles.zip
-```
-
-Native PowerPoint charts are available for bars, lines, scatter plots and pies. Other plots are embedded as images. Illustration and redraw prompts can be previewed locally. To generate images, configure a provider in **Settings**.
-
-[Examples](examples/README.md) · [Project format](docs/chart-projects.md) · [Chart options](docs/charts.md) · [Illustrations](docs/illustrations.md) · [Model data flow](docs/providers.md) · [MCP](docs/mcp.md)
-
 <a id="contributors"></a>
 
-## 贡献者 · Contributors
+## 贡献者
 
 [Jiasheng Fu](https://github.com/FelixJiashengFu) 维护 Figwright，并使用两款 AI 编程助手参与开发。
 
 - [Codex](https://github.com/codex) 协助实现 [v0.3.0 的图表工程、出版设置与风格对照](https://github.com/FelixJiashengFu/figwright/pull/3)，补充回归测试和[工作台实拍教程](https://github.com/FelixJiashengFu/figwright/commit/aac6b8d8c55b4db84407570fe2e460cb80dbf5af)。
 - [Claude](https://github.com/claude) 参与[初版开发](https://github.com/FelixJiashengFu/figwright/commit/0121738d332cff375c6e258cf2a7592652bb7e89)，协助修复 Windows 测试和通路图文字换行问题。
 
-[查看 GitHub 贡献统计 · View contributions](https://github.com/FelixJiashengFu/figwright/graphs/contributors)
+[查看 GitHub 贡献统计](https://github.com/FelixJiashengFu/figwright/graphs/contributors)
 
-## License and references
+## 许可证
 
-Figwright is distributed under the MIT License. Interface icons are drawn for this project. The colour and type tokens adapted from Swift-DocC-Render use Apache-2.0 with Runtime Library Exception. Illustration and observational examples are documented with their respective sources. [MIT License](LICENSE) · [Third-party notices](src/figwright/web/vendor/README.md) · [Examples](examples/README.md)
+图匠使用 [MIT 许可证](LICENSE)。界面图标为本项目绘制。改编自 Swift-DocC-Render 的颜色和排版变量使用 Apache-2.0（附运行库例外）。[第三方声明](src/figwright/web/vendor/README.md) · [示例数据来源](examples/README.md)
 
-[Issues](https://github.com/FelixJiashengFu/figwright/issues) · [Releases](https://github.com/FelixJiashengFu/figwright/releases)
+[报告问题](https://github.com/FelixJiashengFu/figwright/issues) · [全部版本](https://github.com/FelixJiashengFu/figwright/releases)
 
-[wheel]: https://github.com/FelixJiashengFu/figwright/releases/download/v0.3.0/figwright-0.3.0-py3-none-any.whl
-[sdist]: https://github.com/FelixJiashengFu/figwright/releases/download/v0.3.0/figwright-0.3.0.tar.gz
-[demo]: https://github.com/FelixJiashengFu/figwright/releases/download/v0.3.0/mauna-loa.fwchart.json
-[sums]: https://github.com/FelixJiashengFu/figwright/releases/download/v0.3.0/SHA256SUMS.txt
+[wheel]: https://github.com/FelixJiashengFu/figwright/releases/download/v0.4.0/figwright-0.4.0-py3-none-any.whl
+[sdist]: https://github.com/FelixJiashengFu/figwright/releases/download/v0.4.0/figwright-0.4.0.tar.gz
+[demo]: https://github.com/FelixJiashengFu/figwright/releases/download/v0.4.0/mauna-loa.fwchart.json
+[sums]: https://github.com/FelixJiashengFu/figwright/releases/download/v0.4.0/SHA256SUMS.txt

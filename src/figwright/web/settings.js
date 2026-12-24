@@ -45,8 +45,8 @@ function drawRoles() {
           datalist.replaceChildren();
           for (const m of out.models || []) datalist.append(el('option', { value: m }));
           toast(out.models && out.models.length
-            ? (zh() ? `${out.models.length} 个模型，点输入框选` : `${out.models.length} models: click the box to choose`)
-            : (zh() ? '这个接口没有返回模型列表，手填一个' : 'This provider did not list any models; type one in'));
+            ? (zh() ? `已列出 ${out.models.length} 个模型，点击输入框选择。` : `${out.models.length} ${out.models.length === 1 ? 'model' : 'models'} listed. Click the box to choose.`)
+            : (zh() ? '这个接口没有返回模型列表，请手动填写模型名称。' : 'This provider did not list any models. Type the name of one.'));
         } catch (err) { fail(err); }
       },
     });
@@ -56,7 +56,7 @@ function drawRoles() {
         if (!sel.value) return;
         try {
           const out = await api.send('/api/config/test', { provider: sel.value, model: model.value.trim() });
-          toast(out.ok ? (zh() ? `通了：${out.model}${out.seconds ? ` · ${out.seconds} s` : ''}` : `Working: ${out.model}${out.seconds ? ` in ${out.seconds} s` : ''}`) : out.message, !out.ok);
+          toast(out.ok ? (zh() ? `连接正常：${out.model}${out.seconds ? ` · ${out.seconds} s` : ''}` : `Working: ${out.model}${out.seconds ? ` in ${out.seconds} s` : ''}`) : out.message, !out.ok);
         } catch (err) { fail(err); }
       },
     });
@@ -121,15 +121,22 @@ function drawHouse() {
   box.replaceChildren();
   const house = state.config.house_style;
   if (!house) {
-    box.append(el('p', { class: 'note', text: zh() ? '现在没有锁定。在画图页勾上“锁定样式”，就会把当前这张图的样式记下来。' : 'Nothing is locked. Tick "Lock house style" on the Draw tab to remember the current figure\'s style.' }));
+    box.append(el('p', { class: 'note', text: zh() ? '尚未锁定。在画图页的「画布」里勾选「锁定统一样式」，会记下当前图稿的样式。' : 'Nothing is locked. Tick "Lock house style" under Canvas on the Draw page to keep the style of the current figure.' }));
     return;
   }
-  const list = el('div');
-  for (const [k, v] of Object.entries(house)) {
-    if (typeof v === 'object') continue;
-    list.append(el('div', { class: 'prop' }, [el('label', { text: k, style: 'width:120px' }), el('span', { text: String(v) })]));
-  }
-  box.append(list);
+  const theme = state.meta.themes.find((x) => x.id === house.theme);
+  const family = String(house.fontFamily || '').split(',')[0].replace(/['"]/g, '').trim();
+  const swatches = (house.palette || []).filter((c) => /^#[0-9a-f]{3,8}$/i.test(c)).map((c) => el('i', { style: `background:${c}`, title: c }));
+  const px = (v) => v != null && `${v} px`;
+  const rows = [
+    [zh() ? '图稿风格' : 'Figure style', theme && (theme.label[getLang()] || theme.label.zh)],
+    [zh() ? '配色' : 'Colours', swatches.length && el('span', { class: 'house-colors' }, swatches)],
+    [zh() ? '西文字体' : 'Font', family],
+    [zh() ? '字号' : 'Text size', px(house.fontSize)],
+    [zh() ? '线宽' : 'Line width', px(house.strokeWidth)],
+    [zh() ? '圆角' : 'Corner radius', px(house.cornerRadius)],
+  ].filter(([, value]) => value);
+  box.append(el('dl', { class: 'house' }, rows.flatMap(([name, value]) => [el('dt', { text: name }), el('dd', {}, [value])])));
   box.append(el('div', { class: 'row' }, [el('button', {
     class: 'ghost', text: zh() ? '解除锁定' : 'Unlock',
     onclick: async () => { await save({ house_style: null }); document.getElementById('lock-style').checked = false; },

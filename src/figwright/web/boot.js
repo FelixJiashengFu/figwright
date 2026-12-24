@@ -3,7 +3,7 @@
  */
 
 import { api, runJob } from './core/api.js';
-import { announce, busy, cancelBusy, dialog, el, fail, fillIconSelect, options, saveBlob, showTab, status, toast } from './core/dom.js';
+import { announce, busy, cancelBusy, dialog, el, fail, fillIconSelect, markTall, options, saveBlob, showTab, status, toast } from './core/dom.js';
 import { EVENTS, emit, on } from './core/events.js';
 import { state } from './core/state.js';
 import { getLang, setLang, t } from './i18n.js';
@@ -20,9 +20,9 @@ import { setupDraft } from './draft.js';
 import { setupDrops } from './drops.js';
 import { setupPalette } from './palette.js';
 import { narrow, reveal, showPanel } from './panes.js';
-import { legibility, MIN_PT } from './print-size.js';
+import { printHeight } from './print-size.js';
 import { prismaDialog } from './prisma-form.js';
-import { printWidth, setupRulers } from './rulers.js';
+import { letteringNote, printWidth, setupRulers } from './rulers.js';
 import { setupShell } from './shell.js';
 
 function applyDrawResult(out, revision, opts = {}) {
@@ -38,6 +38,7 @@ function applyDrawResult(out, revision, opts = {}) {
 
 /* ---------------------------------------------------------------- export */
 const RASTER = ['png', 'jpeg', 'tiff', 'webp', 'pdf'];
+const EDITABLE = ['pptx', 'svg'];   // these take the printed width too, but have no dots to count
 
 export async function exportDialog(scene) {
   const sizes = state.meta.sizes[getLang()];
@@ -75,7 +76,9 @@ export async function exportDialog(scene) {
         b.classList.toggle('on', b.dataset.v === pick.format);
         b.setAttribute('aria-pressed', String(b.dataset.v === pick.format));
       }
-      sizeSet.classList.toggle('hidden', !RASTER.includes(pick.format));
+      sizeSet.classList.toggle('hidden', ![...RASTER, ...EDITABLE].includes(pick.format));
+      dpiSel.classList.toggle('hidden', !RASTER.includes(pick.format));
+      transparentLabel.classList.toggle('hidden', !RASTER.includes(pick.format));
       embedLabel.classList.toggle('hidden', pick.format !== 'svg');
       disclosureLabel.classList.toggle('hidden', pick.format !== 'pptx');
       notesLabel.classList.toggle('hidden', !['pptx', 'svg', 'html'].includes(pick.format));
@@ -92,12 +95,11 @@ export async function exportDialog(scene) {
     sizeSel.value = pick.size;
     // What the chosen width does to the lettering, before the file is made.
     const lettering = el('p', { class: 'export-size-note', role: 'status' });
+    const chosenMm = () => sizes.find((s) => s.id === pick.size).mm;
     const measure = () => {
-      const { min, small } = legibility(scene, sizes.find((s) => s.id === pick.size).mm);
+      const { small, text, hint } = letteringNote(scene, chosenMm());
       lettering.classList.toggle('low', small.length > 0);
-      if (min === null) lettering.textContent = '';
-      else if (small.length) lettering.textContent = t('print.lowHint', { n: small.length, limit: MIN_PT });
-      else lettering.textContent = t('print.min', { pt: min.toFixed(1) });
+      lettering.textContent = small.length ? hint : text;
     };
     sizeSel.addEventListener('change', () => { pick.size = sizeSel.value; measure(); });
     measure();
@@ -106,30 +108,30 @@ export async function exportDialog(scene) {
     dpiSel.addEventListener('change', () => { pick.dpi = Number(dpiSel.value); });
     const tr = el('input', { type: 'checkbox' });
     tr.addEventListener('change', () => { pick.transparent = tr.checked; });
-    sizeSet.append(el('legend', { text: t('export.size') }), el('div', { class: 'row' }, [sizeSel, dpiSel]), lettering,
-      el('label', { class: 'check' }, [tr, el('span', { text: t('export.transparent') })]));
+    const transparentLabel = el('label', { class: 'check' }, [tr, el('span', { text: t('export.transparent') })]);
+    sizeSet.append(el('legend', { text: t('export.size') }), el('div', { class: 'row' }, [sizeSel, dpiSel]), lettering, transparentLabel);
     box.append(sizeSet);
 
     box.append(el('div', { class: 'row' }, [notesLabel, disclosureLabel, embedLabel]));
 
     box.append(el('div', { class: 'actions' }, [
-      el('button', { class: 'ghost', text: t('export.print'), onclick: () => { close(); printVector(scene); } }),
+      el('button', { class: 'ghost', text: t('export.print'), onclick: () => { close(); printVector(scene, chosenMm()); } }),
       el('button', { class: 'ghost', text: t('cancel'), onclick: () => close() }),
       el('button', {
         class: 'primary', text: t('export.go'),
         onclick: async () => {
           close();
-          const size = sizes.find((s) => s.id === pick.size);
           try {
             busy(t('export.go'));
             const body = {
               scene, format: pick.format, lang: getLang(), include_notes: pick.notes,
               disclosure: pick.disclosure, embed: pick.embed, name: scene.title || 'figure',
             };
-            if (RASTER.includes(pick.format)) { body.dpi = pick.dpi; body.width_mm = size?.mm; body.transparent = pick.transparent; }
+            if (RASTER.includes(pick.format)) { body.dpi = pick.dpi; body.width_mm = chosenMm(); body.transparent = pick.transparent; }
+            if (EDITABLE.includes(pick.format)) body.print_width_mm = chosenMm();
             const out = await api.download('/api/export', body);
             saveBlob(out.blob, out.filename);
-            if (out.info && out.info.width) status(`${out.filename}  ${out.info.width} x ${out.info.height} px`);
+            if (out.info && out.info.width) status(`${out.filename}  ${out.info.width} × ${out.info.height} px`);
             for (const n of out.notes) toast(n);
           } catch (err) { fail(err); } finally { busy(null); }
         },
@@ -140,11 +142,10 @@ export async function exportDialog(scene) {
 }
 
 /** Vector PDF without a server round trip: print a page that holds only the figure. */
-export function printVector(scene) {
+export function printVector(scene, widthMm) {
   const root = document.getElementById('print-root');
   root.innerHTML = S.renderSvg(scene, false);
-  const mm = (px) => (px / 96) * 25.4;
-  const sheet = el('style', { text: `@page { size: ${mm(scene.width).toFixed(1)}mm ${mm(scene.height).toFixed(1)}mm; margin: 0 }` });
+  const sheet = el('style', { text: `@page { size: ${widthMm.toFixed(1)}mm ${printHeight(scene, widthMm).toFixed(1)}mm; margin: 0 }` });
   document.head.append(sheet);
   const cleanup = () => { sheet.remove(); root.replaceChildren(); window.removeEventListener('afterprint', cleanup); };
   window.addEventListener('afterprint', cleanup);
@@ -173,13 +174,19 @@ export function setupPanels() {
 }
 
 /* ------------------------------------------------------------------ boot */
+/** Until somebody presses the language button, the browser says which language to open in. */
+export function firstLang({ lang, lang_chosen: chosen }, browser) {
+  if (chosen !== false) return lang;
+  return /^zh\b/i.test(browser || '') ? 'zh' : 'en';
+}
+
 export async function boot() {
   const [meta, icons, config] = await Promise.all([api.get('/api/meta'), api.get('/api/icons'), api.get('/api/config')]);
   state.meta = meta;
   state.config = config;
   S.setIcons(icons.icons);
   state.icons = icons;
-  setLang(meta.lang);
+  setLang(firstLang(meta, navigator.language));
   document.getElementById('version').textContent = `v${meta.version}`;
   document.getElementById('offline-flag').classList.toggle('hidden', !meta.offline.text);
 
@@ -370,12 +377,14 @@ export function setupDraw() {
   });
   themeSel.addEventListener('change', async () => {
     const revision = ed.revision;
+    const focused = document.activeElement; // a control that is switched off loses the keyboard
     styles.disabled = themeSel.disabled = true;
     try {
       const out = await api.send('/api/retheme', { scene: ed.scene, theme: themeSel.value });
       applyDrawResult(out, revision, { keepSelection: true });
     } catch (err) { fail(err); } finally {
       styles.disabled = themeSel.disabled = false;
+      if (document.activeElement === document.body) focused.focus();
       themeSel.value = ed.scene.style.theme || meta.default_theme;
     }
   });
@@ -427,7 +436,7 @@ function templateButton(tpl, theme) {
   if (tpl.type === 'illustrate') thumb.innerHTML = iconMarkup(tpl.icon, theme);
   else {
     const query = new URLSearchParams({ theme: theme.id, lang: getLang(), v: state.meta.version });
-    const done = () => thumb.classList.remove('waiting');
+    const done = (e) => { thumb.classList.remove('waiting'); markTall(e); };
     thumb.classList.add('waiting');
     thumb.append(el('img', { src: `/api/templates/${tpl.id}/preview.svg?${query}`, alt: '', loading: 'lazy', decoding: 'async', onload: done, onerror: done }));
   }

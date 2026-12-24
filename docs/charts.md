@@ -8,7 +8,7 @@ CLI and MCP share the plotting engine.
 
 | Input | Use |
 | --- | --- |
-| CSV / TSV | Use one header row. Quote fields that contain the delimiter. Figwright also accepts semicolon-delimited text and recognizes a pasted Markdown table. |
+| CSV / TSV | Use one header row. A title or notes above it and footnotes below the table are recognised, left out and reported. Quote fields that contain the delimiter. Figwright also accepts semicolon-delimited text and recognizes a pasted Markdown table. |
 | XLSX / XLSM | Select a worksheet in the Charts panel, pass `--sheet` on the CLI, or pass `sheet` to the MCP `describe_table` and `plot_table` tools. The first worksheet is the default. |
 | JSON | A list of records with consistent field names is a straightforward input shape. |
 
@@ -38,7 +38,7 @@ chart actually used. The table cap is 20 MiB, 200,000 rows and 200 columns.
 | Heat map | Numeric columns make up the matrix. Use a text column for row labels and `zscore` to standardize the values within each row. |
 | Pie | X is the category. Sectors use sums of Y and require nonnegative totals. |
 | Survival | X is the follow-up time and Y the event column. A group column gives one curve per group. [Details](#survival-dose-response-and-forest-plots) |
-| Dose-response | X is the dose and Y the response, one row per observation. A group column gives one curve per compound. |
+| Dose-response | X is the dose and Y the response, one row per observation or replicate columns beside each other. A group column gives one curve per compound. |
 | Forest | X names the study. Y holds three columns in this order: estimate, lower limit, upper limit. A group column makes subgroups. |
 | Volcano | X contains log₂ fold changes, Y contains raw or adjusted probabilities. The plotted Y coordinate is −log₁₀ of the value supplied. |
 
@@ -78,7 +78,7 @@ the Charts page. [Data and commands](../examples/README.md#survival-dose-respons
 
 | Setting | Effect |
 | --- | --- |
-| Event column | `1/0`, `1/2`, `true/false`, `yes/no`, `dead/alive` and `死亡/删失` are recognised. With 1 and 2, the larger value is the event. |
+| Event column | `1/0`, `1/2`, `true/false`, `yes/no`, `dead/alive`, `死亡/删失`, `已故/健在` and similar words are recognised. With 1 and 2, the larger value is the event. The coding is read from the whole table before any filter, and a note states it. Other values have to be chosen in `event_value`. |
 | `event_value` | States which value means that the event happened. Use it when the coding is the other way round. |
 | `at_risk` | The number at risk under the axis. On by default. |
 | `stats` | Log-rank test, and the hazard ratio for two groups. On by default. |
@@ -88,7 +88,11 @@ the Charts page. [Data and commands](../examples/README.md#survival-dose-respons
 Curves are Kaplan–Meier estimates. Bands and the interval of the median use the
 log-log transformation. The hazard ratio comes from a Cox model with Efron's
 handling of ties and assumes proportional hazards. Curves that cross are a sign
-that this assumption fails. Rows without a time, an event status or a group are
+that this assumption fails. It compares the second group with the first group in
+the table, which is the reference. The median is the first time at which the
+curve is at or below 50%, or the middle of the step when the curve is flat at
+exactly 50%. A group in which nobody was still followed at the first event is
+left out of the log-rank test, and a note names it. Rows without a time, an event status or a group are
 left out, and the count is reported.
 
 ### Dose-response (`dose`)
@@ -100,8 +104,12 @@ computed on the log scale. A falling curve is labelled IC50.
 - Enter doses in ordinary units. Log-transformed doses are refused.
 - A zero dose is drawn to the left of a break in the axis and takes part in
   the fit.
-- An EC50 is printed only when the data determine it. A curve without both
-  plateaus, or an EC50 outside the tested doses, gives a note instead.
+- An EC50 is printed only when the tested doses cover at least 70% of the way
+  between the fitted plateaus, its 95% interval is no wider than 100-fold, and
+  an EC50 at or beyond either end of the doses fits significantly worse.
+  Otherwise a note says why.
+- Replicates may stand in columns beside each other (`CmpdA_1`, `CmpdA_2`,
+  `CmpdB_1`). Columns with the same stem are fitted together.
 - The EC50 is relative: halfway between the fitted plateaus. It differs from
   the dose that gives 50% of the control when the lower plateau is not zero.
 
@@ -115,38 +123,42 @@ computed on the log scale. A falling curve is labelled IC50.
   Standard errors are recovered from the 95% limits, so rounded limits give
   slightly different weights from the original analysis. Pooling is off by
   default, because it only makes sense for studies of the same question.
+- Ratios are pooled on the log scale and differences on their own scale. The
+  caption says which.
+- A row whose estimate and limits are all 1 on a ratio scale, or all 0 on a
+  difference scale, is drawn as a reference and left out of the pooled estimate.
 
 All three are pictures at 300 DPI in PowerPoint. SVG and PDF keep the vectors.
 
-## Publication settings · 出版设置
+## Print settings · 出版设置
 
-Open **Charts → Publication** in the inspector. Set width and height in
+Open **Charts → Print settings** on the right. Set width and height in
 millimetres or apply a preset, then check the output at its intended size.
 Long titles and dense tick labels may need more room. Leave a point-size
 field empty to restore its automatic setting.
 
 在「数据图」的「出版设置」里选择版式，或直接填写宽高（毫米）。展开「逐项调色」
 可单独调整各系列的颜色，也能粘贴色号。清空色号即可恢复该项默认配色。黑白打印时，建议用「系列区分」给折线增加不同线型、
-给柱图增加纹理或给散点图增加不同点形。设置会随图表工程保存。PNG 分辨率是单独的
+给柱图增加纹理或给散点图增加不同点形。设置会随图表工程保存。PNG 和 TIFF 的分辨率是单独的
 导出选项，面板会显示预计像素尺寸。
 
 | Starting point | Size (mm) | Axis label (pt) | Stroke (pt) | Marker (pt) |
 | --- | --- | --- | --- | --- |
-| Single column | 85 × 64 | 8 | 1.2 | 3 |
-| Double column | 180 × 120 | 10 | 1.6 | 4.5 |
+| Single column | 89 × 67 | 8 | 1.2 | 3 |
+| Double column | 183 × 122 | 10 | 1.6 | 4.5 |
 | Slides (16∶9) | 254 × 142.875 | 14 | 2.4 | 7 |
 
 The spec uses inches for `width` and `height` (mm divided by 25.4).
 PowerPoint fits the chart to a widescreen slide at this aspect ratio.
-Use SVG or PDF for actual print dimensions. PNG resolution can be set
-separately at export. An image may have up to 80 megapixels and 16,000
+Use SVG or PDF for actual print dimensions. The resolution of PNG and
+TIFF files is set separately at export. An image may have up to 80 megapixels and 16,000
 pixels per side.
 
 Try the bundled simulated dose response at single-column size from the repository root.
 
 ```bash
 figwright plot examples/dose-response.csv -o single-column.svg --spec \
-  '{"kind":"line","x":"concentration_uM","y":["response_percent"],"logx":true,"xlabel":"Concentration (µM)","ylabel":"Response (%)","width":3.3464567,"height":2.519685,"font_size":8,"line_width":1.2,"marker_size":3,"grid":"y","colors":["#167564"]}'
+  '{"kind":"line","x":"concentration_uM","y":["response_percent"],"logx":true,"xlabel":"Concentration (µM)","ylabel":"Response (%)","width":3.503937,"height":2.637795,"font_size":8,"line_width":1.2,"marker_size":3,"grid":"y","colors":["#167564"]}'
 ```
 
 | Spec key | Values and effect |
@@ -197,7 +209,7 @@ figwright proofs workflow.svg --themes journal atlas orchid -o figures.zip
   are positive, and likewise for `--logy`. Check which coordinate transformation
   applies before reporting the fit. Inspect warnings about nonpositive values
   on logarithmic axes.
-- Chart SVG preserves text and vectors. PNG takes `--dpi`, and PDF preserves
+- Chart SVG preserves text and vectors. PNG and TIFF take `--dpi`, and PDF preserves
   Matplotlib vector elements. A chart inserted into the diagram editor is a
   rendered snapshot. Keep the original table and settings to revise its data.
 - Bar, line, scatter and pie export as PowerPoint chart objects. Group

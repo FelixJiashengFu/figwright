@@ -2,27 +2,33 @@
  *
  * Each open tab keeps its own draft in IndexedDB, on this computer only. A tab
  * holds a named lock while it is alive, so a second window never offers to
- * "recover" the figure you are still drawing in the first one.
+ * "recover" the figure you are still drawing in the first one. Browsers give
+ * locks to secure pages only; over plain http the tabs ask each other instead.
  */
 
-import { el, status } from './core/dom.js';
+import { announce, el, status } from './core/dom.js';
 import { EVENTS, on } from './core/events.js';
 import { state } from './core/state.js';
 import { getLang, t } from './i18n.js';
+import { confirmReplacement } from './projects.js';
 
 const DB = 'figwright';
 const STORE = 'drafts';
 const TAB_KEY = 'fw.tab-id';
+const SAVED_KEY = 'fw.saved-at';
 const LOCK = 'fw-draft-';
 const EVERY = 2500;
+const ANSWER_MS = 250;
 const KEEP_DAYS = 14;
 const KEEP_COUNT = 6;
 
-/** Which stored drafts to offer and which to throw away. Newest first. */
-export function sortDrafts(drafts, liveIds, now = Date.now()) {
+/** Which stored drafts to offer and which to throw away. Newest first. `saved` is this tab's last save to a project. */
+export function sortDrafts(drafts, liveIds, now = Date.now(), saved = {}) {
   const live = new Set(liveIds);
+  // A page reloaded right after a save may not have had time to delete its draft.
+  const inProject = (d) => d.id === saved.id && d.savedAt <= saved.at;
   const idle = drafts.filter((d) => !live.has(d.id)).sort((a, b) => b.savedAt - a.savedAt);
-  const fresh = (d, i) => i < KEEP_COUNT && now - d.savedAt < KEEP_DAYS * 86400e3 && d.scene?.nodes?.length;
+  const fresh = (d, i) => i < KEEP_COUNT && now - d.savedAt < KEEP_DAYS * 86400e3 && d.scene?.nodes?.length && !inProject(d);
   return { offer: idle.filter(fresh), drop: idle.filter((d, i) => !fresh(d, i)).map((d) => d.id) };
 }
 
@@ -61,60 +67,79 @@ const put = (draft) => store('readwrite', (s) => s.put(draft));
 const drop = (id) => store('readwrite', (s) => s.delete(id));
 const all = () => store('readonly', (s) => s.getAll());
 
-/** Take this tab's lock for as long as the page lives. Resolves to its id. */
-async function claimTab() {
+/** Ask the other tabs who they are, and wait a moment for the answers. */
+function askTabs() {
+  return new Promise((resolve) => {
+    const ids = [];
+    const line = new globalThis.BroadcastChannel(LOCK);
+    line.onmessage = (e) => { if (e.data?.id) ids.push(e.data.id); };
+    line.postMessage('who');
+    setTimeout(() => { line.close(); resolve(ids); }, ANSWER_MS);
+  });
+}
+
+function answerTabs(id) {
+  const line = new globalThis.BroadcastChannel(LOCK);
+  line.onmessage = (e) => { if (e.data === 'who') line.postMessage({ id }); };
+}
+
+/** Name this tab for as long as the page lives. Resolves to its id and the ids of the other open tabs. */
+export async function claimTab() {
   let id = '';
   try { id = sessionStorage.getItem(TAB_KEY) || ''; } catch { /* a new id each visit */ }
-  const hold = (name) => new Promise((resolve) => {
-    navigator.locks.request(LOCK + name, { ifAvailable: true }, (lock) => {
-      resolve(Boolean(lock));
-      return lock ? new Promise(() => {}) : undefined;
-    });
-  });
-  // A duplicated tab starts with its twin's session storage, lock included.
   const fresh = () => Array.from(crypto.getRandomValues(new Uint32Array(2)), (n) => n.toString(36)).join('');
-  if (!id || (navigator.locks && !(await hold(id)))) {
-    id = fresh();
-    if (navigator.locks) await hold(id);
+  let others;
+  // A duplicated tab starts with its twin's session storage, id included.
+  if (navigator.locks) {
+    const hold = (name) => new Promise((resolve) => {
+      navigator.locks.request(LOCK + name, { ifAvailable: true }, (lock) => {
+        resolve(Boolean(lock));
+        return lock ? new Promise(() => {}) : undefined;
+      });
+    });
+    if (!id || !(await hold(id))) { id = fresh(); await hold(id); }
+    const { held } = await navigator.locks.query();
+    others = held.filter((l) => l.name.startsWith(LOCK)).map((l) => l.name.slice(LOCK.length)).filter((other) => other !== id);
+  } else {
+    others = await askTabs();
+    if (!id || others.includes(id)) id = fresh();
+    answerTabs(id);
   }
   try { sessionStorage.setItem(TAB_KEY, id); } catch { /* fine */ }
-  return id;
+  return { id, others };
 }
 
-async function liveTabs(own) {
-  if (!navigator.locks) return [];
-  const { held } = await navigator.locks.query();
-  return held.filter((l) => l.name.startsWith(LOCK)).map((l) => l.name.slice(LOCK.length)).filter((id) => id !== own);
-}
-
+/** Show the bar for one draft. `restore` resolves to false when the user thinks better of it. */
 function offer(draft, restore, discard) {
   const bar = document.getElementById('draft-bar');
-  const hide = () => { bar.classList.add('hidden'); bar.replaceChildren(); };
-  const draw = () => {
-    const title = draft.scene.title || draft.project?.name || t('untitled');
-    bar.replaceChildren(
-      el('span', { class: 'grow', text: t('draft.found', { title, when: ago(Date.now() - draft.savedAt, getLang()) }) }),
-      el('button', { class: 'primary', id: 'draft-restore', text: t('draft.restore'), onclick: () => { hide(); restore(); } }),
-      el('button', { id: 'draft-discard', text: t('draft.discard'), onclick: () => { hide(); discard(); } }),
-    );
-  };
+  const found = () => t('draft.found', {
+    title: draft.scene.title || draft.project?.name || t('untitled'), when: ago(Date.now() - draft.savedAt, getLang()),
+  });
+  const draw = () => bar.replaceChildren(
+    el('span', { class: 'grow', text: found() }),
+    el('button', { class: 'primary', id: 'draft-restore', text: t('draft.restore'), onclick: restore }),
+    el('button', { id: 'draft-discard', text: t('draft.discard'), onclick: discard }),
+  );
   draw();
   bar.classList.remove('hidden');
-  const stop = on(EVENTS.LANG, () => (bar.classList.contains('hidden') ? stop() : draw()));
+  announce(found());
+  const stop = on(EVENTS.LANG, draw);
+  return () => { stop(); bar.classList.add('hidden'); bar.replaceChildren(); };
 }
 
 export async function setupDraft() {
   const ed = state.editor;
   if (typeof indexedDB === 'undefined') return;
   let id;
-  let waiting = null;    // a draft on offer, not yet restored or discarded
+  let waiting = [];      // drafts on offer, not yet restored or discarded, newest first
   let written = null;    // the revision in the store
 
   const save = async () => {
     const work = ed.dirty && (ed.scene.nodes.length || ed.scene.edges.length);
     if (work && written !== ed.revision && !ed.drag) {
       // This tab may still be offering its own earlier draft: keep that one aside.
-      if (waiting?.id === id) { waiting = { ...waiting, id: `${id}-earlier` }; await put(waiting); }
+      const earlier = waiting.find((d) => d.id === id);
+      if (earlier) { earlier.id = `${id}-${earlier.savedAt}`; await put(earlier); }
       const revision = ed.revision;
       await put({ id, scene: ed.scene, project: state.project, savedAt: Date.now() });
       written = revision;
@@ -125,22 +150,49 @@ export async function setupDraft() {
   };
   const quietly = () => { save().catch(() => { /* storage full or blocked: saving to a project still works */ }); };
 
+  const showNext = () => {
+    const [draft] = waiting;
+    if (!draft) return;
+    const hide = offer(draft, async () => {
+      if (!(await confirmReplacement())) return;
+      hide();
+      waiting.shift();
+      state.project = draft.project || null;
+      ed.load(draft.scene, { fresh: true });
+      status(t('draft.restored'));
+      const from = draft.id;
+      save().then(() => (from === id ? undefined : drop(from))).catch(() => {});
+      showNext();
+      ed.wrap.focus();
+    }, () => {
+      hide();
+      waiting.shift();
+      drop(draft.id).catch(() => {});
+      showNext();
+      const box = document.getElementById('prompt');
+      (document.getElementById('draft-discard') || (box.offsetParent ? box : ed.wrap)).focus();
+    });
+  };
+
   try {
-    id = await claimTab();
-    const { offer: found, drop: stale } = sortDrafts(await all(), await liveTabs(id));
+    const tab = await claimTab();
+    id = tab.id;
+    let at = 0;
+    try { at = Number(sessionStorage.getItem(SAVED_KEY)); } catch { /* nothing was noted */ }
+    const { offer: found, drop: stale } = sortDrafts(await all(), tab.others, Date.now(), { id, at });
     for (const old of stale) await drop(old);
     if (found.length && !ed.dirty) {
-      waiting = found[0];
-      offer(waiting, () => {
-        const { id: from, scene, project } = waiting;
-        waiting = null;
-        state.project = project || null;
-        ed.load(scene, { fresh: true });
-        status(t('draft.restored'));
-        save().then(() => (from === id ? undefined : drop(from))).catch(() => {});
-      }, () => { const { id: from } = waiting; waiting = null; drop(from).catch(() => {}); });
+      waiting = found;
+      showNext();
     }
   } catch { return; }
+  on(EVENTS.SAVED, () => {
+    // This tab's stored draft may still be the one on offer, which this save has nothing to do with.
+    if (ed.dirty || waiting.some((d) => d.id === id)) return;
+    try { sessionStorage.setItem(SAVED_KEY, String(Date.now())); } catch { /* the draft goes a little later */ }
+    written = null;
+    drop(id).catch(() => {});
+  });
   setInterval(quietly, EVERY);
   document.addEventListener('visibilitychange', () => { if (document.hidden) quietly(); });
   window.addEventListener('pagehide', quietly);

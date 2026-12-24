@@ -1,7 +1,7 @@
-"""Drawing for :mod:`figwright.plot_bio`: Kaplan-Meier curves with a risk table,
-fitted dose-response curves, and forest plots with their columns of numbers.
+"""Drawing for :mod:`figwright.plot_bio`: Kaplan-Meier curves with a risk table and fitted dose-response curves.
 
-The statistics come from :mod:`figwright.biostats`; everything here is layout.
+The statistics come from :mod:`figwright.biostats`, the choice of columns from
+the ``*_columns`` modules, and forest plots are in :mod:`figwright.plot_forest`.
 """
 
 from __future__ import annotations
@@ -11,168 +11,206 @@ import re
 from typing import Any
 
 from . import biostats
-from .biostats import finite, p_text
-
-MAX_STUDIES = 60
-_EVENT = {"1", "yes", "y", "true", "event", "dead", "death", "died", "deceased", "relapse", "relapsed", "progressed", "progression", "failed", "failure", "死亡", "复发", "进展", "事件", "发生", "是"}
-_CENSORED = {"0", "no", "n", "false", "censored", "censor", "alive", "living", "lost", "none", "存活", "生存", "删失", "截尾", "失访", "未发生", "否", "无"}
-
-
-def event_flags(series, chosen: str | None = None):
-    """Read an event column as booleans: ``(flags, note)``, or None when it is not one."""
-    values = series.dropna()
-    labels = [f"{v:g}" if isinstance(v, float) else str(v).strip() for v in values]
-    found = set(labels)
-    if chosen:
-        return [v == chosen for v in labels], None
-    low = {v.lower() for v in found}
-    if low and low <= {"1", "2"} and "2" in low:
-        return [v == "2" for v in labels], f"'{series.name}' is coded 1 and 2; 2 was read as the event and 1 as censored"
-    if low and low <= _EVENT | _CENSORED:
-        note = None
-        if re.search("cens|删失|截尾", str(series.name), re.IGNORECASE) and low <= {"0", "1"}:
-            note = f"in '{series.name}', 1 was read as the event; if 1 means censored there, choose 0 as the event value"
-        return [v.lower() in _EVENT for v in labels], note
-    return None
+from .biostats import decimals, finite, fixed, number, p_text
+from .plot_bio_columns import MAX_GROUPS, cell_text, coding_note, matched_note, tag
+from .plot_bio_layout import Pen, Room, legend_below, legend_inside, text_free
+from .plot_effect_columns import curve_names, dose_notes
+from .plot_filters import PlotError, is_number
 
 
-# --------------------------------------------------------------------------- drawing
-class Pen:
-    """What every routine needs to match the rest of the figure."""
+def draw(ax, df, spec: dict, theme: dict, colors, info: dict) -> None:
+    from .plot_forest import draw_forest
 
-    def __init__(self, ax, spec: dict, theme: dict, colors, info: dict):
-        self.ax, self.spec, self.theme, self.colors, self.info = ax, spec, theme, colors, info
-        self.ink, self.fs = theme["ink"], spec["font_size"] or 10
-        self.lw, self.ms = spec["line_width"], spec["marker_size"]
-
-    def note(self, text: str) -> None:
-        self.info.setdefault("notes", []).append(text)
-
-    def beside(self, text: str, xy, coords, offset, **style):
-        """Text hung a fixed number of points from an anchor, inside or outside the axes."""
-        style = {"fontsize": self.fs - 1, "color": self.ink, **style}
-        return self.ax.annotate(text, xy=xy, xycoords=coords, xytext=offset, textcoords="offset points", annotation_clip=False, **style)
-
-    def width(self, artists) -> float:
-        """The widest of some texts, in points."""
-        fig = self.ax.figure
-        renderer = fig.canvas.get_renderer()
-        return max((a.get_window_extent(renderer).width for a in artists), default=0) * 72 / fig.dpi
+    pen = Pen(ax, spec, theme, colors, info)
+    matched = matched_note(spec)
+    if matched:
+        pen.note(matched)
+    {"survival": _survival, "dose": _dose, "forest": draw_forest}[spec["kind"]](pen, df)
 
 
-def _split(sub, group: str | None, limit: int):
+def _split(sub, group: str | None) -> list[tuple[str | None, Any]]:
+    """The rows of each group in table order. A group that is only a number is named after its column."""
     from .plot import _levels
 
     if not group:
         return [(None, sub)]
-    return [(g, sub[sub[group].astype(str) == g]) for g in _levels(sub[group], limit)]
+    names = sub[group].map(lambda v: f"{group} {v:g}") if is_number(sub[group]) else sub[group].astype(str)
+    return [(name, sub[names == name]) for name in _levels(names, MAX_GROUPS)]
 
 
-def draw(ax, df, spec: dict, theme: dict, colors, info: dict) -> None:
-    {"survival": _survival, "dose": _dose, "forest": _forest}[spec["kind"]](Pen(ax, spec, theme, colors, info), df)
-
-
-def number(value: float) -> str:
-    """Three significant figures, without an exponent for everyday sizes."""
-    if value == 0 or 1e-3 <= abs(value) < 1e5:
-        return f"{value:.0f}" if abs(value) >= 100 else f"{float(f'{value:.3g}'):g}"
-    return f"{value:.2e}"
-
-
+# ------------------------------------------------------------------------------ survival
 def _survival(pen: Pen, df) -> None:
     import numpy as np
 
-    from .plot import PlotError, series_dash
-
     ax, spec, info = pen.ax, pen.spec, pen.info
-    x, y, group = spec["x"], spec["y"][0], spec["group"]
-    sub = df[[c for c in (x, y, group) if c]].dropna()
+    x, y, group, coding = spec["x"], spec["y"][0], spec["group"], spec["coding"]
+    # The coding was settled on the whole table: a filter may leave rows of one state only.
+    state = cell_text(df[y])
+    sub = df[[c for c in (x, group) if c]].assign(**{"\0event": state.isin(coding["event"])})[state.notna()].dropna()
     if sub.empty:
         raise PlotError("No row has a follow-up time and an event status.")
     if (sub[x] < 0).any():
         raise PlotError("Follow-up times must be zero or more.")
-    read = event_flags(sub[y], spec["event_value"])
-    if read is None:
-        raise PlotError(f"The event column '{y}' must hold two states, such as 1 and 0 or 'dead' and 'alive'.")
-    flags, note = read
-    if note:
-        pen.note(note)
+    how = coding_note(y, coding, spec["event_value"])
+    if how:
+        pen.note(how)
+    if spec["crowded"]:
+        pen.note(f"{tag(spec['crowded'])} has more than the {MAX_GROUPS} groups this chart can show, so all rows were drawn as one curve")
     if len(sub) < len(df):
         pen.note(f"{len(df) - len(sub)} row(s) without a time, an event status or a group were left out")
-    sub = sub.assign(_event=flags)
-    arms = [(name, part[x].to_numpy(dtype=float), part["_event"].to_numpy(dtype=bool)) for name, part in _split(sub, group, 8)]
+    arms = [(name, part[x].to_numpy(dtype=float), part["\0event"].to_numpy(dtype=bool)) for name, part in _split(sub, group)]
     colors = pen.colors([name or y for name, _, _ in arms])
+    everyone = pen.say("All", "全部")
     end = float(sub[x].max()) or 1.0
-    rows = []
+    rows, bands, marks = [], False, False
     for i, (name, time, event) in enumerate(arms):
         km = biostats.kaplan_meier(time, event)
-        steps, surv = np.concatenate([[0.0], km["time"], [time.max()]]), np.concatenate([[1.0], km["survival"], [km["survival"][-1] if km["time"].size else 1.0]])
-        ax.step(steps, surv, where="post", color=colors[i], linewidth=pen.lw or 1.8, linestyle=series_dash(i, None, spec["palette"], spec["line_style"]),
-                label=f"{name or 'All'} (n = {km['n']})", zorder=3)
-        if spec["error"]:
-            low, high = (np.concatenate([[1.0], km[k], km[k][-1:]]) for k in ("low", "high"))
-            ax.fill_between(steps[: low.size], low, high, step="post", color=colors[i], alpha=0.15, linewidth=0, zorder=2)
+        last = km["survival"][-1:] if km["time"].size else [1.0]
+        steps, surv = np.concatenate([[0.0], km["time"], [time.max()]]), np.concatenate([[1.0], km["survival"], last])
+        ax.step(steps, surv, where="post", color=colors[i], linewidth=pen.lw or 1.8, linestyle=pen.dash(i), label=f"{name or everyone} (n = {km['n']})", zorder=3)
+        known = np.isfinite(km["low"])
+        if spec["error"] and known.any():
+            # A curve at zero has no limits. The step before it keeps its own up to the last event.
+            low, high = (np.concatenate([[1.0], km[k][known], km[k][known][-1:]]) for k in ("low", "high"))
+            at = np.concatenate([[0.0], km["time"][known], [time.max()]])
+            ax.fill_between(at, low, high, step="post", color=colors[i], alpha=0.15, linewidth=0, zorder=2)
+            bands = True
         if spec["points"] and (~event).any():
             lost = np.unique(time[~event])
             ax.plot(lost, biostats.survival_at(km, lost), linestyle="none", marker="|", markersize=pen.ms or 7, markeredgewidth=1.2, color=colors[i], zorder=4)
-        rows.append({"name": name or "All", "n": km["n"], "events": km["n_events"], "median": finite(km["median"]), "low": finite(km["median_low"]), "high": finite(km["median_high"])})
-    analysis: dict[str, Any] = {"kind": "survival", "groups": rows, "logrank": None, "hr": None}
-    if spec["stats"] and len(arms) > 1:
-        test = analysis["logrank"] = biostats.logrank([(t, e) for _, t, e in arms])
-        lines = [f"Log-rank {p_text(test['p'])}"] if test else []
-        if not test:
-            pen.note("the log-rank test needs events in groups that were followed at the same time")
-        if len(arms) == 2:
-            ratio = biostats.hazard_ratio(arms[0][1:], arms[1][1:])
-            if ratio:
-                analysis["hr"] = {**ratio, "of": arms[1][0], "to": arms[0][0]}
-                lines.append(f"HR {ratio['hr']:.2f} (95% CI {ratio['low']:.2f} to {ratio['high']:.2f})")
-            elif test:
-                pen.note("no hazard ratio: one group has no events, or every event in one group came first")
-        ax.text(0.03, 0.05, "\n".join(lines), transform=ax.transAxes, ha="left", va="bottom", fontsize=pen.fs - 1, color=pen.ink, zorder=5,
-                bbox={"facecolor": pen.theme["bg"], "edgecolor": "none", "alpha": 0.72, "pad": 1.5})
+            marks = True
+        rows.append({"name": name or everyone, "n": km["n"], "events": km["n_events"], "median": finite(km["median"]), "low": finite(km["median_low"]), "high": finite(km["median_high"])})
+    analysis: dict[str, Any] = {"kind": "survival", "groups": rows, "logrank": None, "hr": None, "band": bands, "marks": marks}
+    info["analysis"] = analysis
     ax.set_xlim(0, end * 1.03)
     ax.set_ylim(0, 1.04)
     ax.set_yticks([0, 0.25, 0.5, 0.75, 1.0])
-    ticks = [t for t in ax.get_xticks() if 0 <= t <= end * 1.03]
-    ax.set_xticks(ticks)
     ax.set_xlabel(spec["xlabel"] or x)
-    ax.set_ylabel(spec["ylabel"] or "Survival probability")
-    if len(arms) > 1:
-        ax.legend(frameon=False, fontsize=pen.fs - 1, loc="upper right")
+    ax.set_ylabel(spec["ylabel"] or pen.say("Survival probability", "生存率"))
+    names = pen.shorten([str(name or everyone) for name, _, _ in arms], 0.3 * pen.across, pen.fs - 1)
+    lines = _tests(pen, arms, names, analysis) if spec["stats"] and len(arms) > 1 else []
+    ticks = [float(t) for t in ax.get_xticks() if 0 <= t <= end * 1.03]
+    written = [text for text, t in zip(ax.xaxis.get_major_formatter().format_ticks(ax.get_xticks()), ax.get_xticks(), strict=True) if 0 <= t <= end * 1.03]
+    pen.settle()
     if spec["at_risk"]:
-        top, line = -(pen.fs * 3.1 + 13), pen.fs * 1.4
-        pen.beside("Number at risk", (0, 0), "axes fraction", (0, top), ha="left", va="top", fontweight="bold")
-        for i, (name, time, _) in enumerate(arms):
-            drop = top - line * (i + 1)
-            pen.beside(str(name or "All")[:28], (0, 0), "axes fraction", (-12, drop), ha="right", va="top", color=colors[i])
-            for t in ticks:
-                pen.beside(str(int((time >= t).sum())), (t, 0), ("data", "axes fraction"), (0, drop), ha="center", va="top")
-    info["analysis"] = analysis
+        counts = [[str(int((time >= t).sum())) for t in ticks] for _, time, _ in arms]
+        arm_names = _risk_table(pen, ticks, written, counts, names, colors)
+        pen.settle()
+    else:
+        pen.thin_ticks(ticks, written)
+    room = Room(pen)
+    if len(arms) > 1:
+        handles = ax.get_legend_handles_labels()[0]
+        labels = [f"{name} (n = {row['n']})" for name, row in zip(names, rows, strict=True)]
+        inside = legend_inside(pen, room, handles, labels)
+        # The table under the axis names the arms in their colours, so it can stand in for a legend.
+        if not inside:
+            if not spec["at_risk"]:
+                legend_below(pen, handles, labels)
+            elif any(pen.dash(i) != "-" for i in range(len(arms))):
+                _line_samples(pen, arm_names, handles)
+            room = Room(pen)
+    if lines:
+        text_free(pen, room, lines)
+    pen.check_height()
+
+
+def _tests(pen: Pen, arms: list, names: list[str], analysis: dict) -> list[str]:
+    """The log-rank test and, for two arms, the hazard ratio, as the lines the figure prints."""
+    test = analysis["logrank"] = biostats.logrank([(t, e) for _, t, e in arms])
+    lines = [f"Log-rank {p_text(test['p'])}"] if test else []
+    if not test:
+        pen.note("the log-rank test needs events in groups that were followed at the same time")
+    elif test["left_out"]:
+        pen.note(f"left out of the log-rank test, because nobody in it was still followed at the first event: {', '.join(tag(arms[i][0]) for i in test['left_out'])}")
+    if len(arms) == 2:
+        ratio = biostats.hazard_ratio(arms[0][1:], arms[1][1:])
+        if ratio:
+            places = decimals([ratio["hr"]], [ratio["low"]], [ratio["high"]], ratio=True)
+            analysis["hr"] = {**ratio, "of": arms[1][0], "to": arms[0][0], "decimals": places}
+            hr, low, high = (fixed(ratio[k], places) for k in ("hr", "low", "high"))
+            lines += [pen.say(f"HR {hr} (95% CI {low} to {high})", f"HR {hr}（95% CI {low} 至 {high}）"), f"{names[1]} vs {names[0]}"]
+        elif test:
+            pen.note("no hazard ratio: one group has no events, or every event in one group came first")
+    return lines
+
+
+def _risk_table(pen: Pen, ticks: list[float], written: list[str], counts: list[list[str]], names: list[str], colors) -> list:
+    """Numbers at risk under the time axis, at as many of its ticks as have room for them. Returns the names it wrote."""
+    widest = [max([label, *column], key=len) for label, column in zip(written, zip(*counts, strict=True), strict=True)]
+    shown = [ticks.index(t) for t in pen.thin_ticks(ticks, widest, keep=ticks[0])]
+    pen.ax.set_xticks([ticks[i] for i in shown], [written[i] for i in shown])
+    top, line = -(pen.below() + 0.6 * pen.fs), pen.fs * 1.4
+    written_names = []
+    pen.beside(pen.say("Number at risk", "风险人数"), (0, 0), "axes fraction", (0, top), ha="left", va="top", fontweight="bold")
+    for i, name in enumerate(names):
+        drop = top - line * (i + 1)
+        written_names.append(pen.beside(name, (0, 0), "axes fraction", (-12, drop), ha="right", va="top", color=colors[i]))
+        for k in shown:
+            pen.beside(counts[i][k], (ticks[k], 0), ("data", "axes fraction"), (0, drop), ha="center", va="top")
+    return written_names
+
+
+def _line_samples(pen: Pen, names: list, handles: list) -> None:
+    """Show the line of each arm beside its name in the table, where colour alone does not tell the arms apart."""
+    from matplotlib.lines import Line2D
+    from matplotlib.transforms import ScaledTranslation
+
+    ax, wide = pen.ax, 2.6 * pen.fs
+    inches = ax.figure.dpi_scale_trans + ScaledTranslation(0, 0, ax.transAxes)  # from the lower left corner of the axes
+    for name, handle in zip(names, handles, strict=True):
+        right, drop = name.get_position()
+        at = (drop - 0.5 * pen.fs) / 72
+        ax.add_artist(Line2D([(right - wide) / 72, right / 72], [at, at], transform=inches, clip_on=False, color=handle.get_color(), linewidth=handle.get_linewidth(), linestyle=handle.get_linestyle()))
+        name.set(position=(right - wide - 5, drop), color=pen.ink)
+    pen.settle()
+
+
+# ------------------------------------------------------------------------- dose-response
+def _long(df, x: str, ys: list[str], group: str | None):
+    """One row per measurement: ``(dose, value, curve)``. Replicate columns of a wide table are stacked."""
+    import pandas as pd
+
+    stems = curve_names(ys) if len(ys) > 1 else [None]
+    one = len(set(stems)) == 1
+    parts = [df[[c for c in (x, group) if c]].assign(**{"\0y": df[y], "\0curve": None if one else stem}) for y, stem in zip(ys, stems, strict=True)]
+    return pd.concat(parts, ignore_index=True) if len(parts) > 1 else parts[0], None if one else "\0curve"
+
+
+def _unit(name: str) -> str:
+    """The unit a dose axis names in brackets, as in 'Dose (µM)' or '剂量（mg/kg）'."""
+    found = re.search(r"[(（\[]\s*([^()（）\[\]]{1,12}?)\s*[)）\]]\s*$", name)
+    return found[1] if found and not re.search("log|ln|对数", found[1], re.IGNORECASE) else ""
 
 
 def _dose(pen: Pen, df) -> None:
     import numpy as np
 
-    from .plot import PlotError, _jitter, series_dash, spread
+    from .plot import _jitter, spread
 
     ax, spec = pen.ax, pen.spec
-    x, y, group = spec["x"], spec["y"][0], spec["group"]
-    sub = df[[c for c in (x, y, group) if c]].dropna()
+    x, ys, group = spec["x"], spec["y"], spec["group"]
+    table, curve = _long(df, x, ys, group)
+    sub = table.dropna(subset=[c for c in (x, "\0y", group) if c])
+    unusable = df[x].isna() | df[ys].isna().all(axis=1) | (df[group].isna() if group else False)
+    if unusable.any():
+        pen.note(f"{int(unusable.sum())} row(s) without a dose, a response or a compound were left out")
     if (sub[x] < 0).any():
         raise PlotError("Doses must be zero or more. Log-transformed doses should be converted back first.")
     positive = np.unique(sub[x][sub[x] > 0].to_numpy(dtype=float))
     if not positive.size:
         raise PlotError("A dose-response plot needs at least one dose above zero.")
+    for note in dose_notes(df, spec):
+        pen.note(note)
     log, has_zero = spec["logx"], bool((sub[x] == 0).any())
     # A log axis has no zero, so untreated controls stand one step left of the lowest dose.
     step = max(2.0, min(10.0, float(np.median(positive[1:] / positive[:-1])))) if positive.size > 1 else 3.0
     zero = positive[0] / step if log else 0.0
-    parts = _split(sub, group, 8)
-    colors = pen.colors([name or y for name, _ in parts])
-    curves, drops = [], []
+    parts, unit = _split(sub, group or curve), _unit(spec["xlabel"] or x)
+    colors = pen.colors([name or ys[0] for name, _ in parts])
+    curves, drops, entries = [], [], []
     for i, (name, part) in enumerate(parts):
-        dose, resp = part[x].to_numpy(dtype=float), part[y].to_numpy(dtype=float)
+        dose, resp = part[x].to_numpy(dtype=float), part["\0y"].to_numpy(dtype=float)
         levels = np.unique(dose)
         shown = np.where(levels > 0, levels, zero)
         means = np.array([resp[dose == d].mean() for d in levels])
@@ -187,179 +225,99 @@ def _dose(pen: Pen, df) -> None:
             ax.errorbar(shown, means, yerr=err if any(err) else None, fmt=marker, markersize=pen.ms or 5.5, color=colors[i], ecolor=colors[i], capsize=3, linewidth=1.1, zorder=4)
             if any(err):
                 pen.info["error"] = spec["error"]
-        label, fit = str(name or ""), biostats.fit_logistic4(dose, resp) if spec["fit"] else None
-        who = f" of {name}" if name else ""
+        fit = biostats.fit_logistic4(dose, resp) if spec["fit"] else None
+        who, short, limits = f" of {name}" if name else "", "", ""
         if fit:
             word = "EC50" if fit["hill"] > 0 else "IC50"
-            grid = np.logspace(math.log10(positive[0]), math.log10(positive[-1]), 240)
-            ax.plot(grid, biostats.logistic4(grid, fit["bottom"], fit["top"], fit["log_ec50"], fit["hill"]), color=colors[i], linewidth=pen.lw or 1.8, linestyle=series_dash(i, None, spec["palette"], spec["line_style"]), zorder=2)
+            grid = np.logspace(math.log10(positive[0]), math.log10(positive[-1]), 240) if log else np.linspace(dose.min(), dose.max(), 240)
+            ax.plot(grid, biostats.logistic4(grid, fit["bottom"], fit["top"], fit["log_ec50"], fit["hill"]), color=colors[i], linewidth=pen.lw or 1.8, linestyle=pen.dash(i), zorder=2)
             trusted = fit["determined"] and fit["inside"]
             if trusted:
-                label = f"{label + ', ' if label else ''}{word} {number(fit['ec50'])} ({number(fit['ec50_low'])} to {number(fit['ec50_high'])})"
+                ec50, low, high = (number(fit[k], zeros=True) for k in ("ec50", "ec50_low", "ec50_high"))
+                short, limits = f"{word} {ec50}{unit and ' ' + unit}", pen.say(f" ({low} to {high})", f"（{low} 至 {high}）")
                 drops.append((fit["ec50"], (fit["bottom"] + fit["top"]) / 2, colors[i]))
             elif not fit["determined"]:
                 pen.note(f"the data do not determine the {word}{who}: the curve needs doses that reach both plateaus")
             else:
                 pen.note(f"the fitted {word}{who} ({number(fit['ec50'])}) lies outside the tested doses, so it is not marked")
-            curves.append({"name": str(name or y), "word": word, "trusted": trusted, **{k: finite(fit[k]) for k in ("ec50", "ec50_low", "ec50_high", "hill", "bottom", "top", "r2")}, "n": fit["n"]})
+            curves.append({"name": str(name or ys[0]), "word": word, "trusted": trusted, **{k: finite(fit[k]) for k in ("ec50", "ec50_low", "ec50_high", "hill", "bottom", "top", "r2")}, "n": fit["n"]})
         elif spec["fit"]:
             pen.note(f"no curve was fitted{' to ' + str(name) if name else ''}: a four-parameter fit needs at least four doses and five varying values")
-        if label:
-            ax.plot([], [], color=colors[i], marker=marker, markersize=5, linewidth=1.8 if fit else 0, label=label)
+        if name or short:
+            handle = ax.plot([], [], color=colors[i], marker=marker, markersize=5, linewidth=1.8 if fit else 0, linestyle=pen.dash(i))[0]
+            entries.append((handle, str(name or ""), short, limits))
     if spec["logy"]:
         ax.set_yscale("log")
-    if log:
-        _dose_axis(ax, positive, zero if has_zero else None)
+    ax.set_xlabel(spec["xlabel"] or x)
+    ax.set_ylabel(spec["ylabel"] or (ys[0] if len(ys) == 1 else (curve_names(ys)[0] if not curve else "") or pen.say("Response", "反应")))
+    ticks, names = _dose_axis(ax, positive, zero if has_zero else None) if log else ([], [])
     floor, ceiling = ax.get_ylim()
     for ec50, half, color in drops:
         ax.plot([ec50, ec50], [floor, half], color=color, linewidth=1.0, linestyle=":", zorder=1)
     ax.set_ylim(floor, ceiling)
-    ax.set_xlabel(spec["xlabel"] or x)
-    ax.set_ylabel(spec["ylabel"] or y)
-    if ax.get_legend_handles_labels()[0]:
-        ax.legend(frameon=False, fontsize=pen.fs - 1, title=group, title_fontsize=pen.fs - 1, alignment="left")
-    pen.info["analysis"] = {"kind": "dose", "curves": curves}
+    pen.settle()
+    if ticks:
+        pen.thin_ticks(ticks, names)
+    if entries:
+        _dose_legend(pen, entries, group)
+    pen.check_height()
+    pen.info["analysis"] = {"kind": "dose", "curves": curves, "unit": unit, "replicates": spec["points"]}
 
 
-def _dose_axis(ax, positive, zero: float | None) -> None:
-    """Plain numbers on a log dose axis, with the zero dose set apart by a break."""
+def _dose_legend(pen: Pen, entries: list[tuple], group: str | None) -> None:
+    """Names with their EC50, as much of it as fits: a legend must not cover the curves.
+
+    The limits go first when space is short, since the caption and the statistics panel repeat them.
+    """
+    ax = pen.ax
+    handles, names = [e[0] for e in entries], [e[1] for e in entries]
+    short = pen.shorten(names, 0.45 * pen.across, pen.fs - 1)
+
+    def labels(names: list[str], *, limits: bool) -> list[str]:
+        return [f"{name}{pen.say(', ', '，') if name and e[2] else ''}{e[2]}{e[3] if limits else ''}" for name, e in zip(names, entries, strict=True)]
+
+    room = Room(pen)
+    for text in (labels(names, limits=True), labels(short, limits=True)):
+        if legend_inside(pen, room, handles, text, group):
+            return
+    before = ax.get_position()
+    legend = legend_below(pen, handles, labels(short, limits=True), group)
+    if ax.get_position().height > 0.5 and pen.width([legend]) <= pen.across - 24:
+        return
+    legend.remove()
+    ax.set_position(before)
+    pen.settle()
+    if not legend_inside(pen, Room(pen), handles, labels(short, limits=False), group):
+        legend_below(pen, handles, labels(short, limits=False), group)
+
+
+def dose_text(dose: float, powers: bool) -> str:
+    """A dose as an axis writes it: plain, or as a power of ten with whatever stands in front of it."""
+    if not powers:
+        return f"{dose:.0f}" if dose >= 1000 or dose == round(dose) else f"{dose:.4g}"
+    power = math.floor(math.log10(dose) + 1e-9)
+    times = f"{dose / 10.0**power:.3g}"
+    return f"$10^{{{power}}}$" if times == "1" else rf"${times}\times10^{{{power}}}$"
+
+
+def _dose_axis(ax, positive, zero: float | None) -> tuple[list[float], list[str]]:
+    """A log dose axis with the zero dose set apart by a break. Returns its ticks and their labels."""
     from matplotlib.ticker import FixedLocator, NullFormatter
 
     low, high = math.log10(positive[0]), math.log10(positive[-1])
     decades = [10.0**k for k in range(math.ceil(low - 1e-9), math.floor(high + 1e-9) + 1)]
     ticks = decades if len(decades) >= 3 else [float(v) for v in positive]
     ticks = ticks[:: math.ceil(len(ticks) / 9)]
-    names = [f"{t:g}" if 1e-4 <= t < 1e6 else f"$10^{{{round(math.log10(t))}}}$" for t in ticks]
     pad = 10 ** max(0.08, (high - low) * 0.05)
     ax.set_xscale("log")
     ax.set_xlim((zero or positive[0]) / pad, positive[-1] * pad)
-    ax.xaxis.set_major_locator(FixedLocator(([zero] if zero else []) + ticks))
-    ax.set_xticklabels((["0"] if zero else []) + names)
+    powers = not all(1e-4 <= t < 1e6 for t in ticks)
+    ticks, names = ([zero] if zero else []) + ticks, (["0"] if zero else []) + [dose_text(t, powers) for t in ticks]
+    ax.set_xticks(ticks, names)
     ax.xaxis.set_minor_formatter(NullFormatter())
     if zero:
         ax.xaxis.set_minor_locator(FixedLocator([]))
         gap = math.sqrt(zero * positive[0])
         for shift in (-2.2, 2.2):
             ax.annotate("/", xy=(gap, 0), xycoords=("data", "axes fraction"), xytext=(shift, 0), textcoords="offset points", ha="center", va="center", fontsize=10, color=ax.spines["bottom"].get_edgecolor(), annotation_clip=False)
-
-
-def _forest(pen: Pen, df) -> None:
-    import numpy as np
-
-    from .plot import PlotError, _levels
-
-    ax, spec = pen.ax, pen.spec
-    study, (est, low, high), group, ratio = spec["x"], spec["y"], spec["group"], spec["logx"]
-    sub = df.dropna(subset=[c for c in (est, low, high, group) if c])
-    if len(sub) < len(df):
-        pen.note(f"{len(df) - len(sub)} row(s) without an estimate, both limits or a group were left out")
-    if sub.empty or len(sub) > MAX_STUDIES:
-        raise PlotError("No row has an estimate and both limits." if sub.empty else f"This chart supports up to {MAX_STUDIES} studies. Found {len(sub)}. Filter or aggregate the table first.")
-    names = sub[study].astype(str).tolist() if study else [str(i + 1) for i in range(len(sub))]
-    e, lo, hi = (sub[c].to_numpy(dtype=float) for c in (est, low, high))
-    wrong = np.nonzero((e < lo) | (e > hi) | (hi <= lo))[0]
-    if wrong.size:
-        raise PlotError(f"The estimate for '{names[wrong[0]]}' is not inside its own limits. Check which columns hold the estimate, the lower and the upper limit.")
-    if ratio and (lo <= 0).any():
-        raise PlotError("A ratio scale needs estimates and limits above zero. Turn off the log axis for differences.")
-    scale = np.log if ratio else np.asarray
-    se = (scale(hi) - scale(lo)) / (2 * biostats.Z95)
-    lopsided = np.abs((scale(e) - scale(lo)) / (scale(hi) - scale(lo)) - 0.5) > 0.15
-    if lopsided.any():
-        pen.note(f"{int(lopsided.sum())} interval(s) are lopsided on this scale; ratios need a log axis and differences a linear one")
-    pooled = biostats.pool_random(scale(e), se) if spec["fit"] and len(sub) > 1 else None
-    if spec["fit"] and not pooled:
-        pen.note("pooling needs at least two studies")
-    weight = np.array(pooled["weights"]) if pooled else 1 / se**2 / (1 / se**2).sum() * 100
-
-    order: list[tuple[str, Any]] = []
-    for g in _levels(sub[group], 20) if group else [None]:
-        if g is not None:
-            order.append(("head", g))
-        order += [("row", i) for i in range(len(sub)) if g is None or str(sub[group].iloc[i]) == g]
-    total = len(order) + (2.4 if pooled else 0)
-    height = max(60.0, spec["height"] * 72 - pen.fs * 6)
-    fs = min(pen.fs, height / (total + 1.6) / 1.3)
-    if fs < 5:
-        pen.note(f"the rows are set at {fs:.1f} pt to fit; make the chart taller")
-    color, diamond = pen.colors([est, "Pooled"] if pooled else [est])[:2] if pooled else (*pen.colors([est]), None)
-    back = np.exp if ratio else np.asarray
-    left, right = float(min(lo.min(), 1 if ratio else 0)), float(max(hi.max(), 1 if ratio else 0))
-    if ratio:  # one huge interval must not flatten every other one
-        left, right = max(left, min(1.0, float(e.min())) / 8), min(right, max(1.0, float(e.max())) * 8)
-        pad = (right / left) ** 0.05
-        ax.set_xscale("log")
-        ax.set_xlim(left / pad, right * pad)
-        _ratio_ticks(ax, left, right)
-    else:
-        pad = (right - left) * 0.05
-        ax.set_xlim(left - pad, right + pad)
-    ax.set_ylim(total - 0.4, -1.4)
-    ax.set_yticks([])
-    ax.spines["left"].set_visible(False)
-
-    def heading(column: str) -> str:
-        plain = column.replace("_", " ").strip()
-        return plain[:1].upper() + plain[1:]
-
-    def value(a: float, b: float, c: float) -> str:
-        return f"{a:.2f} [{b:.2f}, {c:.2f}]"
-
-    first, middle, last = [], [], []
-    side = ("axes fraction", "data")
-    first.append(pen.beside(heading(study or "study"), (0, -0.9), side, (0, 0), va="center", fontsize=fs, fontweight="bold"))
-    middle.append(pen.beside(f"{heading(est)} [95% CI]", (1, -0.9), side, (10, 0), va="center", fontsize=fs, fontweight="bold"))
-    if pooled:
-        last.append(pen.beside("Weight", (1, -0.9), side, (0, 0), va="center", ha="right", fontsize=fs, fontweight="bold"))
-    for at, (what, i) in enumerate(order):
-        if what == "head":
-            first.append(pen.beside(str(i)[:60], (0, at), side, (0, 0), va="center", fontsize=fs, fontweight="bold"))
-            continue
-        a, b = max(lo[i], left), min(hi[i], right)
-        ax.plot([a, b], [at, at], color=pen.ink, linewidth=pen.lw or 1.2, solid_capstyle="butt", zorder=2)
-        for end, cut, mark in ((a, lo[i] < left, "<"), (b, hi[i] > right, ">")):
-            if cut:
-                ax.plot([end], [at], marker=mark, color=pen.ink, markersize=5, zorder=2)
-        ax.plot([e[i]], [at], marker="s", color=color, markeredgewidth=0, markersize=(pen.ms or 9) * (0.45 + 0.55 * math.sqrt(weight[i] / weight.max())), zorder=3)
-        first.append(pen.beside(("   " if group else "") + names[i][:60], (0, at), side, (0, 0), va="center", fontsize=fs))
-        middle.append(pen.beside(value(e[i], lo[i], hi[i]), (1, at), side, (10, 0), va="center", fontsize=fs))
-        if pooled:
-            last.append(pen.beside(f"{weight[i]:.1f}%", (1, at), side, (0, 0), va="center", ha="right", fontsize=fs))
-    bottom = len(order) - 0.5
-    analysis: dict[str, Any] = {"kind": "forest", "ratio": ratio, "k": len(sub), "pooled": None}
-    if pooled:
-        at = len(order) + 0.4
-        m, a, b = (float(back(pooled[k])) for k in ("effect", "low", "high"))
-        ax.fill([a, m, b, m], [at, at - 0.32, at, at + 0.32], color=diamond, linewidth=0, zorder=3)
-        ax.plot([m, m], [-0.4, at - 0.32], color=diamond, linewidth=1.0, linestyle=":", zorder=1)
-        first.append(pen.beside("Random-effects model", (0, at), side, (0, 0), va="center", fontsize=fs, fontweight="bold"))
-        middle.append(pen.beside(value(m, a, b), (1, at), side, (10, 0), va="center", fontsize=fs, fontweight="bold"))
-        last.append(pen.beside("100%", (1, at), side, (0, 0), va="center", ha="right", fontsize=fs, fontweight="bold"))
-        het = f"I² = {pooled['i2']:.0f}%, τ² = {number(pooled['tau2'])}, Q = {pooled['q']:.1f} ({p_text(pooled['q_p'])})"
-        first.append(pen.beside(het, (0, at + 1), side, (0, 0), va="center", fontsize=max(4, fs - 1)))
-        bottom = at + 0.45
-        analysis["pooled"] = {k: finite(pooled[k]) for k in ("p", "q", "df", "q_p", "tau2", "i2")} | {"effect": m, "low": a, "high": b}
-    ax.plot([1 if ratio else 0] * 2, [-0.4, bottom], color=pen.ink, linewidth=1.0, zorder=1)
-    # The columns either side are as wide as their longest entry.
-    names_width = pen.width(first[:-1] if pooled else first) + 12
-    for text in first:
-        text.set_position((-names_width, 0))
-    for text in last:
-        text.set_position((10 + pen.width(middle) + 14 + pen.width(last), 0))
-    ax.set_xlabel(spec["xlabel"] or heading(est) + (" (log scale)" if ratio else ""))
-    ax.set_ylabel(spec["ylabel"])
-    pen.info["analysis"] = analysis
-
-
-def _ratio_ticks(ax, left: float, right: float) -> None:
-    from matplotlib.ticker import FixedLocator, NullFormatter, NullLocator
-
-    span = right / left
-    steps = (1,) if span > 1e3 else (1, 3) if span > 60 else (1, 2, 5)
-    ticks = [s * 10.0**k for k in range(-6, 7) for s in steps if left <= s * 10.0**k <= right]
-    if len(ticks) < 3:
-        ticks = [v for v in (0.25, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 2, 3, 4) if left <= v <= right]
-    ax.xaxis.set_major_locator(FixedLocator(ticks))
-    ax.xaxis.set_minor_locator(NullLocator())
-    ax.xaxis.set_minor_formatter(NullFormatter())
-    ax.set_xticklabels([f"{t:g}" for t in ticks])
+    return ticks, names

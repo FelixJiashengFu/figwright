@@ -21,16 +21,22 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
-from . import __version__, offline, prompts
+from . import __version__, offline, plot_bio, prompts
 from .builders import BUILDERS
 from .config import load_config
 from .jsonx import JSONExtractError, extract_json
 from .lint import autofix, lint, summarize
 from .ops import apply_ops
+from .prompts import IMAGE_STYLES, NO_TEXT, image_prompt
 from .providers import Provider, ProviderError, provider_for_role
 from .scene import compact_json, normalize_scene, restore_heavy, strip_heavy
 from .sources import clip_source
 from .themes import THEMES
+
+__all__ = [
+    "IMAGE_STYLES", "NO_TEXT", "QUALITIES", "GenerationError", "Outcome", "apply_house_style", "generate_figure", "illustrate",
+    "image_prompt", "image_scene", "polish_figure", "redraw_region", "refine_figure", "sketch_to_figure", "stamp", "suggest_plot",
+]
 
 QUALITIES = ("fast", "balanced", "best")
 HOUSE_KEYS = ("fontFamily", "strokeWidth", "edgeWidth", "cornerRadius", "arrowSize")
@@ -273,14 +279,15 @@ def refine_figure(scene: dict, instruction: str, selection: list[str] | None = N
     notes: list[str] = []
     usage: dict = {}
     summary = ""
+    told: list[str] = []
     provider = provider_for_role("text", cfg)
     try:
         progress("plan")
         if provider.offline:
-            ops = offline.refine_ops(scene, instruction)
+            ops, told = offline.refine(scene, instruction)
             if not ops:
                 lang = offline.guess_lang(instruction)
-                return Outcome(scene=scene, kind=scene.get("kind", "illustration"), provider=provider.id, model=provider.model, notes=[offline.REFINE_HELP[lang]], issues=lint(scene), summary="")
+                return Outcome(scene=scene, kind=scene.get("kind", "illustration"), provider=provider.id, model=provider.model, notes=told or [offline.REFINE_HELP[lang]], issues=lint(scene), summary="")
             data: Any = {"ops": ops}
         else:
             user = f"SCENE:\n{model_view(scene)}"
@@ -298,7 +305,7 @@ def refine_figure(scene: dict, instruction: str, selection: list[str] | None = N
             return Outcome(scene=scene, kind=scene.get("kind", "illustration"), provider=provider.id, model=provider.model, notes=notes, issues=lint(scene), usage=usage, summary=summary)
         progress("check")
         new, fixes, issues = _finish(new, snap=False)
-        notes += applied[:12] + fixes + [f"skipped: {s}" for s in skipped[:5]]
+        notes += (told or applied[:12]) + fixes + [f"skipped: {s}" for s in skipped[:5]]
         stamp(new, "refine", provider.id, provider.model, instruction_sha256=_digest(instruction), changes=len(applied))
         return Outcome(scene=new, kind=new.get("kind", "illustration"), provider=provider.id, model=provider.model, notes=notes, issues=issues, usage=usage, summary=summary)
     finally:
@@ -382,39 +389,6 @@ def sketch_to_figure(image: bytes, prompt: str = "", theme: str | None = None, c
 
 
 # -------------------------------------------------------------------- image models
-IMAGE_STYLES = {
-    "flat": "Clean flat vector-style scientific illustration, simple shapes, soft pastel colour palette, white background.",
-    "medical": "Professional medical illustration in the style of an anatomy atlas, accurate anatomy, soft shading, white background.",
-    "3d": "Soft 3D render for a scientific journal cover, smooth materials, gentle studio lighting, plain light background.",
-    "line": "Elegant black line-art scientific drawing with even stroke weight, no shading, white background.",
-    "isometric": "Isometric scientific diagram. Use parallel projection, consistent 30-degree axes, restrained teal and ochre planes, and short contact shadows on white.",
-    "engraving": "Natural history plate in fine black ink on warm ivory paper. Use tapered contours, stippling and sparse directional hatching to describe form.",
-    "blueprint": "Technical blueprint. Draw thin cyan contours and precise white section lines on deep navy, with a faint square grid behind the subject.",
-    "cutaway": "Scientific cutaway illustration. Expose internal structure with a single clean section plane, contrasting surface materials and a neutral background.",
-    "collage": "Layered cut-paper scientific illustration. Use broad silhouettes, subtle paper grain, shallow shadows and a limited indigo, coral and cream palette.",
-    "watercolor": "Delicate scientific watercolour illustration, light washes, white paper background.",
-    "exploded": "Exploded assembly illustration on white. Separate components along one common axis, preserve relative scale and orientation, and use faint dashed alignment guides.",
-    "molecular": "Ball-and-stick molecular schematic. Use matte colour-coded spheres, slim cylindrical bonds, clean silhouettes and an uncluttered white background. Follow the supplied connectivity.",
-    "contour": "Topographic diagram of a conceptual surface. Use a sequence of muted coloured bands, fine nested isolines and a plan view. Do not imply measured data.",
-    "fluorescence": "Stylised fluorescence illustration for a graphical abstract. Layer simplified luminous teal and magenta forms on charcoal with sparse highlights. Keep shapes plainly diagrammatic and omit scale bars.",
-    "wireframe": "Axonometric wireframe study. Describe curved surfaces with a clean mesh of fine indigo lines on pale paper. Omit hidden lines and keep the illustration conceptual.",
-    "silhouette": "Single-colour natural history silhouette. Define the subject by its outer contour, preserving diagnostic features and crisp negative space in black on white.",
-}
-# Image models cannot spell. Labels are added afterwards as real, editable text.
-NO_TEXT = "No text, no letters, no numbers, no labels, no captions, no watermark, no border."
-
-
-def image_prompt(prompt: str, style: str = "flat", *, redraw: bool = False) -> str:
-    """Build the image provider's text. An empty subject yields the preview prefix."""
-    instructions = (
-        "Redraw the attached picture, which is one region cut from a larger figure. "
-        "Keep its framing, perspective, lighting and colour palette so that it still "
-        "fits its surroundings, and change it as follows: "
-        if redraw else "Subject: "
-    )
-    return f"{IMAGE_STYLES.get(style, IMAGE_STYLES['flat'])} {NO_TEXT}\n\n{instructions}{prompt.strip()}"
-
-
 def image_scene(png: bytes, title: str = "", theme: str | None = None, max_width: float = 1000.0) -> dict:
     """Wrap a raster image in a scene so that labels and arrows can be added on top."""
     from io import BytesIO
@@ -505,6 +479,24 @@ def redraw_region(image: bytes, box: tuple[float, float, float, float], prompt: 
         provider.close()
 
 
+def _keep_event_coding(spec: dict, current: dict) -> None:
+    """The same survival chart keeps the value that means "event": without it the coding can flip, and every curve with it."""
+    def kind(chart: dict) -> str:
+        name = str(chart.get("kind") or "").lower().strip()
+        return plot_bio.ALIASES.get(name, name)
+
+    def events(chart: dict) -> list:
+        y = chart.get("y")
+        return [y] if isinstance(y, str) else list(y or [])
+
+    if kind(spec) == kind(current) == "survival" and (events(spec) or events(current)) == events(current):
+        spec["y"] = events(current)
+        if spec.get("event_value") in (None, ""):
+            spec["event_value"] = current.get("event_value")
+        if "at_risk" in current:
+            spec.setdefault("at_risk", current["at_risk"])
+
+
 def suggest_plot(prompt: str, columns: list[dict], current: dict | None = None, cfg: dict | None = None, progress: Progress | None = None) -> tuple[dict, dict]:
     """Choose a chart for a table, or change the current one, from a sentence.
 
@@ -524,6 +516,8 @@ def suggest_plot(prompt: str, columns: list[dict], current: dict | None = None, 
         if provider.offline:
             notes.append("offline demo: the chart was chosen with text rules, no AI model was used")
             spec = offline.plot_edit(prompt, columns, current, notes=notes)
+            if any(note.startswith("offline demo: the chart was not changed") for note in notes):
+                notes.pop(0)
         else:
             lines = [f"- {c['name']} ({c.get('type', '')}, {c.get('unique', '?')} distinct): {', '.join(str(v) for v in (c.get('examples') or [])[:4])}" for c in columns[:60]]
             user = "Columns:\n" + "\n".join(lines)
@@ -540,6 +534,7 @@ def suggest_plot(prompt: str, columns: list[dict], current: dict | None = None, 
                             "bins", "fc_threshold", "p_threshold", "top_labels"):
                     if key in current:
                         spec.setdefault(key, current[key])
+                _keep_event_coding(spec, current)
         if current and isinstance(spec, dict) and spec.get("palette", "theme") != current.get("palette", "theme"):
             spec["colors"] = []
         return spec, {"provider": provider.id, "model": provider.model, "notes": notes, "usage": usage}

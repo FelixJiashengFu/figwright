@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Callable
 from typing import Annotated
 
@@ -14,9 +15,26 @@ from .common import ApiError, _data_url, _file, _json, _lang, _table, _table_csv
 
 router = APIRouter()
 
+_KIND_ZH = {
+    "bar": "柱状图", "line": "折线图", "scatter": "散点图", "box": "箱线图", "violin": "小提琴图", "hist": "直方图",
+    "heatmap": "热图", "pie": "饼图", "volcano": "火山图", "survival": "生存曲线", "dose": "剂量反应曲线", "forest": "森林图",
+}
+_TABLE_FILE = re.compile(r"(.+?)(?:\.fwchart)?\.(?:csv|tsv|txt|xlsx|xlsm|json)(?: · .*)?", re.IGNORECASE)
 
-def table_payload(df, tables, notes: list[str] | None = None, sheets: list[str] | None = None, *, csv_text: str | None = None) -> dict:
+
+def chart_name(spec: dict, source: str, lang: str) -> str:
+    """The name of a download: the chart's title, or else the table's file name with the kind of chart."""
+    title = str(spec.get("title") or "").strip()
+    table = _TABLE_FILE.fullmatch(source)
+    if title or not table:
+        return title or "chart"
+    kind = str(spec.get("kind") or "")
+    return "-".join(part for part in (table[1][:60], _KIND_ZH.get(kind, kind) if lang == "zh" else kind) if part)
+
+
+def table_payload(df, tables, notes: list[str] | None = None, sheets: list[str] | None = None, *, csv_text: str | None = None, source: str = "") -> dict:
     csv_data = plot.table_csv(df) if csv_text is None else csv_text
+    df.attrs["source"] = source
     table_id = tables.put(df, csv_data)
     preview = df.head(12)
     return {
@@ -48,11 +66,15 @@ async def plot_table(
     file: Annotated[UploadFile | None, File()] = None,
     text: Annotated[str, Form()] = "",
     sheet: Annotated[str, Form()] = "",
+    header: Annotated[int | None, Form()] = None,
 ) -> dict:
+    """Read a table. ``header`` is the row (from 1) that holds the column names; without it the row is found."""
     tables = get_tables(request)
+    source = ""
     if file is not None and file.filename:
         limit = chart_project.MAX_BYTES if file.filename.lower().endswith(".json") else plot.MAX_BYTES
         name, data = await _upload(file, limit)
+        source = name
     elif text.strip():
         name, data = "pasted.txt", text.encode("utf-8")
     else:
@@ -62,14 +84,15 @@ async def plot_table(
         if chart_project.is_project(name, data):
             df, project = chart_project.loads(data)
             return {
-                **table_payload(df, tables, csv_text=project["csv"]),
+                **table_payload(df, tables, csv_text=project["csv"], source=project["source"]),
+                "header_row": None,
                 "project": {k: project[k] for k in ("theme", "spec", "source", "version")},
             }
-        df = plot.load_table(name, data, sheet or None)
-        notes = []
+        df, read = plot.read_table(name, data, sheet or None, header)
+        notes = read["notes"]
         if len(df) > 20000:
             notes.append(f"the table has {len(df)} rows; charts stay fast up to roughly 20000")
-        return table_payload(df, tables, notes, plot.sheet_names(name, data))
+        return {**table_payload(df, tables, notes, plot.sheet_names(name, data), source=source), "header_row": read["header_row"]}
 
     return await call(work)
 
@@ -127,11 +150,11 @@ async def plot_export(request: Request) -> Response:
 
     def work() -> Response:
         spec = b.get("spec") if isinstance(b.get("spec"), dict) else {}
-        name = str(spec.get("title") or "chart")
         if fmt == "project":
             data = chart_project.dumps(_table_csv(b, tables), b.get("spec", {}), b.get("theme"), b.get("source"))
-            return _file(data, "application/json", name, "fwchart.json")
+            return _file(data, "application/json", chart_name(spec, str(b.get("source") or ""), lang), "fwchart.json")
         df = _table(b, tables)
+        source = str(df.attrs.get("source") or "")
         if fmt == "pptx":
             from ..export_pptx import plot_to_pptx
 
@@ -140,21 +163,22 @@ async def plot_export(request: Request) -> Response:
             return _file(
                 data,
                 "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-                name,
+                chart_name(info["spec"], source, lang),
                 "pptx",
                 notes,
             )
-        if fmt not in ("svg", "png", "pdf"):
+        media = {"svg": "image/svg+xml", "png": "image/png", "tiff": "image/tiff", "tif": "image/tiff", "pdf": "application/pdf"}.get(fmt)
+        if not media:
             raise ApiError(400, "bad_format", f"Unknown chart format {fmt!r}.")
         dpi = b.get("dpi")
-        data, _info = plot.render_plot(
+        data, info = plot.render_plot(
             df,
             spec,
             theme,
             fmt,
             dpi=int(max(72, min(1200, dpi))) if isinstance(dpi, (int, float)) else 300,
         )
-        return _file(data, {"svg": "image/svg+xml", "png": "image/png", "pdf": "application/pdf"}[fmt], name, fmt)
+        return _file(data, media, chart_name(info["spec"], source, lang), {"tiff": "tif"}.get(fmt, fmt))
 
     return await call(work)
 

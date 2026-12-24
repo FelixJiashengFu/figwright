@@ -1,24 +1,36 @@
 # Figwright releases
 
-## Unreleased
+## 0.4.0 · 2026-12-24
 
 ### Added
 
 - Survival curves with a number-at-risk table, log-rank test and hazard ratio. Dose-response curves with a four-parameter fit and EC50 or IC50. Forest plots with weights, subgroups and random-effects pooling. Results are tested against published values, and three published data sets are included. [Columns and methods](docs/charts.md#survival-dose-response-and-forest-plots)
 - Millimetre rulers with journal column guides, the printed size of the smallest lettering, and a view at printed size. Lettering below 5 pt and figures taller than a page are flagged.
-- A command palette on Ctrl/⌘ K for actions, templates, icons and styles, and a list of keyboard shortcuts on `?`.
+- Fourteen backdrops for the workbench, seven dark and seven light, a switch for light, dark or system appearance, and a setting that turns transparency off.
+- A search box on Ctrl/⌘ K for actions, templates, icons and styles in English or Chinese, and a list of keyboard shortcuts on `?`.
 - A PRISMA form that checks the counts while you type and says which sum does not add up.
+- TIFF export for charts, at the chosen DPI. SVG and PowerPoint files keep the printed width set in the export window or with `--width-mm`.
+- Titles and notes above a table's header and footnotes below the table are recognised, left out and reported. The header row can also be set by hand.
+- MCP tools open chart projects and describe the survival, dose-response and forest charts.
 - Files can be dropped anywhere in the window. Unsaved drawings are kept in the browser and offered again after a crash or an accidental close.
-- A switch for light, dark or system appearance. Template previews show the actual figure.
+- An [English README](README.en.md) of its own.
 
 ### Changed
 
-- Redesigned workbench with one set of interface icons drawn for this project. The bundled Material and Swift-DocC icon files are gone.
-- Layers and connectors are listed by name. The properties panel shows the colours, text size and line width actually drawn, theme defaults included.
+- Redesigned workbench. The canvas fills the window, and the panels and toolbars float over it. Ctrl/⌘ \ hides them all. New logo, and one set of interface icons drawn for this project. The bundled Material and Swift-DocC icon files are gone.
+- Chinese text is set in Kai in the interface, on the canvas, in charts and in every export. Latin text keeps its sans or serif face.
+- Layers and connectors are listed by name. The properties panel shows the colours, text size and line width actually drawn, theme defaults included, and each colour has one button that opens the palette.
+- Template previews show the actual figure in the current style.
+- Survival, dose-response and forest charts say how they read the event column and which columns they matched by name. They stop with a message when the table is ambiguous.
+- Chart captions name the statistical test in the caption's language and can be expanded and copied. Chart files are named after the title or the table.
+- A chart placed on the canvas keeps its printed size and is drawn at print resolution.
 
 ### Fixed
 
+- In PNG and TIFF files, one Chinese character in a line replaced the font of the Latin words beside it and removed their bold.
 - The PRISMA template kept only the numbers and lost the names of databases and exclusion reasons.
+- Step numbers in workflow figures are readable in every theme.
+- Settings are saved even when another program is reading the file at that moment.
 - On Windows, `figwright plot` ended in a traceback when its output went to a file or pipe and the caption held a character missing from the system code page, such as "²".
 
 ## 0.3.0 · 2026-12-11

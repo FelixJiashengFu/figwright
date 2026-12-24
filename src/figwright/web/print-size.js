@@ -30,11 +30,30 @@ export function printZoom(scene, widthMm) {
   return (widthMm * CSS_PX_PER_MM) / scene.width;
 }
 
+/**
+ * A chart on the canvas is a picture that remembers its true size: `n.print` is
+ * `{ w, h, pt }`, the width and height in mm it was made for and its smallest
+ * lettering at that size. A picture keeps its shape inside the box of the node.
+ */
+const pxPerMm = (n) => Math.min(n.w / n.print.w, n.h / n.print.h);
+
+/** The node size in pixels at which a picture made for `w` mm prints at exactly that width. */
+export function trueSize(scene, widthMm, { w, h }) {
+  const k = scene.width / widthMm;
+  return { w: w * k, h: h * k };
+}
+
+/** How many visible pictures may hold lettering that nobody has measured. */
+export function uncheckedPictures(scene) {
+  return (scene.nodes || []).filter((n) => n.type === 'image' && n.href && !n.hidden && !n.print).length;
+}
+
 /** Every piece of visible lettering as `{ id, px }`. Notes are never printed. */
 export function lettering(scene) {
   const style = scene.style || {};
   const out = [];
   for (const n of scene.nodes || []) {
+    if (n.type === 'image' && !n.hidden && n.print) out.push({ id: n.id, px: (n.print.pt / PT_PER_MM) * pxPerMm(n) });
     if (n.hidden || !(n.text || '').trim() || ['note', 'image', 'path', 'bilayer'].includes(n.type)) continue;
     out.push({ id: n.id, px: nodeStyle(n, style).fs });
   }

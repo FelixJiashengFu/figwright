@@ -278,6 +278,48 @@ def test_unknown_excel_sheet_is_reported_clearly(server, tmp_path):
     assert "NoSuchSheet" in err_plot
 
 
+def test_the_chart_tool_names_what_the_medical_charts_need(server):
+    tool = next(t for t in asyncio.run(server.list_tools()) if t.name == "plot_table")
+    for word in ("'survival'", "'dose'", "'forest'", "[estimate, lower limit, upper limit]", "'event_value'", "'at_risk'", "'fit'", "'logx'"):
+        assert word in tool.description, word
+
+
+def test_a_chart_project_opens_as_the_chart_it_was_saved_as(server, tmp_path):
+    from figwright import chart_project, plot
+
+    csv = "months,status,arm\n" + "\n".join(f"{i},{i % 2},{'AB'[i % 2]}" for i in range(1, 9)) + "\n"
+    spec = plot.normalize_spec({"kind": "survival", "x": "months", "y": ["status"], "group": "arm", "event_value": "0"}, plot.load_table("t.csv", csv.encode()))
+    project = tmp_path / "s.fwchart.json"
+    project.write_bytes(chart_project.dumps(csv, spec, "coral", "trial.csv"))
+    about = json.loads(text_of(call(server, "describe_table", table_file=str(project))))
+    assert about["rows"] == 8 and [c["name"] for c in about["columns"]] == ["months", "status", "arm"]
+    assert about["chart"]["theme"] == "coral" and about["chart"]["spec"]["kind"] == "survival"
+    rep = report(call(server, "plot_table", table_file=str(project), spec={"title": "Overall survival"}, format="svg"))
+    assert rep["spec"] == {**spec, "title": "Overall survival"} and "#e4572e" in Path(rep["saved"]).read_text("utf-8")
+    assert "holds one table" in failure(server, "plot_table", table_file=str(project), sheet="Sheet1")
+
+
+def test_a_title_above_the_table_is_reported_to_the_client(server, tmp_path):
+    table = tmp_path / "t.csv"
+    table.write_text("Tumour volume,,\narm,day,volume\nA,1,10\nA,2,12\nB,1,11\nB,2,9\n", "utf-8")
+    said = "row 2 was read as the header; 1 row(s) above it were left out"
+    assert json.loads(text_of(call(server, "describe_table", table_file=str(table))))["notes"] == [said]
+    rep = report(call(server, "plot_table", table_file=str(table), spec={"kind": "bar", "x": "arm", "y": ["volume"]}, format="tiff"))
+    assert said in rep["notes"] and Path(rep["saved"]).read_bytes()[:2] in (b"II", b"MM")
+
+
+def test_a_column_width_sets_the_size_of_vector_formats_too(server, tmp_path, flow):
+    import io
+
+    from pptx import Presentation
+
+    figure = tmp_path / "f.json"
+    figure.write_text(json.dumps(flow), "utf-8")
+    assert 'width="89.00mm"' in saved(call(server, "export_figure", figure_file=str(figure), format="svg", width_mm=89)).read_text("utf-8")
+    deck = Presentation(io.BytesIO(saved(call(server, "export_figure", figure_file=str(figure), format="pptx", width_mm=89)).read_bytes()))
+    assert deck.slide_width / 36000 == pytest.approx(89, abs=0.01)
+
+
 def test_a_picture_is_traced_into_shapes(server, tmp_path, shapes_png):
     src = tmp_path / "s.png"
     src.write_bytes(shapes_png)

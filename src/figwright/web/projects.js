@@ -1,8 +1,8 @@
 /* Saved figures and their version history. The editor owns its unsaved scene. */
 
 import { api } from './core/api.js';
-import { busy, confirmBox, dialog, el, fail, prompt, showTab, status, toast } from './core/dom.js';
-import { EVENTS, on } from './core/events.js';
+import { busy, confirmBox, dialog, el, fail, markTall, prompt, showTab, status, toast } from './core/dom.js';
+import { EVENTS, emit, on } from './core/events.js';
 import { state } from './core/state.js';
 import { getLang, t } from './i18n.js';
 
@@ -19,7 +19,8 @@ function when(iso) {
 
 function revision(rev) { return zh() ? `第 ${rev} 版` : `rev ${rev}`; }
 
-async function confirmReplacement() {
+/** May the figure on the canvas be replaced? Asks only when it holds unsaved work. */
+export async function confirmReplacement() {
   if (!state.editor.dirty) return true;
   return confirmBox(
     zh() ? '当前图稿有未保存的修改。要继续替换它吗？' : 'This figure has unsaved changes. Replace it?',
@@ -43,13 +44,13 @@ export async function refresh() {
     const box = document.getElementById('project-list');
     box.replaceChildren();
     if (!out.projects.length) {
-      box.append(el('p', { class: 'empty-inline', text: zh() ? '还没有存过项目。画好一张图后，点击画布右上角的「存档」即可在这里管理多个版本。' : 'Nothing saved yet. Draw a figure and press Save in the header to track revisions here.' }));
+      box.append(el('p', { class: 'empty-inline', text: zh() ? '还没有项目。画好图后点画布上方的「保存」。' : 'No projects yet. Draw a figure, then press Save above the canvas.' }));
     }
     for (const p of out.projects) {
-      const card = el('div', { class: 'card' });
+      const card = el('div', { class: 'card', 'data-project': p.id });
       const label = `${t('open')} ${p.name || t('untitled')}`;
       card.append(el('button', { class: 'thumb-button', 'aria-label': label, title: label, onclick: () => openProject(p.id) }, [
-        el('img', { class: 'thumb', src: `/api/projects/${p.id}/thumb.svg?rev=${p.rev}`, alt: '', loading: 'lazy' }),
+        el('img', { class: 'thumb', src: `/api/projects/${p.id}/thumb.svg?rev=${p.rev}`, alt: '', loading: 'lazy', onload: markTall }),
       ]));
       card.append(el('div', { class: 'body' }, [
         el('b', { text: p.name || t('untitled') }),
@@ -58,22 +59,33 @@ export async function refresh() {
       card.append(el('div', { class: 'acts' }, [
         el('button', { text: t('open'), onclick: () => openProject(p.id) }),
         el('button', { text: t('duplicate'), onclick: () => projectAction(async () => {
-          await api.send(`/api/projects/${p.id}/duplicate`);
+          const copy = await api.send(`/api/projects/${p.id}/duplicate`, { name: zh() ? `${p.name || t('untitled')}（副本）` : `${p.name || t('untitled')} (copy)` });
           await refresh();
+          focusCard(copy.id);
+          toast(zh() ? `已复制「${p.name || t('untitled')}」` : `Duplicated "${p.name || t('untitled')}"`);
         }) }),
         el('button', { class: 'danger', text: t('delete'), onclick: () => projectAction(async () => {
-          if (!(await confirmBox(t('confirm.delete', { name: p.name || t('untitled') }), t('delete')))) return;
+          if (!(await confirmBox(t('confirm.delete', { name: p.name || t('untitled') }), t('delete'), true))) return;
+          const next = (card.nextElementSibling || card.previousElementSibling)?.dataset.project;
           await api.del(`/api/projects/${p.id}`);
           if (state.project?.id === p.id) {
             setProject(null);
             state.editor.markSaved(-1);
           }
           await refresh();
+          focusCard(next);
+          toast(zh() ? `已删除「${p.name || t('untitled')}」` : `Deleted "${p.name || t('untitled')}"`);
         }) }),
       ]));
       box.append(card);
     }
   } catch (err) { if (request === refreshRequest) fail(err); }
+}
+
+/** The list is drawn afresh after a change, so put the keyboard back where the change happened. */
+function focusCard(id) {
+  const card = [...document.querySelectorAll('#project-list .card')].find((node) => node.dataset.project === id);
+  (card?.querySelector('button') || document.getElementById('proj-refresh')).focus();
 }
 
 function setProject(project) {
@@ -101,14 +113,14 @@ async function versions() {
   const box = document.getElementById('version-list');
   box.replaceChildren();
   if (!project) {
-    box.append(el('p', { class: 'empty-inline compact', text: zh() ? '打开或保存一个项目后，这里会列出它的每一次存档快照。' : 'Open or save a project to browse its revision snapshots here.' }));
+    box.append(el('p', { class: 'empty-inline compact', text: zh() ? '打开或保存一个项目后，这里会列出它的旧版本。' : 'Open or save a project to see its older versions here.' }));
     return;
   }
   try {
     const out = await api.get(`/api/projects/${project.id}/versions`);
     if (request !== versionRequest) return;
     if (!out.versions.length) {
-      box.append(el('p', { class: 'note', text: zh() ? '这个项目还没有历史版本。每次存档都会自动留一版。' : 'No history yet. Every save keeps a version.' }));
+      box.append(el('p', { class: 'note', text: zh() ? '再次保存后，旧版本会列在这里。' : 'Older versions appear here after you save again.' }));
     }
     for (const v of out.versions) {
       box.append(el('div', { class: 'v' }, [
@@ -120,7 +132,7 @@ async function versions() {
           const got = await api.get(`/api/projects/${project.id}/versions/${v.index}${query}`);
           state.editor.load(got.scene);
           showTab('draw');
-          toast(zh() ? '已载入旧版本，存档后才会覆盖当前版本' : 'Old version loaded. Save to replace the current version.');
+          toast(zh() ? '已载入旧版本，保存后才会覆盖当前版本' : 'Old version loaded. Save to replace the current version.');
         }) }),
       ]));
     }
@@ -130,23 +142,25 @@ async function versions() {
 function finishSave(project, savedRevision) {
   state.editor.markSaved(savedRevision);
   setProject(project);
+  emit(EVENTS.SAVED);
   status(`${t('saved')} · ${project.name} · ${revision(project.rev)}`);
   toast(t('saved'));
   if (document.body.dataset.tab === 'projects') refresh();
 }
 
-async function saveCopy() {
+async function saveCopy(question = zh() ? '给这张图起个名字' : 'Name this figure', title = suggestedName()) {
   const ed = state.editor;
-  const original = state.project;
-  const title = original
-    ? `${original.name}${zh() ? '（副本）' : ' (copy)'}`
-    : ed.scene.title || '';
-  const name = await prompt(zh() ? '给这张图起个名字' : 'Name this figure', title);
+  const name = await prompt(question, title);
   if (name === undefined) return;
   busy(t('draw.save'));
   const savedRevision = ed.revision;
   const out = await api.send('/api/projects', { name: name || ed.scene.title, scene: ed.scene });
   finishSave(out, savedRevision);
+}
+
+function suggestedName() {
+  const original = state.project;
+  return original ? `${original.name}${zh() ? '（副本）' : ' (copy)'}` : state.editor.scene.title || '';
 }
 
 export function saveProject(copy = false) {
@@ -163,9 +177,12 @@ export function saveProject(copy = false) {
       }, 'PUT');
       finishSave(out, savedRevision);
     } catch (err) {
-      if (err.code !== 'conflict') throw err;
       busy(null);
-      await conflict(project.id);
+      if (err.code === 'conflict') await conflict(project.id);
+      else if (err.code === 'not_found') {
+        await saveCopy(zh() ? `项目「${project.name}」已被删除。起个名字，把这张图保存成新项目。`
+          : `The project "${project.name}" was deleted. Name this figure to save it as a new project.`, project.name);
+      } else throw err;
     }
   });
 }
@@ -178,8 +195,8 @@ async function conflict(id) {
     box.append(el('div', { class: 'actions' }, [
       el('button', { class: 'ghost', text: t('cancel'), onclick: () => close() }),
       el('button', { text: t('conflict.reload'), onclick: () => close('reload') }),
-      el('button', { text: zh() ? '覆盖远程版本' : 'Overwrite server version', onclick: () => close('overwrite') }),
-      el('button', { class: 'primary', text: zh() ? '另存项目' : 'Save a copy', onclick: () => close('copy') }),
+      el('button', { text: t('conflict.overwrite'), onclick: () => close('overwrite') }),
+      el('button', { class: 'primary', text: t('draw.saveCopy'), onclick: () => close('copy') }),
     ]));
   });
   if (choice === 'copy') await saveCopy();
@@ -195,8 +212,10 @@ async function conflict(id) {
   }
 }
 
-export function importFigure(file) {
-  return projectAction(async () => {
+/** Open a file as the figure on the canvas. Resolves to whether that happened. */
+export async function importFigure(file) {
+  let opened = false;
+  await projectAction(async () => {
     if (!(await confirmReplacement())) return;
     const data = new FormData();
     data.append('file', file);
@@ -206,7 +225,9 @@ export function importFigure(file) {
     setProject(null);
     state.editor.load(out.scene, { notes: out.notes, fresh: true });
     if (!out.editable) toast(zh() ? '这是一张图片，已放到画布上' : 'That is a picture. It is now on the canvas.');
+    opened = true;
   });
+  return opened;
 }
 
 export function setupProjects() {

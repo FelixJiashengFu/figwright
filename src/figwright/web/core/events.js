@@ -9,6 +9,7 @@ export const EVENTS = Object.freeze({
   CHART_LOADED: 'fw:chart-loaded',
   IMAGE_LOADED: 'fw:image-loaded',
   TEMPLATE_PLOT: 'fw:template-plot',
+  SAVED: 'fw:saved',
 });
 
 const fallbackTarget = new EventTarget();

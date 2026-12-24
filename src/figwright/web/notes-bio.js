@@ -2,19 +2,59 @@
 
 const WHO = (name) => (name ? `「${name}」的` : '');
 
+/** The parts a column can play, as the settings panel calls them. */
+const PART = {
+  time: '随访时间', 'follow-up time': '随访时间', event: '事件状态', group: '分组', dose: '剂量', response: '反应', compound: '化合物',
+  study: '研究', estimate: '估计值', 'lower limit': '下限', 'upper limit': '上限', 'estimate or a limit': '估计值或上下限',
+};
+const values = (text) => text.split(', ').join('、');
+
 export const BIO_RULES = [
+  // The longer sentences come first: the short one is how they begin.
+  [/^A survival plot needs .+ No numeric column is named like a follow-up time/, () =>
+    '生存曲线需要一列随访时间，但没有哪个数值列的列名像随访时间，请自己选一列。日期要先换算成时长。'],
+  [/^A survival plot needs .+ No column is named like an event status/, () => '生存曲线需要一列事件状态（1 为发生，0 为删失），但没有哪一列的列名像事件状态，请自己选一列。'],
   [/^A survival plot needs a follow-up time column/, () => '生存曲线需要一列随访时间和一列事件状态（1 为发生，0 为删失）。'],
   [/^A dose-response plot needs a numeric dose column/, () => '剂量反应图需要一列数值型剂量和一列数值型反应。'],
   [/^A dose-response plot needs at least one dose above zero/, () => '剂量反应图至少需要一个大于 0 的剂量。'],
   [/^A forest plot needs three numeric columns/, () => '森林图需要三列数值：估计值，以及 95% 置信区间的下限和上限。'],
   [/^'(.+)' does not occur in the event column '(.+)'\.$/, (m) => `事件列「${m[2]}」里没有「${m[1]}」这个值。`],
-  [/^The event column '(.+)' must hold two states/, (m) => `事件列「${m[1]}」应当只有两种状态，例如 1 和 0，或“死亡”和“存活”。`],
+  [/^The event column '(.+)' must hold two states/, (m) => `事件列「${m[1]}」应当只有两种状态，例如 1 和 0，或「死亡」和「存活」。`],
+  [/^'(.+)' holds these values: (.+)\. Choose the one that means the event happened/, (m) =>
+    `「${m[1]}」里有这些值：${values(m[2])}。请在「表示事件的值」里选出代表事件发生的那个，其余的都算删失。`],
+  [/^'(.+)' looks like the event column and holds these values: (.+)\. Choose it as the event column/, (m) =>
+    `「${m[1]}」像是事件列，里面有这些值：${values(m[2])}。请先把它选为「事件状态」，再选出代表事件发生的值。`],
+  [/^'(.+)' cannot be used as the (.+?): (\d+) of its cells are not plain numbers(?:, for example '(.*)')?\. Correct the table/, (m) =>
+    `「${m[1]}」不能用作${PART[m[2]] || m[2]}：有 ${m[3]} 个格子不是纯数字${m[4] ? `，例如「${m[4]}」` : ''}。请改好表格后重新打开。`],
+  [/^'(.+)' is chosen for two different parts of this chart\./, (m) => `「${m[1]}」在这张图里选了两次，请把其中一处换成别的列。`],
+  [/^Several response columns cannot be combined with a compound column\./, () => '选了化合物列，就不能再选多个反应列。请只留一个反应列，或不选化合物列。'],
+  [/^'(.+)' looks like averages, so the limits of an EC50 leave out/, (m) =>
+    `「${m[1]}」像是平均值，EC50 的置信区间因此不含重复之间的差异；有单次测量值时请改用单次测量值`],
+  [/^'(.+)' has more than the (\d+) groups this chart can show/, (m) => `「${m[1]}」超过了这种图能显示的 ${m[2]} 个分组，所有行画成了一条曲线`],
+  [/^(\d+) row\(s\) without a dose, a response or a compound were left out$/, (m) => `有 ${m[1]} 行缺少剂量、反应或化合物，没有计入`],
+  [/^left out of the log-rank test, because nobody in it was still followed at the first event: (.+)$/, (m) =>
+    `没有计入 log-rank 检验（第一次事件发生时，组里已没有仍在随访的人）：${values(m[1].replace(/'/g, ''))}`],
+  [/^the plot area is only (\d+) mm high; make the chart taller or show fewer groups$/, (m) => `绘图区只有 ${m[1]} mm 高，请把图调高，或减少分组`],
+  [/^the chart is too narrow for its names and numbers; make it wider$/, () => '图的宽度放不下名称和数字，请把图调宽'],
+  [/^the weights were left out because the chart is narrow/, () => '图太窄，没有显示权重；调宽后会显示'],
+  [/^(\d+) row\(s\) without a name in '(.+)' are called after their place in the table$/, (m) => `「${m[2]}」里有 ${m[1]} 行没有名称，用它们在表格里的行次代替`],
+  [/^the intervals of '(.+)' are even on a linear scale/, (m) => `「${m[1]}」的置信区间在线性轴上才对称，像是差值；如果不是比值，请关掉对数轴`],
+  [/^the intervals of '(.+)' are even on a log scale/, (m) => `「${m[1]}」的置信区间在对数轴上才对称，像是比值；如果是比值（RR、OR、HR），请打开对数轴`],
+  [/^only '?(.+?)'? was fitted; not used: (.+)\. To fit them together/, (m) =>
+    `只拟合了「${m[1]}」，没有用到：${values(m[2].replace(/'/g, ''))}。要一起拟合，请把所有反应值放在一列，化合物放在另一列`],
+  [/^The limits of '(.+)' are equal, so its interval has no width\./, (m) => `「${m[1]}」的上下限相等，区间没有宽度。请给出更多小数位。`],
+  [/^Every row is a reference without an interval\.$/, () => '每一行都是没有置信区间的参照组，没有可以画的估计值。'],
+  [/^'(.+)' must be true or false\.$/, (m) => `「${m[1]}」只能是 true 或 false。`],
+  [/^in '(.+)', (.+) is the event and every other value counts as censored: (.+)$/, (m) => `「${m[1]}」里「${m[2]}」为事件，其余的值都算删失：${values(m[3])}`],
+  [/^in '(.+)', (.+) was read as the event and (.+) as censored$/, (m) => `「${m[1]}」里，${values(m[2])} 按事件读取，${values(m[3])} 按删失读取`],
+  [/^columns matched by name: (.+); check that these are the right ones$/, (m) =>
+    `这几列是按列名匹配的：${m[1].replace(/([a-z][a-z -]*) = '(.*?)'(?:, (?=[a-z][a-z -]* = ')|$)/g, (_, part, column) => `${PART[part] || part}「${column}」、`).slice(0, -1)}，请核对`],
   [/^No row has a follow-up time and an event status\.$/, () => '没有同时填了随访时间和事件状态的行。'],
   [/^Follow-up times must be zero or more\.$/, () => '随访时间不能是负数。'],
   [/^Doses must be zero or more\./, () => '剂量不能是负数。如果这一列已经取过对数，请先换算回原始剂量。'],
   [/^'(.+)' is coded 1 and 2; 2 was read as the event and 1 as censored$/, (m) => `「${m[1]}」用 1 和 2 编码，已按 2 为事件、1 为删失读取`],
   [/^in '(.+)', 1 was read as the event; if 1 means censored there, choose 0 as the event value$/, (m) =>
-    `「${m[1]}」里的 1 按事件发生读取；如果 1 表示删失，请把“表示事件的值”改成 0`],
+    `「${m[1]}」里的 1 按事件发生读取；如果 1 表示删失，请把「表示事件的值」改成 0`],
   [/^(\d+) row\(s\) without a time, an event status or a group were left out$/, (m) => `有 ${m[1]} 行缺少时间、事件状态或分组，没有计入`],
   [/^(\d+) row\(s\) without an estimate, both limits or a group were left out$/, (m) => `有 ${m[1]} 行缺少估计值、上下限或亚组，没有计入`],
   [/^the log-rank test needs events in groups/, () => '各组没有在同一段随访时间里出现事件，无法做 log-rank 检验'],

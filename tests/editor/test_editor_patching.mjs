@@ -181,13 +181,18 @@ class MockElement {
     return out;
   }
   closest() { return null; }
+  contains() { return false; }
+  matches() { return false; }
+  hidePopover() {}
   focus() {}
+  select() {}
   setPointerCapture() {}
   getBoundingClientRect() { return { left: 0, top: 0, width: 1000, height: 700 }; }
   addEventListener(type, fn) {
     if (!this._listeners.has(type)) this._listeners.set(type, []);
     this._listeners.get(type).push(fn);
   }
+  removeEventListener(type, fn) { this._listeners.set(type, (this._listeners.get(type) || []).filter((f) => f !== fn)); }
   dispatchEvent(ev) {
     const list = this._listeners.get(ev.type) || [];
     for (const fn of list) fn(ev);
@@ -201,19 +206,25 @@ const doc = {
   createElementNS(_ns, tag) { return new MockElement(tag, doc); },
   getElementById(id) { return byId.get(id) || null; },
   querySelectorAll() { return []; },
+  querySelector() { return null; },
   elementFromPoint() { return null; },
 };
+doc.body = new MockElement('body', doc);
+doc.body.dataset.tab = 'draw';
+doc.addEventListener = (type, fn) => doc.body.addEventListener(type, fn);
 
 const requiredIds = [
   'canvas-title', 'size-label', 'zoom-label', 'sel-count', 'props', 'layers',
   'issues', 'status', 'undo', 'redo', 'zoom-in', 'zoom-out', 'zoom-fit',
-  'add-shape', 'add-icon', 'toast', 'busy', 'busy-cancel', 'busy-text',
+  'add-shape', 'add-icon', 'toast', 'busy', 'busy-cancel', 'busy-text', 'editing',
 ];
 for (const id of requiredIds) {
   const el = new MockElement('div', doc);
   el.id = id;
   byId.set(id, el);
 }
+
+byId.get('editing').append(doc.createElement('textarea'));
 
 const windowListeners = new Map();
 const rafQueue = new Map();
@@ -460,7 +471,7 @@ ed.select('n2');
 const layersBeforeNudge = layersBox.replaceChildrenCalls;
 const propsBeforeNudge = propsBox.replaceChildrenCalls;
 const n2xBefore = ed.nodeById.n2.x;
-wrap.dispatchEvent({ type: 'keydown', key: 'ArrowRight', shiftKey: true, preventDefault() {} });
+doc.body.dispatchEvent({ type: 'keydown', key: 'ArrowRight', shiftKey: true, target: wrap, preventDefault() {} });
 assert.equal(ed.nodeById.n2.x, n2xBefore + 10, 'arrow nudge moves node');
 assert.equal(layersBox.replaceChildrenCalls, layersBeforeNudge, 'drawLayers not rebuilt on arrow nudge');
 assert.equal(propsBox.replaceChildrenCalls, propsBeforeNudge, 'drawProps not rebuilt on arrow nudge');
@@ -500,6 +511,55 @@ const themedScene = makeTestScene('blueprint');
 ed.load(themedScene);
 assertSynchronized('theme switch');
 assert.equal(ed.nodeEls.get('img1').querySelector('image'), img1ElBefore, 'img1 preserved across theme switch');
+
+// 10. The rotate handle of an object at the top edge is below it, and taking it does not turn the object over
+ed.change(() => { ed.nodeById.n1.y = 4; });
+ed.select('n1');
+const n1 = ed.nodeById.n1;
+const [bx, by] = toClient(n1.x + n1.w / 2, n1.y + n1.h + 22 / ed.zoom);
+wrap.dispatchEvent({ type: 'pointerdown', isPrimary: true, button: 0, pointerId: 7, clientX: bx, clientY: by, target: rotTarget, preventDefault() {} });
+window.dispatchEvent({ type: 'pointermove', pointerId: 7, clientX: bx - 3, clientY: by });
+flushRaf();
+wrap.dispatchEvent({ type: 'pointerup', pointerId: 7, clientX: bx - 3, clientY: by });
+assert.ok(n1.rotation > 0 && n1.rotation < 10, `a small pull turns it a little, not by ${n1.rotation} degrees`);
+
+// 11. The app's own Ctrl shortcuts keep the text typed on the canvas and go on to the page
+const area = byId.get('editing').children[0];
+for (const key of ['s', 'e', 'k', 'z']) {
+  ed.editText('n2');
+  area.value = `typed before ${key}`;
+  let stopped = false;
+  area.dispatchEvent({ type: 'keydown', key, ctrlKey: true, preventDefault() {}, stopPropagation() { stopped = true; } });
+  assert.equal(stopped, key === 'z', `Ctrl+${key} in the text box`);
+  assert.equal(ed.nodeById.n2.text === area.value, key !== 'z', `Ctrl+${key} commits the text`);
+  area.dispatchEvent({ type: 'blur' });
+}
+
+// 12. The properties: no two settings under one label, each colour a single control, no letters or arrows as icons
+const { setLang, t } = await import(pathToFileURL(join(webDir, 'i18n.js')).href);
+doc.documentElement = {};
+const inProps = (tag) => propsBox.querySelectorAll(tag);
+for (const lang of ['en', 'zh']) {
+  setLang(lang);
+  ed.select('n1');
+  const labels = inProps('label').map((l) => l.textContent).filter(Boolean);
+  assert.equal(new Set(labels).size, labels.length, `${lang}: labels repeat in ${labels}`);
+  assert.equal(inProps('.color-open').length, 3);
+  assert.equal(inProps('.swatches').length, 0, 'the palettes wait in their popovers');
+  const icons = inProps('button').filter((b) => b.getAttribute('aria-label'));
+  assert.ok(icons.length >= 9 && icons.every((b) => b.querySelector('path') && !b.textContent));
+  ed.select('e1');
+  const sides = inProps('select').slice(-2).map((s) => s.children.map((o) => o.textContent));
+  for (const names of sides) assert.deepEqual(names, ['auto', 'top', 'right', 'bottom', 'left'].map((side) => t(`connect.side.${side}`)));
+}
+
+// 13. The badge counts the layout notes in words
+setLang('en');
+const note = { code: 'off_canvas', severity: 'error', ids: ['n1'], message: '' };
+ed.setIssues([note]);
+assert.equal(byId.get('issues').textContent, '1 layout note');
+ed.setIssues([note, note]);
+assert.equal(byId.get('issues').textContent, '2 layout notes');
 
 assert.equal(svgInnerHtmlSets, 0, 'svg.innerHTML must never be set in any operation');
 console.log('ALL EDITOR PATCHING TESTS PASSED');

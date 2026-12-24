@@ -9,7 +9,7 @@ from fastapi.responses import Response
 
 from .. import plot, render
 from ..builders import BUILDERS
-from ..builders.prisma import prisma_check
+from ..builders.prisma import prisma_check, prisma_problems
 from ..examples import TEMPLATE_FORMS
 from ..lint import autofix
 from ..scene import normalize_scene
@@ -46,9 +46,20 @@ async def template_preview(tid: str, theme: str = "", lang: str = "zh") -> Respo
 
 @router.post("/api/prisma/check")
 async def api_prisma_check(request: Request) -> dict:
-    """Derived counts and anything that does not add up, without drawing the diagram."""
+    """Derived counts and anything that does not add up, without drawing the diagram.
+
+    ``checked`` is how many sums were compared; ``problems`` are entries that keep the diagram from being drawn.
+    """
     content = (await _json(request)).get("content")
     if not isinstance(content, dict):
-        raise ApiError(400, "bad_template", "Unknown template.")
-    numbers, warnings = prisma_check(content)
-    return {"numbers": {k: v for k, v in numbers.items() if isinstance(v, int)}, "warnings": warnings}
+        raise ApiError(400, "bad_content", "The template content must be a JSON object.")
+
+    def work() -> dict:
+        problems = prisma_problems(content)
+        if problems:
+            return {"numbers": {}, "warnings": problems, "problems": len(problems), "checked": 0}
+        numbers, warnings = prisma_check(content)
+        checked = numbers.pop("checked")
+        return {"numbers": {k: v for k, v in numbers.items() if isinstance(v, int)}, "warnings": warnings, "problems": 0, "checked": checked}
+
+    return await call(work)

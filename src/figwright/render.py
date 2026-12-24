@@ -368,18 +368,14 @@ def _metadata(scene: dict) -> str:
     return f'<metadata><fw:scene xmlns:fw="{METADATA_NS}" version="{__version__}" encoding="base64">{b64}</fw:scene></metadata>'
 
 
-def render_svg(scene: dict, include_notes: bool = False, embed_scene: bool = True, scale: float = 1.0, *, embed_notes: bool | None = None) -> str:
-    """Render a scene as a standalone SVG document."""
+def render_svg(scene: dict, include_notes: bool = False, embed_scene: bool = True, scale: float = 1.0, *, embed_notes: bool | None = None, width_mm: float | None = None) -> str:
+    """Render a scene as a standalone SVG document, in pixels or, with ``width_mm``, at a printed size."""
     visible = scene if include_notes else without_notes(scene)
     w, h = float(scene.get("width", 1200)), float(scene.get("height", 800))
     style = scene.get("style") or {}
     family = style.get("fontFamily") or "Arial, sans-serif"
-    out = [
-        (
-            '<svg xmlns="http://www.w3.org/2000/svg" '
-            f'width="{fmt(w * scale)}" height="{fmt(h * scale)}" viewBox="0 0 {fmt(w)} {fmt(h)}" font-family={quoteattr(family)}>'
-        )
-    ]
+    size = (f"{width_mm:.2f}mm", f"{width_mm * h / w:.2f}mm") if width_mm else (fmt(w * scale), fmt(h * scale))
+    out = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{size[0]}" height="{size[1]}" viewBox="0 0 {fmt(w)} {fmt(h)}" font-family={quoteattr(family)}>']
     title = scene.get("title")
     if title:
         out.append(f"<title>{escape(str(title))}</title>")
