@@ -1,5 +1,26 @@
 # Figwright releases
 
+## Unreleased
+
+### Added
+
+- Survival curves with a number-at-risk table, log-rank test and hazard ratio. Dose-response curves with a four-parameter fit and EC50 or IC50. Forest plots with weights, subgroups and random-effects pooling. Results are tested against published values, and three published data sets are included. [Columns and methods](docs/charts.md#survival-dose-response-and-forest-plots)
+- Millimetre rulers with journal column guides, the printed size of the smallest lettering, and a view at printed size. Lettering below 5 pt and figures taller than a page are flagged.
+- A command palette on Ctrl/⌘ K for actions, templates, icons and styles, and a list of keyboard shortcuts on `?`.
+- A PRISMA form that checks the counts while you type and says which sum does not add up.
+- Files can be dropped anywhere in the window. Unsaved drawings are kept in the browser and offered again after a crash or an accidental close.
+- A switch for light, dark or system appearance. Template previews show the actual figure.
+
+### Changed
+
+- Redesigned workbench with one set of interface icons drawn for this project. The bundled Material and Swift-DocC icon files are gone.
+- Layers and connectors are listed by name. The properties panel shows the colours, text size and line width actually drawn, theme defaults included.
+
+### Fixed
+
+- The PRISMA template kept only the numbers and lost the names of databases and exclusion reasons.
+- On Windows, `figwright plot` ended in a traceback when its output went to a file or pipe and the caption held a character missing from the system code page, such as "²".
+
 ## 0.3.0 · 2026-12-11
 
 ### Added

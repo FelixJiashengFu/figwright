@@ -174,7 +174,8 @@ A size; A0 is 841 mm wide).
 ## prisma
 
 A PRISMA 2020 flow diagram. Enter the counts you have. The builder calculates
-derived totals and draws the applicable boxes. [PRISMA 2020 diagrams](https://www.prisma-statement.org/prisma-2020-flow-diagram)
+derived totals and draws the applicable boxes. In the workbench the template
+opens a form that checks the counts as you type. [PRISMA 2020 diagrams](https://www.prisma-statement.org/prisma-2020-flow-diagram)
 
 ```json
 {

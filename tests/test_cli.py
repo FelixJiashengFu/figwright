@@ -7,6 +7,10 @@ from __future__ import annotations
 
 import io
 import json
+import os
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
@@ -450,3 +454,19 @@ def test_doctor_fails_when_something_is_missing(capsys, monkeypatch):
     assert cli.main(["doctor"]) == 1
     printed = capsys.readouterr().out
     assert "MISSING  matplotlib" in printed and "Some parts are missing" in printed
+
+
+@pytest.mark.parametrize(("encoding", "shown"), [("gbk", "I2 = 92%, R2 = 0.98, log2, χ2, -2.98 – 样本 1 × 2"), ("ascii", "I2 = 92%, R2 = 0.98, log2, ?2, -2.98 - ?? 1 x 2"), ("utf-8", "I² = 92%, R² = 0.98, log₂, χ², −2.98 – 样本 1 × 2")])
+def test_captions_print_on_any_code_page(encoding, shown):
+    from figwright import console  # noqa: F401  (registers the error handler)
+
+    assert "I² = 92%, R² = 0.98, log₂, χ², −2.98 – 样本 1 × 2".encode(encoding, "figwright").decode(encoding) == shown
+
+
+def test_a_chart_is_not_lost_to_the_code_page(tmp_path):
+    table = Path(__file__).parents[1] / "src/figwright/data/bcg-vaccine-trials-1994.csv"
+    env = {**os.environ, "PYTHONIOENCODING": "gbk"}
+    command = [sys.executable, "-m", "figwright", "plot", str(table), "-o", str(tmp_path / "forest.svg"), "--kind", "forest", "--fit"]
+    out = subprocess.run(command, check=False, capture_output=True, env=env)
+    assert out.returncode == 0, out.stderr.decode("gbk", "replace")
+    assert "I2 = 92%" in out.stdout.decode("gbk")

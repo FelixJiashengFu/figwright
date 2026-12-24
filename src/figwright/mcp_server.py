@@ -319,7 +319,8 @@ def build_server() -> Any:
         title="Chart a table",
         description=(
             "Turn a CSV, TSV, XLSX or JSON table into a chart with the statistics a paper needs "
-            "(error bars, group comparison with significance brackets, regression fit). "
+            "(error bars, group comparison with significance brackets, regression fit), including Kaplan-Meier "
+            "survival curves (log-rank, hazard ratio, risk table), dose-response fits (EC50/IC50) and forest plots. "
             "Describe the chart in words with 'ask', or give an explicit spec. "
             "Use 'sheet' to pick any Excel worksheet listed in describe_table's 'sheets' output. "
             "Supports declarative row/group filtering via 'filters' (or spec['filters']): "
@@ -360,6 +361,8 @@ def build_server() -> Any:
             report["statistics"] = info["stats"]
         if info.get("fit"):
             report["fit"] = info["fit"]
+        if info.get("analysis"):
+            report["analysis"] = info["analysis"]
         png, _i = plot.render_plot(df, use, theme or None, "png", dpi=110)
         return [json.dumps(report, ensure_ascii=False, indent=1, default=str), Image(data=png, format="png")]
 

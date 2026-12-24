@@ -4,6 +4,7 @@ export const EVENTS = Object.freeze({
   TAB: 'fw:tab',
   LANG: 'fw:lang',
   THEME: 'fw:theme',
+  APPEARANCE: 'fw:appearance',
   SCENE_LOADED: 'fw:scene-loaded',
   CHART_LOADED: 'fw:chart-loaded',
   IMAGE_LOADED: 'fw:image-loaded',

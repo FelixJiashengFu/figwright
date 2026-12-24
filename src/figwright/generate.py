@@ -528,7 +528,7 @@ def suggest_plot(prompt: str, columns: list[dict], current: dict | None = None, 
             lines = [f"- {c['name']} ({c.get('type', '')}, {c.get('unique', '?')} distinct): {', '.join(str(v) for v in (c.get('examples') or [])[:4])}" for c in columns[:60]]
             user = "Columns:\n" + "\n".join(lines)
             if current:
-                keep = {k: v for k, v in current.items() if k in ("kind", "x", "y", "group", "label", "title", "xlabel", "ylabel", "error", "stats", "test", "fit", "points", "logx", "logy", "palette", "bins", "fc_threshold", "p_threshold", "top_labels", "filters")}
+                keep = {k: v for k, v in current.items() if k in ("kind", "x", "y", "group", "label", "title", "xlabel", "ylabel", "error", "stats", "test", "fit", "points", "logx", "logy", "palette", "bins", "fc_threshold", "p_threshold", "top_labels", "filters", "at_risk", "event_value")}
                 user += "\n\nCurrent chart (change only what the request asks for, repeat everything else):\n" + json.dumps(keep, ensure_ascii=False)
             user += "\n\nRequest: " + ((prompt or "").strip() or "Choose the most informative chart for this table.")
             spec = _chat_json(provider, prompts.PLOT_SYSTEM, user, usage, notes, max_tokens=1200)

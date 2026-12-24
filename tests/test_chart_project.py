@@ -15,6 +15,10 @@ from figwright.themes import THEMES
 
 @pytest.mark.parametrize("kind", plot.KINDS)
 def test_project_reopens_with_render_settings_and_complete_data(kind, wide_csv):
+    more = {"survival": ("event", "1"), "forest": ("low,high", "-99,99")}.get(kind)
+    if more:  # these two kinds need columns the shared table does not have
+        head, *rows = wide_csv.splitlines()
+        wide_csv = "\n".join([f"{head},{more[0]}", *(f"{row},{more[1]}" for row in rows)]) + "\n"
     spec = {
         "kind": kind, "title": "图 A", "colors": ["#0a2a32", None, "#c04d7a"],
         "width": 3.5, "height": 2.3, "line_style": "contrast", "grid": "both",

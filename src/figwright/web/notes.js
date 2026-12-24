@@ -5,8 +5,21 @@
  */
 
 import { getLang } from './i18n.js';
+import { BIO_RULES } from './notes-bio.js';
+
+const PRISMA_ROWS = {
+  'Records screened': '筛选的记录', 'Reports sought for retrieval': '寻找全文', 'Reports assessed for eligibility': '全文评估',
+  'Reports of included studies': '纳入研究的报告', Included: '纳入研究数',
+};
 
 const RULES = [
+  ...BIO_RULES,
+  [/^(?:check: )?(.+): expected ([\d,]+) - ([\d,]+) = (-?[\d,]+), but ([\d,]+) was given\.$/, (m) =>
+    `${PRISMA_ROWS[m[1]] || m[1]}对不上：${m[2]} − ${m[3]} = ${m[4]}，填的是 ${m[5]}。`],
+  [/^(?:check: )?(.+): ([\d,]+) - ([\d,]+) is negative; check the numbers\.$/, (m) =>
+    `${PRISMA_ROWS[m[1]] || m[1]}：${m[2]} − ${m[3]} 小于 0，请核对数字。`],
+  [/^(?:check: )?Studies included: ([\d,]+) is more than the ([\d,]+) reports left after exclusions\.$/, (m) =>
+    `纳入研究数 ${m[1]} 比排除后剩下的 ${m[2]} 篇报告还多。`],
   [/^This chart supports up to (\d+) (groups|categories|rows)\. Found (\d+)\./, (m) =>
     `此图最多支持 ${m[1]} ${({ groups: '个分组', categories: '个类别', rows: '行数据' })[m[2]]}，当前有 ${m[3]}。请先筛选或汇总数据。`],
   [/^Filtered to ([\d,]+) of ([\d,]+) rows \((.+)\)\.$/, (m) => `已筛选保留 ${m[1]} / ${m[2]} 行（${m[3]}）。`],

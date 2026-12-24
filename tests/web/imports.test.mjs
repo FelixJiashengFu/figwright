@@ -19,6 +19,17 @@ const NON_LAUNCHER_MODULES = [
   '../../src/figwright/web/editor.js',
   '../../src/figwright/web/plot.js',
   '../../src/figwright/web/boot.js',
+  '../../src/figwright/web/shell.js',
+  '../../src/figwright/web/rulers.js',
+  '../../src/figwright/web/print-size.js',
+  '../../src/figwright/web/draft.js',
+  '../../src/figwright/web/drops.js',
+  '../../src/figwright/web/palette.js',
+  '../../src/figwright/web/prisma-form.js',
+  '../../src/figwright/web/theme-boot.js',
+  '../../src/figwright/web/plot-kinds.js',
+  '../../src/figwright/web/plot-stats.js',
+  '../../src/figwright/web/notes-bio.js',
 ];
 
 test('every non-launcher web module imports cleanly in Node.js without browser globals', async () => {

@@ -7,6 +7,11 @@ from __future__ import annotations
 
 from importlib.resources import files
 
+
+def _data(name: str) -> str:
+    return files("figwright").joinpath("data", name).read_text(encoding="utf-8")
+
+
 # One example request per figure kind, in both interface languages.
 EXAMPLES: dict[str, dict[str, str]] = {
     "flowchart": {
@@ -347,13 +352,55 @@ TEMPLATE_FORMS: list[dict] = [
         "spec": {"kind": "bar", "x": "group", "y": ["value"], "error": "sem", "stats": True, "points": True},
     },
     {
+        "id": "survival",
+        "type": "plot",
+        "icon": "chart",
+        "label": {"zh": "生存曲线", "en": "Survival curves"},
+        "desc": {"zh": "急性白血病缓解期实测数据，Freireich 等，Blood 1963", "en": "Remission of acute leukaemia, Freireich et al., Blood 1963"},
+        "source": "https://doi.org/10.1182/blood.V21.6.699.699",
+        "csv": _data("remission-6mp-1963.csv"),
+        "spec": {"kind": "survival", "x": "weeks", "y": ["relapse"], "group": "treatment"},
+        "labels": {
+            "zh": {"xlabel": "缓解持续时间（周）", "ylabel": "仍在缓解的比例"},
+            "en": {"xlabel": "Weeks in remission", "ylabel": "Proportion in remission"},
+        },
+    },
+    {
+        "id": "dose-response",
+        "type": "plot",
+        "icon": "chart",
+        "label": {"zh": "剂量反应曲线", "en": "Dose-response curve"},
+        "desc": {"zh": "阿魏酸抑制黑麦草根长的实测数据，Inderjit 等，Physiol. Plant. 2002", "en": "Ryegrass root length under ferulic acid, Inderjit et al., Physiol. Plant. 2002"},
+        "source": "https://doi.org/10.1034/j.1399-3054.2002.1140312.x",
+        "csv": _data("ryegrass-ferulic-acid-2002.csv"),
+        "spec": {"kind": "dose", "x": "ferulic_acid_mM", "y": ["root_length_cm"], "error": "sem"},
+        "labels": {
+            "zh": {"xlabel": "阿魏酸（mM）", "ylabel": "根长（cm）"},
+            "en": {"xlabel": "Ferulic acid (mM)", "ylabel": "Root length (cm)"},
+        },
+    },
+    {
+        "id": "forest",
+        "type": "plot",
+        "icon": "chart",
+        "label": {"zh": "森林图", "en": "Forest plot"},
+        "desc": {"zh": "卡介苗预防结核病的 13 项试验，Colditz 等，JAMA 1994", "en": "13 trials of BCG vaccine against tuberculosis, Colditz et al., JAMA 1994"},
+        "source": "https://doi.org/10.1001/jama.1994.03510330076038",
+        "csv": _data("bcg-vaccine-trials-1994.csv"),
+        "spec": {"kind": "forest", "x": "study", "y": ["risk_ratio", "ci_low", "ci_high"], "logx": True, "fit": True},
+        "labels": {
+            "zh": {"xlabel": "风险比（对数轴），小于 1 表示疫苗有效"},
+            "en": {"xlabel": "Risk ratio (log scale); below 1 favours the vaccine"},
+        },
+    },
+    {
         "id": "mauna-loa-co2",
         "type": "plot",
         "icon": "chart",
         "label": {"zh": "冒纳罗亚 CO₂ 实测数据", "en": "Mauna Loa CO₂ measurements"},
         "desc": {"zh": "NOAA GML 月均值，2024 年 1 月至 2026 年 10 月", "en": "NOAA GML monthly means, January 2024 to October 2026"},
         "source": "https://gml.noaa.gov/ccgg/trends/data.html",
-        "csv": files("figwright").joinpath("data", "mauna-loa-co2-2024-2026.csv").read_text(encoding="utf-8"),
+        "csv": _data("mauna-loa-co2-2024-2026.csv"),
         "spec": {
             "kind": "line", "x": "month", "y": ["co2_ppm"], "group": "year",
             "error": None, "palette": "okabe",

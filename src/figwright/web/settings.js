@@ -60,8 +60,10 @@ function drawRoles() {
         } catch (err) { fail(err); }
       },
     });
-    box.append(fieldGroup(roleLabel, [sel, model, datalist, list, test], { labelStyle: 'width:84px', idPrefix: `role-${role}` }));
-    box.append(el('p', { class: 'note', text: t(`role.${role}.hint`) }));
+    box.append(el('div', { class: 'role' }, [
+      fieldGroup(roleLabel, [sel, model, datalist, list, test], { idPrefix: `role-${role}` }),
+      el('p', { class: 'note', text: t(`role.${role}.hint`) }),
+    ]));
   }
 }
 
@@ -74,14 +76,14 @@ function drawProviders() {
     .sort((a, b) => Number(isReady(b)) - Number(isReady(a)));
   for (const p of providers) {
     const configured = isReady(p);
-    const row = el('div', { class: 'pane provider-card', 'data-configured': configured ? 'true' : 'false' });
+    const row = el('div', { class: 'provider-card', 'data-configured': configured ? 'true' : 'false' });
     const providerName = p.label[getLang()] || p.label.zh;
     const statusChip = configured
       ? el('span', { class: 'provider-badge', text: p.key_from_env ? (zh() ? '环境变量' : 'env') : (zh() ? '已配置' : 'ready') })
       : null;
     const head = el('div', { class: 'pane-head' }, [
       el('div', { class: 'provider-title' }, [el('b', { text: providerName }), statusChip]),
-      el('span', { class: 'muted', text: p.roles.join(' · ') }),
+      el('span', { class: 'muted', text: p.roles.map((r) => t(`role.${r}`)).join(zh() ? '、' : ', ') }),
     ]);
     row.append(head);
     if (p.needs_key) {

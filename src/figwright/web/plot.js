@@ -6,7 +6,9 @@ import { EVENTS, emit, on } from './core/events.js';
 import { state } from './core/state.js';
 import { chooseStyle, styleButton } from './styles.js';
 import { restoreChartProject, setupChartProject } from './chart-project.js';
-import { say, sayAll } from './notes.js';
+import { say } from './notes.js';
+import { hasOwnFields, kindPatch, ownFields } from './plot-kinds.js';
+import { drawStats } from './plot-stats.js';
 import { getLang, name } from './i18n.js';
 
 const plot = {
@@ -262,7 +264,7 @@ export async function render() {
     labelChartSvg(out);
     document.getElementById('plot-caption').textContent = out.caption[getLang()] || '';
     drawSpec();
-    drawStats(out);
+    drawStats(out, plot.table.notes);
     syncActions(true);
   } catch (err) {
     if (id !== plot.renderId) return;
@@ -324,7 +326,7 @@ function publicationControls(spec, kind, row, set, open) {
   if (kind !== 'heatmap' && (kind !== 'scatter' || spec.fit)) {
     number('line_width', label('线宽 pt', 'Stroke pt'), 0.25, 6, 0.05);
   }
-  if (['scatter', 'volcano'].includes(kind) || (['bar', 'line', 'box', 'violin'].includes(kind) && spec.points !== false)) {
+  if (['scatter', 'volcano'].includes(kind) || hasOwnFields(kind) || (['bar', 'line', 'box', 'violin'].includes(kind) && spec.points !== false)) {
     number('marker_size', label('标记 pt', 'Marker pt'), 2, 24, 0.5);
   }
   if (!['pie', 'heatmap'].includes(kind)) {
@@ -378,7 +380,7 @@ function colorControls(spec, series, row, set, open) {
     const group = row('color-' + i, item.label, field);
     const hint = zh() ? '清空色号可还原此项' : 'Clear to reset this color';
     group.append(el('input', { type: 'text', id: 'plot-hex-' + i, value: item.color, onchange: change,
-      title: hint, 'aria-label': item.label + ' HEX · ' + hint, spellcheck: 'false', style: 'flex:1;font-family:var(--mono)' }));
+      title: hint, 'aria-label': item.label + ' HEX · ' + hint, spellcheck: 'false', style: 'flex:1' }));
     panel.append(group);
   }
   panel.append(el('button', { class: 'ghost', text: zh() ? '还原配色' : 'Reset colors',
@@ -602,9 +604,13 @@ function drawSpec() {
   const hasStats = ['bar', 'box', 'violin'].includes(kind);
   const blank = zh() ? '自动' : 'auto';
   const xNames = ['scatter', 'hist', 'volcano'].includes(kind) ? numeric : names;
-  box.append(row('kind', zh() ? '图型' : 'Chart', select(chartKinds, kind, (v) => set({ kind: v }), 'plotKind')));
-  box.append(row('x', kind === 'heatmap' ? (zh() ? '行标签' : 'Row labels') : (zh() ? '横轴' : 'X'), select(xNames, spec.x, (v) => set({ x: v }), null, blank)));
-  if (kind !== 'hist') {
+  box.append(row('kind', zh() ? '图型' : 'Chart', select(chartKinds, kind, (v) => set(kindPatch(kind, v)), 'plotKind')));
+  if (hasOwnFields(kind)) {
+    ownFields(box, { spec, names, numeric, row, select, set, table: plot.table, errors: state.meta.plot_errors });
+  } else {
+    box.append(row('x', kind === 'heatmap' ? (zh() ? '行标签' : 'Row labels') : (zh() ? '横轴' : 'X'), select(xNames, spec.x, (v) => set({ x: v }), null, blank)));
+  }
+  if (kind !== 'hist' && !hasOwnFields(kind)) {
     const yNames = numeric.filter((n) => n !== spec.x && n !== spec.group);
     const multi = kind === 'heatmap' || (['bar', 'line'].includes(kind) && !spec.group);
     const yLabel = kind === 'heatmap' ? (zh() ? '数值列' : 'Value columns') : (zh() ? '纵轴' : 'Y');
@@ -703,70 +709,6 @@ function drawSpec() {
     el('button', { class: 'grow', 'data-chart-action': '', text: zh() ? '放到画布' : 'Put on canvas', disabled: !plot.info, onclick: toCanvas }),
   ]));
   if (focus) document.getElementById(focus)?.focus({ preventScroll: true });
-}
-
-function drawStats(out) {
-  const box = document.getElementById('plot-stats');
-  box.replaceChildren();
-  for (const note of sayAll([...plot.table.notes, ...out.notes])) box.append(el('p', { class: 'note', text: note }));
-  const st = out.stats;
-  if (!st) {
-    if (['bar', 'box', 'violin'].includes(out.spec.kind)) {
-      box.append(el('p', { class: 'note', text: zh() ? '勾上“组间检验”即可计算统计量和显示显著性。' : 'Enable Compare groups to calculate significance.' }));
-    }
-    if (out.fit) {
-      const f = out.fit;
-      const fix = (v, d) => (typeof v === 'number' && Number.isFinite(v) ? v.toFixed(d) : '—');
-      box.append(el('p', { text: `r = ${fix(f.r, 3)}, R² = ${fix(f.r2, 3)}, p = ${typeof f.p === 'number' && Number.isFinite(f.p) ? f.p.toExponential(2) : '—'}, n = ${f.n}` }));
-    }
-    return;
-  }
-  const n = (v, digits = 4) => (typeof v === 'number' && Number.isFinite(v) ? v.toPrecision(digits) : '—');
-  const pval = (v) => (typeof v === 'number' && Number.isFinite(v) ? (v < 0.0001 ? v.toExponential(1) : v.toFixed(4)) : '—');
-  const omnibus = st.omnibus ? ` · ${st.omnibus.test} p = ${pval(st.omnibus.p)}` : '';
-  if (st.test) box.append(el('p', { text: `${st.test}${omnibus}` }));
-  const groups = st.groups || [];
-  if (groups.length) {
-    const table = el('table');
-    table.append(el('caption', { text: zh() ? '分组统计' : 'Group summaries' }));
-    table.append(el('thead', {}, [el('tr', {}, [
-      el('th', { scope: 'col', text: zh() ? '分组' : 'Group' }),
-      el('th', { scope: 'col', text: zh() ? '样本量' : 'n' }),
-      el('th', { scope: 'col', text: zh() ? '均值 ± 标准差' : 'Mean ± SD' }),
-    ])]));
-    const body = el('tbody');
-    for (const g of groups) {
-      body.append(el('tr', {}, [
-        el('td', { text: g.name }),
-        el('td', { text: `n = ${g.n}` }),
-        el('td', { text: `${n(g.mean)} ± ${n(g.sd, 3)}` }),
-      ]));
-    }
-    table.append(body);
-    box.append(table);
-  }
-  const comparisons = st.comparisons || [];
-  if (comparisons.length) {
-    const table = el('table');
-    table.append(el('caption', { text: zh() ? '两两比较' : 'Pairwise comparisons' }));
-    table.append(el('thead', {}, [el('tr', {}, [
-      el('th', { scope: 'col', text: zh() ? '比较' : 'Comparison' }),
-      el('th', { scope: 'col', text: zh() ? 'p 值' : 'p-value' }),
-      el('th', { scope: 'col', text: zh() ? '显著性' : 'Significance' }),
-    ])]));
-    const body = el('tbody');
-    for (const c of comparisons) {
-      const pv = pval(c.p_adj ?? c.p);
-      body.append(el('tr', {}, [
-        el('td', { text: `${c.a} vs ${c.b}` }),
-        el('td', { class: 'num', text: pv === '—' ? pv : (pv.includes('e') || Number(pv) >= 0.0001 ? pv : '< 0.0001') }),
-        el('td', { class: 'sig', text: c.stars || 'ns' }),
-      ]));
-    }
-    table.append(body);
-    box.append(table);
-  }
-  for (const n of sayAll(st.notes)) box.append(el('p', { class: 'note', text: n }));
 }
 
 async function toCanvas() {
@@ -883,7 +825,7 @@ export function setupPlot() {
     if (plot.info) {
       labelChartSvg(plot.info);
       document.getElementById('plot-caption').textContent = plot.info.caption[getLang()] || '';
-      drawStats(plot.info);
+      drawStats(plot.info, plot.table.notes);
     } else if (plot.lastError) {
       showChartError(plot.lastError);
     }

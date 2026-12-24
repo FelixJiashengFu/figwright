@@ -26,6 +26,7 @@ from typing import Any
 from urllib.parse import urlencode
 
 from . import __version__
+from .console import tolerate_code_pages
 
 FIGURE_FORMATS = ("svg", "png", "jpg", "jpeg", "tif", "tiff", "webp", "pdf", "pptx", "json", "html")
 
@@ -677,11 +678,9 @@ def main(argv: list[str] | None = None) -> int:
     from .raster import ImageError
     from .sources import SourceError
 
-    argv = list(sys.argv[1:] if argv is None else argv)
+    tolerate_code_pages()
     ap = build_parser()
-    if not argv:
-        argv = ["serve"]
-    args = ap.parse_args(argv)
+    args = ap.parse_args(list(sys.argv[1:] if argv is None else argv) or ["serve"])
     if not getattr(args, "func", None):
         ap.print_help()
         return 2

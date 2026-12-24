@@ -23,7 +23,7 @@ from typing import Any
 
 from .themes import get_theme, label_color
 
-KINDS = ("bar", "line", "scatter", "box", "violin", "hist", "heatmap", "pie", "volcano")
+KINDS = ("bar", "line", "scatter", "box", "violin", "hist", "heatmap", "pie", "volcano", "survival", "dose", "forest")
 ERRORS = ("sd", "sem", "ci95")
 PALETTES = ("theme", "okabe", "viridis", "mono")
 FILTER_OPS = ("in", "not_in", "range", "top_n")
@@ -567,6 +567,8 @@ def apply_filters(df, spec: dict) -> tuple[Any, dict]:
 
 def normalize_spec(spec: Any, df) -> dict:
     """Validate a spec against the table and fill in defaults."""
+    from . import plot_bio
+
     if not isinstance(spec, dict):
         raise PlotError("The chart description must be a JSON object.")
     cols = list(df.columns)
@@ -588,7 +590,7 @@ def normalize_spec(spec: Any, df) -> dict:
         return found
 
     kind = str(spec.get("kind") or spec.get("type") or "bar").lower().strip()
-    kind = {"boxplot": "box", "histogram": "hist", "column": "bar", "donut": "pie", "violinplot": "violin", "point": "scatter", "heat": "heatmap"}.get(kind, kind)
+    kind = {"boxplot": "box", "histogram": "hist", "column": "bar", "donut": "pie", "violinplot": "violin", "point": "scatter", "heat": "heatmap", **plot_bio.ALIASES}.get(kind, kind)
     if kind not in KINDS:
         raise PlotError(f"Unknown chart kind {kind!r}. Available: {', '.join(KINDS)}.")
     ys_raw = spec.get("y")
@@ -612,7 +614,7 @@ def normalize_spec(spec: Any, df) -> dict:
     x = col(spec.get("x"))
     group = col(spec.get("group") or spec.get("hue") or spec.get("color"))
     label = col(spec.get("label"))
-
+    options: dict[str, Any] = {}
     if kind in ("bar", "box", "violin", "pie"):
         x = x or (text[0] if text else None)
         if kind == "pie" and not x and len(numeric) >= 2:
@@ -663,6 +665,8 @@ def normalize_spec(spec: Any, df) -> dict:
         label = label or (text[0] if text else None)
         if not x or not ys:
             raise PlotError("A volcano plot needs a fold-change column and a p-value column.")
+    else:
+        x, ys, group, options = plot_bio.resolve(kind, spec, df, (x, ys, group), numeric)
     if group in ys or group == x:
         group = None
 
@@ -698,7 +702,7 @@ def normalize_spec(spec: Any, df) -> dict:
         "kind": kind,
         "x": x,
         "y": ys,
-        "group": group if kind in ("bar", "box", "violin", "line", "scatter", "hist") else None,
+        "group": group if kind in ("bar", "box", "violin", "line", "scatter", "hist", *plot_bio.KINDS) else None,
         "label": label,
         "title": str(spec.get("title") or "")[:200],
         "xlabel": str(spec.get("xlabel") if spec.get("xlabel") is not None else "")[:120],
@@ -727,6 +731,7 @@ def normalize_spec(spec: Any, df) -> dict:
         "height": num("height", 4.4, 1.5, 20.0),
         "filters": filters,
         "unknown": unknown,
+        **options,
     }
 
 
@@ -750,14 +755,10 @@ def holm(pvalues: list[float]) -> list[float]:
 
 
 def group_values(df, x: str, y: str) -> tuple[list[str], list]:
-
     sub = df[[x, y]].dropna()
     grouped = sub.groupby(sub[x].astype(str), sort=False)[y]
-    names, values = [], []
-    for name, group in grouped:
-        names.append(name)
-        values.append(group.to_numpy(dtype=float))
-    return names, values
+    pairs = [(name, group.to_numpy(dtype=float)) for name, group in grouped]
+    return [name for name, _ in pairs], [values for _, values in pairs]
 
 
 def compare_groups(names: list[str], values: list, test: str = "parametric") -> dict:
@@ -1090,10 +1091,8 @@ def _style_axes(ax, theme: dict, spec: dict, fs: float) -> None:
         ax.spines[side].set_linewidth(1.0)
         ax.spines[side].set_color(ink)
     ax.tick_params(direction="out", length=4, width=1.0, colors=ink, labelsize=fs - 1)
-    ax.xaxis.label.set_color(ink)
-    ax.yaxis.label.set_color(ink)
-    ax.xaxis.label.set_size(fs)
-    ax.yaxis.label.set_size(fs)
+    for label in (ax.xaxis.label, ax.yaxis.label):
+        label.set(color=ink, size=fs)
 
 
 def _jitter(n: int, width: float, seed: int):
@@ -1130,6 +1129,7 @@ def _brackets(ax, positions: dict[str, float], tops: dict[str, float], compariso
 def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
     import numpy as np
 
+    from . import plot_bio
     t = get_theme(theme)
     ink = t["ink"]
     kind = spec["kind"]
@@ -1264,11 +1264,8 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
             marker = ("o", "s", "^", "D", "X", "P")[i % 6] if contrast else "o"
             ax.scatter(part[x], part[ycol], s=ms**2 if ms else 26, marker=marker, color=colors[i],
                        alpha=0.8, edgecolors=t["bg"], linewidths=0.5, label=g, zorder=3)
-        visible = sub
-        if spec["logx"]:
-            visible = visible[visible[x] > 0]
-        if spec["logy"]:
-            visible = visible[visible[ycol] > 0]
+        visible = sub[sub[x] > 0] if spec["logx"] else sub
+        visible = visible[visible[ycol] > 0] if spec["logy"] else visible
         if spec["fit"] and len(visible) >= 3 and visible[x].nunique() > 1:
             fit_x = np.log10(visible[x]) if spec["logx"] else visible[x]
             fit_y = np.log10(visible[ycol]) if spec["logy"] else visible[ycol]
@@ -1397,11 +1394,13 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
         ax.set_ylabel(ylabel or f"-log10({pcol})")
         ax.legend(frameon=False, fontsize=small, loc="upper center", ncol=3, bbox_to_anchor=(0.5, 1.12))
         info["counts"] = {"up": int(up.sum()), "down": int(down.sum()), "not_significant": int(ns.sum())}
+    else:
+        plot_bio.draw(ax, df, spec, t, series_colors, info)
 
     if spec["logx"] and kind in ("scatter", "line", "hist"):
         ax.set_xscale("log")
         _log_warning(info, df, [x] if x else [], "x")
-    if spec["logy"] and kind in ("scatter", "line", "bar", "box", "violin", "hist"):
+    if spec["logy"] and kind in ("scatter", "line", "bar", "box", "violin", "hist", "dose"):
         ax.set_yscale("log")
         _log_warning(info, df, list(spec["y"]), "y")
     legend = ax.get_legend()
@@ -1478,6 +1477,7 @@ def render_plot(df, spec: dict, theme: str | None = None, fmt: str = "svg", dpi:
 
 def caption(info: dict, lang: str = "en") -> str:
     """A methods sentence describing the statistics actually computed, ready for a figure legend."""
+    from . import plot_bio
     spec = info.get("spec") or {}
     parts: list[str] = []
     err = {"sd": "SD", "sem": "SEM", "ci95": "95% CI"}.get(info.get("error") or "")
@@ -1521,4 +1521,4 @@ def caption(info: dict, lang: str = "en") -> str:
             parts.append(f"Linear regression{scale}: r = {f['r']:.3f}, R² = {f['r2']:.3f}, p = {f['p']:.3g}, n = {f['n']}.")
         if info.get("counts") is not None and spec.get("kind") == "volcano":
             parts.append(f"Thresholds: |log2FC| ≥ {spec['fc_threshold']:g} and p < {spec['p_threshold']:g}.")
-    return " ".join(parts)
+    return " ".join(parts + plot_bio.caption(info, lang))

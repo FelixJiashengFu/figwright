@@ -14,6 +14,7 @@ import re
 from itertools import pairwise
 from typing import Any
 
+from . import plot_bio
 from .builders.common import Canvas, has_cjk, pick_icon
 from .themes import THEMES
 
@@ -836,6 +837,7 @@ REFINE_HELP = {
 
 # ---------------------------------------------------------------------------- plot
 _PLOT_WORDS = [
+    *plot_bio.WORDS,
     ("volcano", ("volcano", "火山")),
     ("heatmap", ("heatmap", "heat map", "热图", "相关矩阵", "correlation matrix")),
     ("violin", ("violin", "小提琴")),
@@ -946,7 +948,8 @@ def plot_spec(prompt: str, columns: list[dict]) -> dict:
     spec: dict[str, Any] = {"title": explicit_title(prompt)[0]}
     lowmap = {c["name"].lower(): c["name"] for c in columns}
     params = _parse_plot_params(prompt, columns)
-
+    if kind in plot_bio.KINDS:
+        return {**spec, **plot_bio.asked(kind, low, [c for c in mentioned if c in categorical])}
     if kind == "volcano" or ({"log2fc", "log2foldchange", "logfc"} & set(lowmap) and {"pvalue", "padj", "p", "p_value", "fdr", "p.value", "p.adj"} & set(lowmap) and kind is None):
         fc = next((lowmap[k] for k in ("log2fc", "log2foldchange", "logfc") if k in lowmap), numeric[0] if numeric else None)
         pv = next((lowmap[k] for k in ("padj", "p.adj", "fdr", "pvalue", "p_value", "p.value", "p") if k in lowmap), numeric[1] if len(numeric) > 1 else None)
@@ -961,12 +964,8 @@ def plot_spec(prompt: str, columns: list[dict]) -> dict:
             first = next((c for c in columns if c["name"] == categorical[0]), {})
             repeated = first.get("unique", 0) and first.get("rows", 0) and first["unique"] < first["rows"]
             kind = "box" if repeated else "bar"
-        elif len(numeric) >= 2:
-            kind = "scatter"
-        elif numeric:
-            kind = "hist"
         else:
-            kind = "bar"
+            kind = "scatter" if len(numeric) >= 2 else "hist" if numeric else "bar"
     spec["kind"] = kind
     m_num = [c for c in mentioned if c in numeric]
     m_cat = [c for c in mentioned if c in categorical]
@@ -1137,7 +1136,9 @@ def plot_edit(prompt: str, columns: list[dict], current: dict | None = None, *, 
     fresh = plot_spec(prompt, columns)
     params = _parse_plot_params(prompt, columns)
     mentioned = [c["name"] for c in columns if c["name"] and c["name"].lower() in low and c["name"] != params.get("label")]
-    if kind and kind != current.get("kind"):
+    if kind and kind != current.get("kind") and {kind, current.get("kind")} & set(plot_bio.KINDS):
+        out = plot_bio.carry(current, fresh)
+    elif kind and kind != current.get("kind"):
         out["kind"] = kind
         # Keep the columns when they still make sense for the new kind, else take the fresh guess.
         if kind in ("hist", "heatmap", "volcano", "scatter", "line") or mentioned:
@@ -1154,7 +1155,7 @@ def plot_edit(prompt: str, columns: list[dict], current: dict | None = None, *, 
     for key in _PLOT_EDIT_KEYS:
         if fresh.get(key):
             out[key] = fresh[key]
-    out.update(params)
+    out.update(params | plot_bio.edits(out.get("kind"), low))
     if re.search(r"(?:no|without|remove|去掉|不要|取消|删除).{0,8}(?:error ?bars?|误差)", low):
         out["error"] = None
     if re.search(r"(?:no|without|remove|去掉|不要|取消|删除).{0,8}(?:stat|significan|bracket|显著|星号|统计)", low):
@@ -1190,9 +1191,7 @@ def plot_edit(prompt: str, columns: list[dict], current: dict | None = None, *, 
         out["filters"] = parsed_filters
     elif unparsed and notes is not None:
         notes.append("offline demo: filtering in natural language could not be fully parsed; use the Filter panel or configure an AI model.")
-    for key in ("x", "group", "label"):
-        if out.get(key) and out[key] not in names:
-            out[key] = None
+    out.update({key: None for key in ("x", "group", "label") if out.get(key) and out[key] not in names})
     if isinstance(out.get("y"), list):
         out["y"] = [c for c in out["y"] if c in names]
     return out

@@ -905,7 +905,7 @@ export class Editor {
   }
 
   setIssues(issues) {
-    this.issues = issues || [];
+    this.issues = (issues || []).filter((i) => i.code !== 'empty');
     const box = document.getElementById('issues');
     const errors = this.issues.filter((i) => i.severity === 'error').length;
     box.classList.toggle('bad', errors > 0);
@@ -934,7 +934,7 @@ export class Editor {
         return;
       }
       if (e.button !== 0) return;
-      wrap.focus();
+      wrap.focus({ focusVisible: false });
       const [x, y] = this.toScene(e.clientX, e.clientY);
       const handle = e.target.dataset ? e.target.dataset.handle : null;
       const port = e.target.dataset ? e.target.dataset.port : null;

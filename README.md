@@ -1,8 +1,8 @@
 <div align="center">
   <img src="src/figwright/web/logo.svg" width="58" height="58" alt="">
   <h1>Figwright · 图匠</h1>
-  <p><strong>在本机绘制科研示意图和统计图，导出可编辑的 SVG 和 PowerPoint 图表。</strong></p>
-  <p>Draw research diagrams and plot data locally. Reopen your work for the next revision.</p>
+  <p><strong>按期刊栏宽画科研示意图和统计图，导出可继续编辑的 SVG 和 PowerPoint。全部在本机完成。</strong></p>
+  <p>Draw research figures at their printed size, on your own computer. Export SVG and PowerPoint you can still edit.</p>
 
 [![Release v0.3.0](https://img.shields.io/badge/Release-v0.3.0-11685f)](https://github.com/FelixJiashengFu/figwright/releases/tag/v0.3.0) [![Tests](https://github.com/FelixJiashengFu/figwright/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/FelixJiashengFu/figwright/actions/workflows/ci.yml) [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB)](https://www.python.org/downloads/) [![MIT License](https://img.shields.io/badge/License-MIT-2f855a)](LICENSE)
 
@@ -12,12 +12,37 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/workshop-desktop-dark.png">
-  <img src="docs/assets/workshop-desktop-light.png" alt="图匠 v0.3.0 数据图工作台。左侧是 34 条月均观测，中间按年份比较 CO₂ 浓度，右侧是双栏版式和线型设置。" width="100%">
+  <img src="docs/assets/workshop-desktop-light.png" alt="图匠画图工作台。中间是六步实验流程图，四周是毫米标尺，标尺上的红线标出期刊的两栏，右侧是所选文字的属性。" width="100%">
 </picture>
 
-<p align="center"><sub>同一份 Mauna Loa 工程 · 浅色截图使用「印刷校样」，深色截图使用「极光」 · 180 × 120 mm</sub></p>
+<p align="center"><sub>实验流程模板按双栏 183 mm 排版。标尺以毫米计，红线是期刊的两栏，底部显示印出来后最小的字有几磅。</sub></p>
 
-[绘图工作台](#workflows) · [风格对照](#styles) · [插画与重绘](#illustrations) · [示例与数据](#gallery) · [导出格式](#formats) · [统计方法](#statistics) · [模型与 MCP](#models) · [开发与测试](#development) · [贡献者](#contributors)
+> [!NOTE]
+> 本页介绍 `main` 分支的新版工作台，含新增的生存曲线、剂量反应曲线和森林图。这些尚未发布，v0.3.0 安装包仍是旧界面。想先用新版，请[从源码安装](#from-source)。
+> This page describes the unreleased version on `main`. The v0.3.0 package has the earlier interface and nine chart types.
+
+[三种医学统计图](#published-data) · [按印刷尺寸画](#print-size) · [绘图工作台](#workflows) · [风格对照](#styles) · [插画与重绘](#illustrations) · [示例与数据](#gallery) · [导出格式](#formats) · [统计方法](#statistics) · [模型与 MCP](#models) · [开发与测试](#development) · [贡献者](#contributors)
+
+<a id="published-data"></a>
+
+## 用已发表的数据核对过 · Checked against published results
+
+生存曲线、剂量反应曲线和森林图随软件附带三份已发表的真实数据。下面三张图由内置命令直接生成，图上的统计量与原始文献或常用 R 软件包的结果一致，并写成了[自动测试](tests/test_biostats.py)。
+
+| 生存曲线 · Survival | 剂量反应 · Dose-response | 森林图 · Forest plot |
+| --- | --- | --- |
+| ![6-MP 与安慰剂组的缓解期生存曲线，附风险人数表](docs/assets/chart-survival.png) | ![阿魏酸抑制黑麦草根长的四参数曲线，标出 IC50](docs/assets/chart-dose.png) | ![13 项卡介苗试验的森林图与随机效应合并值](docs/assets/chart-forest.png) |
+| Kaplan–Meier 曲线、删失标记、风险人数表、log-rank 检验和风险比。数据：[Freireich 等，1963](https://doi.org/10.1182/blood.V21.6.699.699) | 四参数拟合，给出 EC50 或 IC50 及 95% CI。数据不足以确定时不标数值。数据：[Inderjit 等，2002](https://doi.org/10.1034/j.1399-3054.2002.1140312.x) | 各研究的估计、区间和权重，可选随机效应合并与异质性。数据：[Colditz 等，1994](https://doi.org/10.1001/jama.1994.03510330076038) |
+
+在「数据图」空白页点对应的示例就能打开，再换成自己的表格。[列的要求与计算方法](docs/charts.md#survival-dose-response-and-forest-plots) · [复现命令](examples/README.md#survival-dose-response-and-forest-plots)
+
+<a id="print-size"></a>
+
+## 按印刷尺寸画 · Draw at printed size
+
+![图文摘要按单栏 89 mm 显示，底部红字提示最小字只有 3.2 pt](docs/assets/print-size.png)
+
+图在屏幕上看着清楚，缩到一栏宽时字常常太小。选好栏宽后，标尺换成毫米，底部实时显示印出来后最小的字。低于 5 pt 会变红，点一下就选中这些文字。点尺子图标，画面会缩放到接近印刷的大小。高度超过 247 mm 也会提示。5 pt 是常见下限，请以投稿期刊的要求为准。
 
 <a id="quickstart"></a>
 
@@ -46,7 +71,7 @@ py -3 -m venv .venv
 浏览器会打开本地工作台。若未自动打开，请访问终端显示的地址。默认监听 `127.0.0.1`，从 `8765` 开始查找空闲端口。保持终端运行，结束时按 `Ctrl+C`。下次启动只需在同一目录执行最后一行。
 
 <details>
-<summary><strong>手动下载、文件校验与源码安装 · Downloads and checksums</strong></summary>
+<summary><strong>手动下载、文件校验与源码安装（含新版） · Downloads, checksums and source install</strong></summary>
 
 | [v0.3.0 发布附件](https://github.com/FelixJiashengFu/figwright/releases/tag/v0.3.0) | 用途 |
 | --- | --- |
@@ -57,7 +82,9 @@ py -3 -m venv .venv
 
 下载全部四个文件到同一目录后，在 macOS 运行 `shasum -a 256 -c SHA256SUMS.txt`，Linux 运行 `sha256sum -c SHA256SUMS.txt`。若只下载了一个附件，直接计算它的 SHA-256，再与清单中对应的行核对。PowerShell 可用 `Get-FileHash .\figwright-0.3.0-py3-none-any.whl -Algorithm SHA256`。
 
-从源码运行可用 [v0.3.0 源码 ZIP](https://github.com/FelixJiashengFu/figwright/archive/refs/tags/v0.3.0.zip)，也可克隆仓库。
+<a id="from-source"></a>
+
+从源码运行可用 [v0.3.0 源码 ZIP](https://github.com/FelixJiashengFu/figwright/archive/refs/tags/v0.3.0.zip)，也可克隆仓库。克隆得到的是 `main` 分支的新版。
 
 ```bash
 git clone https://github.com/FelixJiashengFu/figwright.git
@@ -120,7 +147,19 @@ macOS 可双击 `start.command`，Linux 可在终端执行，Windows 运行 `sta
 | 画流程图、信号通路或图文摘要 | **画图 → 模板**，从[六种模板](#templates)中选一个例子，再双击修改文字 | 带内嵌场景的 SVG 或图稿 JSON |
 | 从 CSV 或 Excel 做统计图 | **数据图 → 打开表格**，指定横轴、纵轴和分组 | 图表工程与原始表格 |
 | 比较几套投稿配色 | **风格 → 对照原稿**，点 ☆ 收藏，再导出 SVG 包 | 原稿、校样和校验清单 |
+| 写系统综述的 PRISMA 流程图 | **画图 → 模板 → PRISMA 2020**，在表单里填各库检出数、排除原因和纳入数 | 图稿 JSON 与原始计数 |
 | 准备插画或局部重绘 | **画图 → AI 插画** 或 **图片工坊 → 局部重绘** | 原图、提示词和最终图稿 |
+
+<table>
+  <tr>
+    <td width="58%"><img alt="PRISMA 表单，提示筛选的记录对不上：1537 − 410 = 1127，填的是 1145" src="docs/assets/prisma-form.png"></td>
+    <td><img alt="命令面板，可搜索操作、模板、图标和风格" src="docs/assets/command-palette.png"></td>
+  </tr>
+  <tr>
+    <td>PRISMA 表单边填边核对。数字对不上时，直接写出算式和差在哪里。</td>
+    <td>按 <kbd>Ctrl</kbd>/<kbd>⌘</kbd> <kbd>K</kbd> 搜操作、模板、图标和风格，中英文都行。</td>
+  </tr>
+</table>
 
 <details>
 <summary>工作台功能、项目历史和键盘操作 · Workspace reference</summary>
@@ -128,7 +167,7 @@ macOS 可双击 `start.command`，Linux 可在终端执行，Windows 运行 `sta
 <table>
   <tr><th>Desktop · light</th><th>Mobile · dark</th></tr>
   <tr>
-    <td><img alt="桌面端工作台，已加载 MAPK 模板并显示图层和属性" src="docs/assets/workspace-desktop.png" width="720"></td>
+    <td><img alt="桌面端工作台，MAPK 模板按单栏显示，选中 EGFR 后右侧列出它的属性" src="docs/assets/workspace-desktop.png" width="720"></td>
     <td><img alt="移动端深色工作台，可切换工具、画布和检查器" src="docs/assets/workspace-mobile.png" width="195"></td>
   </tr>
 </table>
@@ -143,11 +182,13 @@ macOS 可双击 `start.command`，Linux 可在终端执行，Windows 运行 `sta
 | 画布 | 拖拽、连线、网格吸附、对齐、图层、分组、撤销与重做、文字与样式属性。排版检查可定位重叠、溢出、连接线穿框等问题，并整理可修复项。 |
 | 表格图 | 导入 CSV、TSV、XLSX、XLSM 或 JSON，选择列、组、误差、对数轴及可用统计。可导出独立图表，或添加图表快照到示意图。 |
 | 图片工坊 | 位图分色描摹及路径简化、去噪、锐化、匀光、裁切、背景去除、印刷尺寸调整。矢量化适合线稿、标识和色块。照片被分层量化，放大使用 Lanczos 重采样。 |
+| 打开文件 | 把表格、图稿、图片或文档拖进窗口，会自动送到对应的页面。 |
+| 未存草稿 | 画布内容每隔几秒存在本浏览器里。意外关闭后再打开，会问是否恢复。清除浏览器数据会一并清掉草稿，正式保存请用存档。 |
 | 项目 | 存档、另存项目、复制、批注和按版本恢复。修订号用于识别其他标签页先写入的修改。遇到冲突可保留当前编辑为副本。恢复旧稿后，点存档才将它保存为当前版本。 |
 
-面板采用 Google Material Icons 图标，以及 Apple 发起的开源 Swift-DocC-Render 图标和明暗主题、排版变量。资源随应用安装，面板跟随系统的明暗外观，窄屏可切换画布、工具和检查器。中英界面使用同一组控件，未翻译的引擎诊断会显示英文。[上游提交与许可证](src/figwright/web/vendor/README.md)
+界面图标为本项目绘制，明暗主题和排版变量改编自 Apple 发起的开源 Swift-DocC-Render。资源随应用安装。外观可跟随系统，也可固定为浅色或深色。窄屏可切换画布、工具和检查器。中英界面使用同一组控件，未翻译的引擎诊断会显示英文。[上游提交与许可证](src/figwright/web/vendor/README.md)
 
-触屏可在画布中拖动图元，使用显式缩放控件。使用键盘时先聚焦画布，再用 `V` 选择、`C` 连线、`T` 加文字、`N` 加批注，方向键微移。`Ctrl/Cmd+Z` 撤销，`Ctrl/Cmd+Shift+Z` 重做，`Ctrl/Cmd+G` 分组。
+触屏可在画布中拖动图元，使用显式缩放控件。按 `?` 查看全部快捷键。使用键盘时先聚焦画布，再用 `V` 选择、`C` 连线、`T` 加文字、`N` 加批注，方向键微移。`Ctrl/Cmd+Z` 撤销，`Ctrl/Cmd+Shift+Z` 重做，`Ctrl/Cmd+G` 分组。
 
 </details>
 
@@ -265,7 +306,7 @@ figwright plot src/figwright/data/mauna-loa-co2-2024-2026.csv -o co2.png \
   </tr>
 </table>
 
-这些图片由仓库中的模板实际导出。流程、PRISMA、剂量反应及肿瘤体积样例供软件演示，引用数据时请查看每个例子的来源说明。[示例目录](examples/README.md)
+这些图片由仓库中的模板实际导出。流程、PRISMA、模拟剂量反应（`dose-response.csv`）及肿瘤体积样例供软件演示，引用数据时请查看每个例子的来源说明。[示例目录](examples/README.md)
 
 <details>
 <summary>复现这两张图 · Reproduce the gallery</summary>
@@ -312,7 +353,7 @@ figwright refine out/qc.svg "Set font size to 20" -o out/qc-revised.svg
 | PDF | 画布直接导出为嵌入位图的 PDF。使用画布的打印功能或从 SVG 转换，可保留矢量图元。图表 PDF 由 Matplotlib 输出。 |
 | 单文件 HTML | 本地浏览器打开，可下载 SVG 或 PNG。分享时发送文件。可附批注及制作记录，无需托管服务。 |
 
-柱状、折线、散点、饼图可导出 PPTX 原生图表。箱线、小提琴、直方、热图、火山图在 PPTX 中使用 300 DPI 图片。显著性括号和原始样本点等标注以图表 SVG 或 PNG 为准。PowerPoint 中的字体、布局和图表渲染依赖接收者的环境。
+柱状、折线、散点、饼图可导出 PPTX 原生图表。箱线、小提琴、直方、热图、火山图、生存曲线、剂量反应和森林图在 PPTX 中使用 300 DPI 图片。显著性括号和原始样本点等标注以图表 SVG 或 PNG 为准。PowerPoint 中的字体、布局和图表渲染依赖接收者的环境。
 
 画布位图的印刷尺寸使用 `像素宽 = round(栏宽 mm × DPI / 25.4)`。89 mm 在 600 DPI 下约为 2,102 px。界面预设 89、120、183、254 mm，具体宽度和分辨率以出版方要求为准。画布位图导出上限为 1.2 亿像素，数据图 PNG 上限为 8,000 万像素，两者长边均不得超过 16,000 px。
 
@@ -322,7 +363,7 @@ figwright refine out/qc.svg "Set font size to 20" -o out/qc-revised.svg
 
 ## 图表与统计方法 · Chart methods
 
-九类图表为 `bar`、`line`、`scatter`、`box`、`violin`、`hist`、`heatmap`、`pie`、`volcano`。列名、缺失和异常值处理对结果有直接影响。命令行可重复 `--y` 选择多个数值列，也支持传入 `--spec` JSON。建议保留输入表和绘制命令以便复现。
+十二类图表为 `bar`、`line`、`scatter`、`box`、`violin`、`hist`、`heatmap`、`pie`、`volcano`、`survival`、`dose`、`forest`。列名、缺失和异常值处理对结果有直接影响。命令行可重复 `--y` 选择多个数值列，也支持传入 `--spec` JSON。建议保留输入表和绘制命令以便复现。
 
 折线图支持长表分组。设置 `--group` 后按该列分线，每组在同一 X 值上的重复观测取均值。最多可绘制 12 组。数值 X 按数值排序，文本 X 采用表中首次出现的顺序。
 
@@ -334,6 +375,9 @@ figwright refine out/qc.svg "Set font size to 20" -o out/qc-revised.svg
 | `--stats --test parametric` | 两组 Welch t 检验。多组使用单因素 ANOVA 与 Tukey HSD。 |
 | `--stats --test nonparametric` | 两组双侧 Mann–Whitney U 检验。多组使用 Kruskal–Wallis，事后两两 Mann–Whitney U 用 Holm 校正。 |
 | `--fit` | 散点图的线性回归，返回样本数、`r`、`R²` 和斜率检验的 `p`。对数轴上符合条件的输入会在变换后的坐标中拟合。 |
+| 生存曲线 | Kaplan–Meier 估计，log-log 95% 置信带。分组比较用 log-rank 检验。两组时用 Cox 模型给出风险比，结点按 Efron 法处理。 |
+| 剂量反应 | 对全部观测做四参数 logistic 最小二乘拟合，EC50 的区间在对数剂量上计算。零剂量画在断轴左侧并参与拟合。 |
+| 森林图 | 方块面积随权重增大。`--fit` 用 DerSimonian–Laird 随机效应模型合并，并给出 Q、I² 和 τ²。 |
 | 火山图 | 使用输入的 `log2FC` 和 `p` 列进行绘制及阈值分类。输入校正后的数值时按该列含义标注图注。 |
 
 组间检验以独立样本为前提。对于配对、重复测量、复杂抽样或多因素模型，使用匹配实验设计的分析工具。图注根据实际执行的汇总与统计生成，可复核后使用。工程文件上限为 40 MiB。内含的 CSV 或单独导入的表格上限为 20 MiB、200,000 行和 200 列。[作图参数与数据处理](docs/charts.md) · [示例与命令](examples/README.md) · [SciPy 统计参考](https://docs.scipy.org/doc/scipy/reference/stats.html)
@@ -396,7 +440,7 @@ flowchart LR
 | [`cli.py`](src/figwright/cli.py) · [`server.py`](src/figwright/server.py) · [`mcp_server.py`](src/figwright/mcp_server.py) | 命令行、FastAPI 与 MCP 共用生成、作图和导出引擎。 |
 | [`scene.py`](src/figwright/scene.py) · [`geometry.py`](src/figwright/geometry.py) · [`web/scene.js`](src/figwright/web/scene.js) | 场景结构、布局几何和预览路径。 |
 | [`generate.py`](src/figwright/generate.py) · [`offline.py`](src/figwright/offline.py) · [`builders/`](src/figwright/builders/) | 模型编排、离线解析和结构化排版。 |
-| [`plot.py`](src/figwright/plot.py) · [`vectorize.py`](src/figwright/vectorize.py) · [`raster.py`](src/figwright/raster.py) | 表格统计、绘制、位图描摹及增强。 |
+| [`plot.py`](src/figwright/plot.py) · [`plot_bio.py`](src/figwright/plot_bio.py) · [`biostats.py`](src/figwright/biostats.py) · [`vectorize.py`](src/figwright/vectorize.py) · [`raster.py`](src/figwright/raster.py) | 表格统计、绘制、位图描摹及增强。 |
 | [`render.py`](src/figwright/render.py) · [`export_pptx.py`](src/figwright/export_pptx.py) · [`export_share.py`](src/figwright/export_share.py) | SVG、PowerPoint、印刷输出和制作记录。 |
 | [`chart_project.py`](src/figwright/chart_project.py) · [`themes.py`](src/figwright/themes.py) · [`variants.py`](src/figwright/variants.py) | 图表工程读写和校验、主题切换及批量 SVG 校样。 |
 | [`store.py`](src/figwright/store.py) · [`web/`](src/figwright/web/) | 本地项目与快照、静态 ES 模块工作台。 |
@@ -432,6 +476,8 @@ python -m pytest
 Run the [installation commands](#quickstart) for your platform, then download the [Mauna Loa project][demo] and choose **Charts → Open project**. You should see three annual series with 12, 12 and 10 monthly observations. No model key is needed for this example.
 
 - **To prepare a paper**, open **Publication** and choose a single or double column. Use different marker shapes and line patterns when printing in grayscale.
+- **To check a figure at its printed size**, choose a column width under the canvas. The rulers switch to millimetres and the smallest lettering is shown in points. It turns red below 5 pt.
+- **For survival, dose-response and forest plots**, open the bundled published data in **Charts**, then load your own table. [Columns and methods](docs/charts.md#survival-dose-response-and-forest-plots)
 - **To prepare slides**, try **Styles → Compare** and select Aurora. Apply a theme before adjusting individual colours. Switching the theme resets colour overrides.
 - **To revise the plot**, save a `.fwchart.json` project. It includes the full cleaned table and its source, even columns you did not plot. Review them before sharing. A chart placed on the drawing canvas is a static snapshot.
 - **To make a diagram**, start from a template in **Draw**. Save the editable scene as JSON or export an SVG with the scene embedded.
@@ -460,7 +506,7 @@ Native PowerPoint charts are available for bars, lines, scatter plots and pies. 
 
 ## License and references
 
-Figwright is distributed under the MIT License. The bundled Google Material Icons are Apache-2.0. Swift-DocC-Render icons and adapted tokens use Apache-2.0 with Runtime Library Exception. Illustration and observational examples are documented with their respective sources. [MIT License](LICENSE) · [Third-party notices](src/figwright/web/vendor/README.md) · [Examples](examples/README.md)
+Figwright is distributed under the MIT License. Interface icons are drawn for this project. The colour and type tokens adapted from Swift-DocC-Render use Apache-2.0 with Runtime Library Exception. Illustration and observational examples are documented with their respective sources. [MIT License](LICENSE) · [Third-party notices](src/figwright/web/vendor/README.md) · [Examples](examples/README.md)
 
 [Issues](https://github.com/FelixJiashengFu/figwright/issues) · [Releases](https://github.com/FelixJiashengFu/figwright/releases)
 

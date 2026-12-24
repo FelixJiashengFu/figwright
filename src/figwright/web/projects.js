@@ -47,13 +47,16 @@ export async function refresh() {
     }
     for (const p of out.projects) {
       const card = el('div', { class: 'card' });
-      card.append(el('img', { class: 'thumb', src: `/api/projects/${p.id}/thumb.svg?rev=${p.rev}`, alt: '', loading: 'lazy' }));
+      const label = `${t('open')} ${p.name || t('untitled')}`;
+      card.append(el('button', { class: 'thumb-button', 'aria-label': label, title: label, onclick: () => openProject(p.id) }, [
+        el('img', { class: 'thumb', src: `/api/projects/${p.id}/thumb.svg?rev=${p.rev}`, alt: '', loading: 'lazy' }),
+      ]));
       card.append(el('div', { class: 'body' }, [
         el('b', { text: p.name || t('untitled') }),
-        el('span', { class: 'muted', text: `${when(p.updated)} · ${revision(p.rev)}` }),
+        el('span', { class: 'muted', text: `${when(p.updated)}${zh() ? '，' : ', '}${revision(p.rev)}` }),
       ]));
       card.append(el('div', { class: 'acts' }, [
-        el('button', { class: 'primary', text: t('open'), onclick: () => openProject(p.id) }),
+        el('button', { text: t('open'), onclick: () => openProject(p.id) }),
         el('button', { text: t('duplicate'), onclick: () => projectAction(async () => {
           await api.send(`/api/projects/${p.id}/duplicate`);
           await refresh();

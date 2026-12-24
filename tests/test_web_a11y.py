@@ -88,6 +88,6 @@ for (const lang of ['zh', 'en']) {{
 }}
 console.log(JSON.stringify({{ missing }}));
 """
-    proc = subprocess.run([NODE, "--input-type=module", "-e", script], capture_output=True, text=True, check=True)
+    proc = subprocess.run([NODE, "--input-type=module", "-e", script], capture_output=True, text=True, encoding="utf-8", check=True)
     data = json.loads(proc.stdout)
     assert data["missing"] == []

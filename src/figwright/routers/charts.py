@@ -91,6 +91,7 @@ async def plot_render(request: Request) -> dict:
             "stats": info.get("stats"),
             "fit": info.get("fit"),
             "counts": info.get("counts"),
+            "analysis": info.get("analysis"),
             "filter": info.get("filter"),
             "notes": info.get("notes") or [],
             "caption": {"zh": plot.caption(info, "zh"), "en": plot.caption(info, "en")},

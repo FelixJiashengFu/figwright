@@ -54,7 +54,7 @@ If `figwright` is inside a virtual environment, give the full path to it
 | `build_template` | Structured content → figure, with no model involved. |
 | `describe_template` | A worked example of the content one template expects. |
 | `export_figure` | PPTX (editable shapes), SVG, PNG, TIFF, JPEG, WebP, PDF, at a dpi or a journal column width. |
-| `plot_table` | CSV/TSV/XLSX/JSON → chart, with error bars, group comparison and significance brackets. |
+| `plot_table` | CSV/TSV/XLSX/JSON → chart, with error bars, group comparison and significance brackets. Survival, dose-response and forest plots also return their estimates under `analysis`. |
 | `describe_table` | The columns of a table, their types and example values. |
 | `vectorize_image` | Bitmap → editable vector shapes. |
 | `enhance_image` | Clean up a photo, gel scan or screenshot; set its print size. |

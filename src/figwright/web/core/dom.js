@@ -99,8 +99,7 @@ function wireToast(box) {
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || e.isComposing) return;
     if (!toastBad || box.classList.contains('hidden')) return;
-    const overlay = document.getElementById('overlay');
-    if (overlay && !overlay.classList.contains('hidden')) return;
+    if (document.getElementById('dialog')?.open) return;
     dismissToast();
   });
 }
@@ -314,6 +313,7 @@ export function saveBlob(blob, filename) {
 }
 
 export function showTab(id) {
+  if (document.body.dataset.tab !== id && !toastBad) dismissToast();
   document.body.dataset.tab = id;
   for (const b of document.querySelectorAll('#tabs button')) {
     const active = b.dataset.go === id;

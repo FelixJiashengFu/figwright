@@ -1,8 +1,8 @@
 # Plotting tables · 表格作图
 
 Save a [portable chart project](chart-projects.md) to keep the source values,
-the plot specification and the Figwright version together. [Portable chart projects](chart-projects.md) store these
-together. The Charts panel, CLI and MCP share the plotting engine.
+the plot specification and the Figwright version together. The Charts panel,
+CLI and MCP share the plotting engine.
 
 ## Input and column types
 
@@ -37,6 +37,9 @@ chart actually used. The table cap is 20 MiB, 200,000 rows and 200 columns.
 | Histogram | X is the numeric measurement to bin. A grouping column gives separate distributions. |
 | Heat map | Numeric columns make up the matrix. Use a text column for row labels and `zscore` to standardize the values within each row. |
 | Pie | X is the category. Sectors use sums of Y and require nonnegative totals. |
+| Survival | X is the follow-up time and Y the event column. A group column gives one curve per group. [Details](#survival-dose-response-and-forest-plots) |
+| Dose-response | X is the dose and Y the response, one row per observation. A group column gives one curve per compound. |
+| Forest | X names the study. Y holds three columns in this order: estimate, lower limit, upper limit. A group column makes subgroups. |
 | Volcano | X contains log₂ fold changes, Y contains raw or adjusted probabilities. The plotted Y coordinate is −log₁₀ of the value supplied. |
 
 For a grouped line, text X values follow the first-seen order in the table and
@@ -60,6 +63,60 @@ Here the fold-change threshold applies to the magnitude and the p threshold is
 strict. Values outside `0 < p ≤ 1` cannot be drawn on this axis. The volcano plot
 uses the probabilities you supply. Include their calculation or adjustment
 method in the figure legend.
+
+## Survival, dose-response and forest plots
+
+These three kinds match the table to their columns when you leave the columns
+out. Check the match in the inspector. Each one opens with published data from
+the Charts page. [Data and commands](../examples/README.md#survival-dose-response-and-forest-plots)
+
+生存曲线、剂量反应曲线和森林图会按列名猜测各列用途，请在右侧核对。
+
+![数据图页面打开生存曲线示例，右侧为列设置和统计表，底部为可复制的图注](assets/charts-survival.png)
+
+### Survival (`survival`)
+
+| Setting | Effect |
+| --- | --- |
+| Event column | `1/0`, `1/2`, `true/false`, `yes/no`, `dead/alive` and `死亡/删失` are recognised. With 1 and 2, the larger value is the event. |
+| `event_value` | States which value means that the event happened. Use it when the coding is the other way round. |
+| `at_risk` | The number at risk under the axis. On by default. |
+| `stats` | Log-rank test, and the hazard ratio for two groups. On by default. |
+| `error` | `ci95` draws the confidence band. `none` hides it. |
+| `points` | Tick marks for censored observations. |
+
+Curves are Kaplan–Meier estimates. Bands and the interval of the median use the
+log-log transformation. The hazard ratio comes from a Cox model with Efron's
+handling of ties and assumes proportional hazards. Curves that cross are a sign
+that this assumption fails. Rows without a time, an event status or a group are
+left out, and the count is reported.
+
+### Dose-response (`dose`)
+
+The curve is `bottom + (top − bottom) / (1 + (EC50 / dose)^Hill)`, fitted by
+least squares to every observation. The confidence interval of the EC50 is
+computed on the log scale. A falling curve is labelled IC50.
+
+- Enter doses in ordinary units. Log-transformed doses are refused.
+- A zero dose is drawn to the left of a break in the axis and takes part in
+  the fit.
+- An EC50 is printed only when the data determine it. A curve without both
+  plateaus, or an EC50 outside the tested doses, gives a note instead.
+- The EC50 is relative: halfway between the fitted plateaus. It differs from
+  the dose that gives 50% of the control when the lower plateau is not zero.
+
+### Forest (`forest`)
+
+- Ratios such as RR, OR and HR belong on a log axis. Column names that look
+  like ratios turn it on. Set `logx` yourself for anything else.
+- An estimate outside its own limits stops the chart, since it usually means
+  that columns were swapped.
+- `fit` adds the DerSimonian–Laird random-effects estimate with Q, I² and τ².
+  Standard errors are recovered from the 95% limits, so rounded limits give
+  slightly different weights from the original analysis. Pooling is off by
+  default, because it only makes sense for studies of the same question.
+
+All three are pictures at 300 DPI in PowerPoint. SVG and PDF keep the vectors.
 
 ## Publication settings · 出版设置
 
@@ -129,8 +186,6 @@ figwright proofs workflow.svg --themes journal atlas orchid -o figures.zip
   exports include the data beyond the former 4,000-point cutoff.
 - A pie chart rejects negative category totals. Above ten positive categories,
   it combines all but the largest nine into one sector.
-
-
 - Bars use SEM by default. Lines can show a band around the mean. Use
   `--error none` with observations that already represent published aggregates.
 - Compare independent groups with `--stats` on a single bar, box or violin
