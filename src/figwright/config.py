@@ -215,16 +215,24 @@ def validate_egress_url(url: str, *, allow_local: bool = False, require_https: b
             raise ConfigError(f"Requests to {host} are blocked by egress policy.")
 
 
-def _patiently(action: Callable[[], Any]) -> Any:
-    """Open or replace the settings file. Another program (a second copy, a virus scanner) may hold it for a moment."""
+def patiently(action: Callable[[], Any]) -> Any:
+    """Open or replace a file that another program (a second copy, a virus scanner) may hold for a moment."""
     for wait in (0.02, 0.05, 0.1, 0.2, 0.4, None):
         try:
-            with _CONFIG_LOCK:
-                return action()
+            return action()
         except PermissionError:
             if wait is None:
                 raise
             time.sleep(wait)
+
+
+def _patiently(action: Callable[[], Any]) -> Any:
+    """The same for the settings file, which one thread at a time may touch."""
+    def alone() -> Any:
+        with _CONFIG_LOCK:
+            return action()
+
+    return patiently(alone)
 
 
 def load_config(*, include_environment: bool = True) -> dict:

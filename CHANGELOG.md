@@ -40,6 +40,7 @@
 - Templates report what they leave out, cut or change, such as connections to an unknown id, unknown types and icons, and panels or steps beyond the limit. An unknown relation type used to become an activation arrow without a word.
 - In the PRISMA template a single number for `identified` works, and `registers` is counted and drawn beside named databases. The offline mode reads databases by name, reasons for exclusion and the two kinds of exclusion from a sentence.
 - Very small numbers, such as p = 1.6e-7, are no longer shown as 0 in the table preview and the column summary.
+- Saving no longer reports an error when another program, such as a virus scanner, briefly holds a file of the project list.
 - The Example button fills in the whole example request. It used to fill in a single character.
 - Volcano plots report the rows they cannot place, such as those with p = 0.
 - Step numbers in workflow figures are readable in every theme.
