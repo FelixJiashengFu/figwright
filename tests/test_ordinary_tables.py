@@ -272,6 +272,28 @@ def test_a_time_can_be_what_was_measured(sentence, others):
     assert chart(table, sentence)[1:3] == ("Treatment", ["Reaction time (s)"])
 
 
+@pytest.mark.parametrize("sentence", ["Treatment vs Recovery time (days)", "box plot of Treatment vs Recovery time (days)", "bar chart of Treatment versus Recovery time (days)"])
+@pytest.mark.parametrize("others", [["Pain score"], []])
+def test_a_measured_time_can_be_in_whole_days(sentence, others):
+    days = np.repeat([5, 6, 7, 8, 9], [10, 14, 13, 8, 5])
+    table = pd.DataFrame({"Treatment": np.tile(["A", "B"], 25), "Recovery time (days)": days, **{c: RNG.normal(5, 1, 50).round(2) for c in others}})
+    assert chart(table, sentence)[1:3] == ("Treatment", ["Recovery time (days)"])
+
+
+@pytest.mark.parametrize("name", ["Glucose level", "Lactate concentration", "Body temperature"])
+@pytest.mark.parametrize("sentence", ["difference in {} between Control and Drug", "the difference in {} between groups"])
+def test_a_difference_in_a_level_is_about_the_level(name, sentence):
+    table = pd.DataFrame({"Group": np.repeat(["Control", "Drug"], 6), name: RNG.normal(20, 3, 12).round(1), "Score": RNG.normal(5, 1, 12).round(1)})
+    assert chart(table, sentence.format(name))[1:3] == ("Group", [name])
+
+
+@pytest.mark.parametrize("sentence", ["compare doses", "compare the doses", "bar chart comparing doses"])
+@pytest.mark.parametrize("others", [["Sex"], []])
+def test_doses_are_compared_when_an_animal_was_lost(sentence, others):
+    table = pd.DataFrame({"Dose (mg/kg)": np.repeat([0, 10, 30, 100], [6, 6, 5, 6]), **{c: np.array(["F", "M"])[np.arange(23) % 2] for c in others}, "Weight": RNG.normal(20, 2, 23).round(2)})
+    assert chart(table, sentence)[1:3] == ("Dose (mg/kg)", ["Weight"])
+
+
 @pytest.mark.parametrize("sentence", ["compare doses", "compare the doses", "compare all doses", "bar chart comparing doses"])
 @pytest.mark.parametrize("name", ["Dose (mg/kg)", "Temperature"])
 def test_doses_that_are_compared_are_not_what_was_measured(name, sentence):
@@ -306,9 +328,16 @@ def test_a_line_over_dates_is_not_cut_at_the_weekdays(name):
     assert chart(table, "line chart of Visitors over Date") == ("line", "Date", ["Visitors"], None)
 
 
-@pytest.mark.parametrize("name", ["Experiment", "Batch", "Donor", "批次"])
-def test_the_mean_over_experiments_is_drawn_when_it_is_asked_for(name):
-    table = pd.DataFrame([(t, f"E{i}") for t in range(9) for i in (1, 2, 3)], columns=["Time (h)", name])
+@pytest.mark.parametrize("name", ["Workday", "Sky", "是否周末", "工作日", "假期"])
+def test_two_rows_a_day_make_one_line_over_the_dates(name):
+    days = pd.date_range("2024-03-01", periods=28).repeat(2)
+    table = pd.DataFrame({"日期": days.strftime("%Y-%m-%d"), name: np.where(days.dayofweek > 4, "是", "否"), "客流量": RNG.integers(80, 300, len(days))})
+    assert chart(table, "客流量随日期变化的折线图") == ("line", "日期", ["客流量"], None)
+
+
+@pytest.mark.parametrize(("name", "wells"), [("Vial", 1), *((name, wells) for name in ("Experiment", "Batch", "Donor", "批次", "Flask", "Clone", "Volunteer", "志愿者") for wells in (1, 3))])
+def test_the_mean_over_experiments_is_drawn_when_it_is_asked_for(name, wells):
+    table = pd.DataFrame([(t, f"E{i}") for t in range(9) for i in (1, 2, 3) for _ in range(wells)], columns=["Time (h)", name])
     table["OD600"] = (0.1 * 1.4 ** table["Time (h)"] + RNG.normal(0, 0.02, len(table))).round(3)
     assert chart(table, "line chart of mean OD600 over time with SEM") == ("line", "Time (h)", ["OD600"], None)
 
@@ -316,7 +345,7 @@ def test_the_mean_over_experiments_is_drawn_when_it_is_asked_for(name):
 MICE = pd.DataFrame({"组别": np.repeat(["对照", "模型", "给药"], 8), "性别": ["雌", "雄"] * 12, "体重": RNG.normal(21, 1, 24).round(1), "血糖": RNG.normal(8, 1, 24).round(1)})
 
 
-@pytest.mark.parametrize("sentence", ["各组体重的箱线图，做统计", "各组体重的箱线图，统计", "各组体重的箱线图，做一下统计", "各组体重的箱线图，给出统计结果。", "加箱线图和统计"])
+@pytest.mark.parametrize("sentence", ["各组体重的箱线图，做统计", "各组体重的箱线图，统计", "各组体重的箱线图，做一下统计", "各组体重的箱线图，给出统计结果。", "加箱线图和统计", "各组体重的箱线图、统计", "各组体重的箱线图，还要做统计", "各组体重的箱线图，最后做统计"])
 def test_statistics_at_the_end_are_the_test(sentence):
     _, after, notes = draw(MICE, sentence)
     assert after.get("stats") is True

@@ -13,7 +13,7 @@ from .offline_columns import CATEGORIES, _by, follow_up, is_setting
 from .offline_filters import merge_filters
 from .offline_kinds import AIMS, BARE, FLAT, PERIOD_WORDS, TOPICS, is_condition, is_time, number_columns
 from .offline_notes import _short
-from .offline_sentence import _FIRST, _UNIT_BEHIND, MARK, Request, has
+from .offline_sentence import _FIRST, _UNIT_BEHIND, MARK, Request, has, refused
 from .offline_values import Found
 
 # A name or a number for every patient, animal or sample: no group to compare, and nothing that was measured.
@@ -49,6 +49,8 @@ _COMPARE = r"(?<![a-z])(?:compar\w*|vs\.?|versus|between|differ\w*)(?![a-z])|对
 
 MOST_LINES = 12  # the same as MAX_LINE_GROUPS in plot.py
 _RUNS = r"(?<![a-z])(?:experiments?|exp|runs?|batch(?:es)?|donors?|mouse|mice|rats?|animals?|wells?|trials?|plates?|samples?|specimens?|subjects?|patients?|replicates?|reps?)(?![a-z])|实验|批次|供体|鼠|孔|样品|样本|动物|平行|重复|患者"
+_UNITS = r"(?<![a-z])(?:colon(?:y|ies)|clones?|cultures?|flasks?|tubes?|dish(?:es)?|cages?|litters?|volunteers?|participants?|individuals?|persons?|students?|repeats?)(?![a-z])|瓶|皿|克隆|菌落|志愿者|受试者|学生|植株|兔|批号|区组"
+_MEANS, _SPREAD = r"(?<![a-z])(?:means?|averages?)(?![a-z])|均值|平均", r"(?<![a-z])(?:sem|sd|error\s+bars?)(?![a-z])|误差|标准[误差]"
 _REPEATS = r"replicate|(?<![a-z])reps?(?![a-z])|重复|平行"  # these are there to be averaged
 
 
@@ -205,6 +207,12 @@ def _averaged(req: Request, out: dict, columns: list[dict], current: dict) -> li
     return [c for c in (columns[i] for i in _candidates(columns)) if c["name"] != x and not _names(c, info[x]) and not has(_REPEATS, str(c["name"]))]
 
 
+def _numbered(column: dict) -> bool:
+    """Whether the values are one word with numbers behind it, such as F1, F2 and F3."""
+    values = [str(v) for v in column.get("values") or []]
+    return all(re.fullmatch(r"\D+\d+", v) for v in values) and len({re.sub(r"\d+$", "", v) for v in values}) == 1
+
+
 def one_line_each(req: Request, out: dict, current: dict, asked: dict, found: Found, columns: list[dict]) -> None:
     """Bars over treatments become one line for each treatment, not the mean of them all.
 
@@ -230,7 +238,11 @@ def one_line_each(req: Request, out: dict, current: dict, asked: dict, found: Fo
         return
     if len(named) > 1 or (not named and req.find(_EVERY)) or 0 < rows <= int(info[x].get("unique") or 0):
         return  # nothing is averaged, or the mean was asked for
-    if has(r"(?<![a-z])(?:means?|averages?|sem|sd|error\s+bars?)(?![a-z])|均值|平均|误差|标准[误差]", req.marked) and has(_RUNS, str(before["name"])) and rows <= int(info[x].get("unique") or 0) * int(before.get("unique") or 0) and not has(rf"{_COLUMN[1]}|cohort|队列", str(before["name"]).strip()):
+    # "The mean with SEM" of one value for each time and flask, or for each time and F1, F2, F3, is that of the flasks. For repeats one of the two words is enough.
+    mean, spread, name = has(_MEANS, req.marked), has(_SPREAD, req.marked), str(before["name"])
+    once = rows <= int(info[x].get("unique") or 0) * int(before.get("unique") or 0)
+    wells = mean and spread and not refused(_SPREAD, req.marked) and has(f"{_RUNS}|{_UNITS}", name) and not has(r"sample|specimen|样[品本]", name)  # three wells of each experiment; a sample can be what is compared
+    if (wells or (once and ((mean or spread) if has(_RUNS, name) else (mean and spread and (has(_UNITS, name) or _numbered(before)))))) and not has(rf"{_COLUMN[1]}|cohort|队列", str(before["name"]).strip()):
         return
     ys = named or [c for c in out.get("y") or [] if c in info and not is_id(info[c]) and not is_time(c) and not is_setting(info[c])] or (out.get("y") or [])[:1]
     moved, alone = _moved(out, current, info), _alone(before, _filters(found, current))

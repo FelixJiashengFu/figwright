@@ -18,6 +18,7 @@ def add_design(df, columns: list[dict]) -> None:
     """Add two marks to the columns whose values come back.
 
     ``even``: each value comes as often as the others, as doses do and measured levels do not.
+    ``planned``: the same for a table with a few more controls or a few lost samples. The whole days until recovery come once at both ends and often between.
     ``labels``: the columns this text column only gives other names to, such as the weeks of a visit.
     """
     import numpy as np
@@ -28,6 +29,7 @@ def add_design(df, columns: list[dict]) -> None:
             places[c["name"]] = at = _places(df[c["name"]], c["type"] == "number")
             counts = np.bincount(at[at >= 0])
             c["even"] = bool(counts.min() == counts.max())
+            c["planned"] = bool(2 * c["unique"] <= c["rows"] and (c["even"] or 6 <= 2 * counts.min() >= counts.max()))
     axes = [c for c in columns if c["name"] in places and (c["type"] == "number" or is_condition(c["name"]))]  # what a line can run along
     for c in columns:
         if c["type"] != "number" and c["name"] in places and c["unique"] <= _MOST:
@@ -49,7 +51,7 @@ def _places(column, number: bool):
 
 
 # What describes a day comes back again and again on a line over dates. Two sites sampled in turn do so as well, but they are two lines.
-_OF_DAY = r"(?<![a-z])(?:week\s?days?|week\s?ends?|day\s?types?|weather|season|phase|holiday|light)(?![a-z])|星期|周几|日期类型|天气|季节|昼夜|阶段|节假日"
+_OF_DAY = r"(?<![a-z])(?:week\s?days?|week\s?ends?|day\s?types?|weather|season|phase|holiday|light|work\s?days?|dow|sky|rain\w*)(?![a-z])|星期|周几|周末|日期?类型|天气|下雨|季节|昼夜|阶段|假日|假期|工作日"
 
 
 def _labels(names, along, stretches=False) -> bool:

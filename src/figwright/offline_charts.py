@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .offline_columns import CATEGORIES, _by, columns_for, exchanges, left_out, related
+from .offline_columns import CATEGORIES, _by, columns_for, compared, exchanges, left_out, related
 from .offline_filters import Found, merge_filters, parse_filters
 from .offline_groups import crowded, is_id, keep_apart, line_notes, name_groups, one_line_each, other_chart, ranked, unnamed_note
 from .offline_kinds import BIO, FLAT, is_condition, is_time, kind_of, number_columns, timeless
@@ -63,7 +63,7 @@ def _new_spec(req: Request, columns: list[dict], kind: str | None, found: Found 
     if kind is None and numeric and (categorical or across) and (error_bars(req, None)[1] or req.find(_MEAN)):
         kind = "bar"  # a box plot has no error bars, and shows the median
     if kind is None:
-        if numeric and (categorical or picked or across in _by(req.said, req)):
+        if numeric and (categorical or picked or across in _by(req.said, req, compared(req, columns))):
             first = next(c for c in columns if c["name"] == (across or categorical[0]))
             repeated = first.get("unique", 0) and first.get("rows", 0) and first["unique"] < first["rows"]
             kind = "box" if repeated else "bar"

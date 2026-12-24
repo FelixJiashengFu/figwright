@@ -64,6 +64,12 @@ def is_setting(column: dict) -> bool:
     return is_condition(column["name"]) and unique <= CATEGORIES and (unique <= 8 or column.get("even", True))
 
 
+def compared(req: Request, columns: list[dict]) -> set[str]:
+    """The columns that "compare doses" can be about: what was set. "Compare the pain level between groups" is about a measured one, unless its values come equally often."""
+    groups = has(r"(?<![a-z])(?:between|among|across|within|by|per|(?:of|in)\s+the)(?![a-z])", req.said)
+    return {c["name"] for c in columns if is_condition(c["name"]) and int(c.get("unique") or 0) <= CATEGORIES and c.get("planned") and (c.get("even") or not groups)}
+
+
 def follow_up(name: str) -> bool:
     """Whether a column can hold the times of a survival curve, by its name. An age cannot, though it is a number too."""
     return is_time(name) or time_rank(name) is not None
@@ -75,11 +81,12 @@ def related(req: Request, columns: list[dict], kind: str | None) -> tuple[list[s
         return None
     numbers = number_columns(columns)
     unique = {c["name"]: int(c.get("unique") or 0) for c in columns}
+    planned = {c["name"] for c in columns if c.get("planned") and len(numbers) > 1}  # a time by itself is what was measured
     for pattern in _PAIRS:
         for m in filter(None, (re.compile(pattern, re.IGNORECASE).search(req.said, at) for at in (0, *(m.end() for m in re.finditer(MARK, req.said))))):
             ys, x = req.columns(m["y"]), req.columns(m["x"])[0]
             same = pattern in _PAIRS[-3:] and is_condition(ys[0]) and not is_condition(x)  # "the relation of yield and temperature" has no order
-            if x in numbers and len(ys) == 1 and ((ys[0] not in numbers and not (is_time(x) and ("随" in m.group() or 2 * unique[x] <= int(columns[0].get("rows") or 0)))) or same):  # "treatment vs viability"
+            if x in numbers and len(ys) == 1 and ((ys[0] not in numbers and not (is_time(x) and ("随" in m.group() or x in planned))) or same):  # "treatment vs viability"
                 ys, x = [x], ys[0]
             if x in ys or not all(y in numbers for y in ys) or (kind in FLAT and x in numbers and unique[x] > CATEGORIES):
                 continue  # bars of two measurements stand side by side
@@ -144,13 +151,17 @@ _GIVEN = (
 )
 
 
+# "The difference in glucose level" is about what was measured.
+_DIFFERS = r"(?<![a-z])(?:differ\w*|changes?|increases?|decreases?|reductions?|improvements?|variations?|shifts?|drops?|rises?)\s+in\s+(?:(?:the|mean|average|median)\s+)*$"
+
+
 def _only_given(name: str, req: Request) -> bool:
     """Whether a dose, a time or a temperature is only mentioned as a condition, wherever the sentence names it."""
     if not is_condition(name):
         return False
     mark = chr(ord("\ue000") + req.names.index(name))
     return mark in req.said and all(
-        has(_GIVEN, req.said[: m.start()]) or has(r"^\s*(?:only(?![a-z])|[时下]|的?时候|的?(?:条件|情况)|组)", req.said[m.end() :]) for m in re.finditer(mark, req.said)
+        (has(_GIVEN, req.said[: m.start()]) and not has(_DIFFERS, req.said[: m.start()])) or has(r"^\s*(?:only(?![a-z])|[时下]|的?时候|的?(?:条件|情况)|组)", req.said[m.end() :]) for m in re.finditer(mark, req.said)
     )
 
 
@@ -298,8 +309,7 @@ def columns_for(kind: str, req: Request, columns: list[dict], current: dict, ski
             out["x"] = along
     placed = {out.get("x"), out.get("group"), split, *(out.get("y") or [])}
     # A number after "by" is a category too, as in "viability by dose", when it has few enough values for one.
-    sets = {c["name"] for c in columns if is_setting(c) and c.get("even", True) and 2 * unique[c["name"]] <= int(c.get("rows") or 0)}
-    by = [c for c in _by(req.said, req, sets) if c in mentioned and (c not in numbers or unique[c] <= CATEGORIES or kind in ("line", "scatter"))]
+    by = [c for c in _by(req.said, req, compared(req, columns)) if c in mentioned and (c not in numbers or unique[c] <= CATEGORIES or kind in ("line", "scatter"))]
     measured = kind not in BIO and any(not is_condition(c) for c in drawn)  # a chart that shows a measurement keeps it when a dose is only mentioned
     fixed = {c["name"] for c in columns if measured and is_setting(c)} - {c for m in re.finditer(_OF, req.said, re.IGNORECASE) for c in req.columns(m[1])}
     num = [c for c in mentioned if c in numbers and c not in by and c != skip and (c not in placed or kind in BIO) and (kind in BIO or not _only_given(c, req)) and c not in fixed]
