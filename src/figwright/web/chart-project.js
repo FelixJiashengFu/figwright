@@ -52,12 +52,12 @@ export function setupChartProject(plot, chartTheme) {
     },
   });
   const localize = () => {
-    open.textContent = zh() ? '打开图表工程' : 'Open project';
-    save.textContent = zh() ? '保存图表工程' : 'Save project';
+    open.textContent = zh() ? '打开图表工程' : 'Open chart';
+    save.textContent = zh() ? '保存图表工程' : 'Save chart';
     label.textContent = zh() ? '数据来源' : 'Source';
     source.placeholder = zh() ? '文件名、DOI 或来源说明' : 'Filename, DOI or credit';
     note.textContent = zh() ? '工程文件含完整导入表格（含未绘制列）和来源。分享前请检查。'
-      : 'Projects include the full imported table, even unused columns, and the source. Review before sharing.';
+      : 'The file holds the full imported table, unused columns included, and the source. Review it before sharing.';
     open.title = save.title = 'Figwright · .fwchart.json';
   };
   localize();

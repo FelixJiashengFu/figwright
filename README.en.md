@@ -55,7 +55,7 @@ The release page also has the source package, a sample chart project and SHA-256
 1. Open **Charts** and choose one of the samples, such as **Survival curves**. Each uses published measurements and names its source.
 2. Under **Chart settings → Print settings**, choose the single column (89 mm) or double column (183 mm) preset.
 3. Open **Styles → Compare** to try another style next to the original, with grayscale and colour vision previews.
-4. Choose **PPTX**, **SVG**, **PDF** or **PNG** at the top. To continue later, choose **Save project**.
+4. Choose **PPTX**, **SVG**, **PDF**, **PNG** or **TIFF** at the top. To continue later, choose **Save chart** below the table.
 
 Then open your own table and pick the columns again.
 
@@ -107,7 +107,7 @@ A figure can look fine on screen and still be unreadable at one column. Choose t
   </tr>
 </table>
 
-Panels float over the canvas. Press <kbd>Ctrl</kbd>/<kbd>⌘</kbd> <kbd>\</kbd> to hide them all, and `?` to list the keyboard shortcuts. **Appearance** at the top right has fourteen backdrops, seven dark and seven light, and a setting that turns transparency off. The design follows the author's [Particle/Dance](https://github.com/FelixJiashengFu/particle-rust-dance-).
+Panels float over the canvas. Press <kbd>Ctrl</kbd>/<kbd>⌘</kbd> <kbd>\</kbd> to hide the side panels, and `?` to list the keyboard shortcuts. **Appearance** at the top right has fourteen backdrops, seven dark and seven light, and a setting that turns transparency off. The design follows the author's [Particle/Dance](https://github.com/FelixJiashengFu/particle-rust-dance-).
 
 Drop a table, figure, picture or document anywhere in the window to open it on the right page. An unsaved drawing is kept in the browser and offered again after a crash or an accidental close.
 

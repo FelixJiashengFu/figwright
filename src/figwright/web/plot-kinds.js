@@ -84,7 +84,7 @@ export function ownFields(box, { spec, names, numeric, row, select, set, hold, t
   } else {
     const chosen = spec.limits || spec.y || [];
     pick('x', say('研究名称', 'Study'), names.filter((n) => !chosen.includes(n)), spec.x, (v) => ({ x: v }));
-    for (const [role, key, label] of [[0, 'y', say('估计值', 'Estimate')], [1, 'low', say('95% CI 下限', 'Lower limit')], [2, 'high', say('95% CI 上限', 'Upper limit')]]) {
+    for (const [role, key, label] of [[0, 'y', say('估计值', 'Estimate')], [1, 'low', say('置信下限', 'Lower limit')], [2, 'high', say('置信上限', 'Upper limit')]]) {
       box.append(row(key, label, select(numeric, chosen[role], (v) => {
         const patch = forestColumns(spec, role, v || null);
         (patch.limits ? hold : set)(patch);

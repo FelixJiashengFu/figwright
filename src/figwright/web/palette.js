@@ -209,7 +209,8 @@ async function saveOrExport(key) {
   const committed = await commitField();
   const button = () => document.querySelector(KEY_BUTTONS[tab][key]);
   // A chart whose setting has just changed is being drawn again; its buttons wait for that.
-  for (let i = 0; tab === 'plot' && committed && button()?.disabled && i < 60; i++) await new Promise((r) => { setTimeout(r, 50); });
+  const drawing = () => document.getElementById('chart').hasAttribute('data-drawing');
+  for (let i = 0; tab === 'plot' && committed && drawing() && i < 60; i++) await new Promise((r) => { setTimeout(r, 50); });
   pressNode(button());
 }
 

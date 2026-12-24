@@ -63,7 +63,7 @@ function fillProps(ed, box) {
   else if (edges.length === 1 && !nodes.length) drawEdgeProps(ed, box, edges[0]);
   else if (nodes.length > 1) {
     box.append(el('p', { class: 'note', text: zh ? `选中 ${nodes.length} 个对象` : `${nodes.length} objects selected` }));
-    const grid = el('div', { class: 'grid' });
+    const grid = el('div', { class: 'grid align-grid', role: 'group', 'aria-label': zh ? '对齐与分布' : 'Align and space' });
     for (const [how, label] of [['left', zh ? '左对齐' : 'Left'], ['hcenter', zh ? '水平居中' : 'Centre'], ['right', zh ? '右对齐' : 'Right'],
       ['top', zh ? '顶对齐' : 'Top'], ['vcenter', zh ? '垂直居中' : 'Middle'], ['bottom', zh ? '底对齐' : 'Bottom'],
       ['hspread', zh ? '横向等距' : 'Space across'], ['vspread', zh ? '纵向等距' : 'Space down']]) {
@@ -144,7 +144,7 @@ function drawNodeProps(ed, box, node) {
     extra: [iconButton('', t('prop.rotateReset'), () => set({ rotation: 0 }), { html: glyph('unrotate'), class: 'icon-button' })],
   }));
 
-  const order = el('div', { class: 'row' }, [
+  const order = el('div', { class: 'row order' }, [
     el('button', { class: 'grow', text: zh ? '置顶' : 'Front', onclick: () => ed.order(Infinity) }),
     el('button', { class: 'grow', text: zh ? '上移' : 'Up', onclick: () => ed.order(1) }),
     el('button', { class: 'grow', text: zh ? '下移' : 'Down', onclick: () => ed.order(-1) }),
@@ -204,7 +204,7 @@ function drawSceneProps(ed, box) {
   const zh = getLang() === 'zh';
   const scene = ed.scene;
   const set = (patch) => ed.change(() => Object.assign(scene, patch));
-  box.append(el('p', { class: 'note', text: zh ? '没选中东西，这里是整张图的设置。' : 'Nothing selected, so these are the settings for the whole figure.' }));
+  box.append(el('p', { class: 'note', text: zh ? '未选中对象时，这里是整张图的设置。' : 'Nothing selected, so these are the settings for the whole figure.' }));
   const title = el('input', { type: 'text', value: scene.title || '' });
   title.addEventListener('change', () => set({ title: title.value }));
   box.append(field(zh ? '标题' : 'Title', title));
@@ -274,7 +274,7 @@ function fillLayers(ed, box) {
   const nodes = [...(ed.scene.nodes || [])].reverse();
   const edges = ed.scene.edges || [];
   if (!nodes.length && !edges.length) {
-    box.append(el('p', { class: 'note', text: zh ? '还是空的。左边写一句话，或者挑个模板。' : 'Empty. Describe a figure on the left, or pick a template.' }));
+    box.append(el('p', { class: 'note', text: zh ? '画布上还没有对象。请在「开始」里描述图稿，或选一个模板。' : 'No objects yet. Describe a figure or pick a template under Start.' }));
     if (restore) ed.wrap.focus();
     return;
   }

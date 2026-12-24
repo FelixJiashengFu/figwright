@@ -45,13 +45,13 @@ export async function exportDialog(scene) {
   const pick = { format: 'pptx', size: printWidth().id, dpi: 300, transparent: false, notes: false, embed: true, disclosure: true };
   const formats = [
     ['pptx', 'PowerPoint', getLang() === 'zh' ? '形状和文字都能继续改' : 'editable shapes and text'],
-    ['svg', 'SVG', getLang() === 'zh' ? 'Illustrator、Inkscape 都认；再打开还能编辑' : 'opens in Illustrator or Inkscape, and reopens here'],
+    ['svg', 'SVG', getLang() === 'zh' ? 'Illustrator、Inkscape 可以打开，在这里也能继续编辑' : 'opens in Illustrator or Inkscape, and reopens here'],
     ['png', 'PNG', getLang() === 'zh' ? '投稿最常要的位图' : 'the usual bitmap for submission'],
-    ['tiff', 'TIFF', getLang() === 'zh' ? '很多期刊点名要' : 'asked for by many journals'],
+    ['tiff', 'TIFF', getLang() === 'zh' ? '许多期刊要求的格式' : 'asked for by many journals'],
     ['jpeg', 'JPEG', getLang() === 'zh' ? '有损，给幻灯片用' : 'lossy, fine for slides'],
     ['webp', 'WebP', getLang() === 'zh' ? '网页位图，支持透明' : 'web bitmap with optional transparency'],
     ['pdf', 'PDF', getLang() === 'zh' ? '位图 PDF；要矢量用下面的打印' : 'bitmap PDF; use Print below for vector'],
-    ['html', getLang() === 'zh' ? '分享页' : 'Share page', getLang() === 'zh' ? '单个 HTML，发给别人直接看' : 'one HTML file anyone can open'],
+    ['html', getLang() === 'zh' ? '分享页' : 'Share page', getLang() === 'zh' ? '单个 HTML 文件，用浏览器就能打开' : 'one HTML file anyone can open'],
     ['record', getLang() === 'zh' ? '制作记录' : 'Provenance record', getLang() === 'zh' ? '这张图是怎么来的' : 'how this figure was made'],
     ['record-json', getLang() === 'zh' ? '制作记录 JSON' : 'Provenance JSON', getLang() === 'zh' ? '供脚本读取的制作记录' : 'machine-readable provenance'],
     ['json', 'JSON', getLang() === 'zh' ? '原始数据，方便脚本处理' : 'the raw scene, for scripts'],
@@ -310,7 +310,7 @@ export function setupDraw() {
     data.append('theme', themeSel.value);
     const revision = ed.revision;
     try {
-      const out = await runJob(() => api.form('/api/sketch', data), getLang() === 'zh' ? '看草图…' : 'Reading the sketch...');
+      const out = await runJob(() => api.form('/api/sketch', data), getLang() === 'zh' ? '正在识别草图…' : 'Reading the sketch...');
       applyDrawResult(out, revision);
     } catch (err) { fail(err); }
   });
@@ -330,7 +330,7 @@ export function setupDraw() {
     data.append('theme', themeSel.value);
     const revision = ed.revision;
     try {
-      const out = await runJob(() => api.form('/api/illustrate', data), getLang() === 'zh' ? '作画…' : 'Painting...');
+      const out = await runJob(() => api.form('/api/illustrate', data), getLang() === 'zh' ? '正在生成插画…' : 'Generating the illustration...');
       applyDrawResult(out, revision);
     } catch (err) { fail(err); }
   });

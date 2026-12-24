@@ -95,7 +95,7 @@
     <div class="pane-group" id="pane-illustrate" role="tabpanel" aria-labelledby="pane-illustrate-tab" hidden>
     <div class="pane">
       <textarea id="ill-prompt" data-i-label="field.illustration" aria-label="插画描述" rows="2" data-i-ph="draw.ill.ph" placeholder="一个线粒体的示意图，扁平风格"></textarea>
-      <div class="row"><select id="ill-style" data-i-label="field.illStyle" aria-label="插画风格"></select><button id="ill-go" data-i="draw.ill.go">画</button></div>
+      <div class="row"><select id="ill-style" data-i-label="field.illStyle" aria-label="插画风格"></select><button id="ill-go" data-i="draw.ill.go">生成插画</button></div>
     </div>
     </div>
   </aside>
@@ -165,8 +165,8 @@
     </div>
   </div>
 
-  <aside class="side right glass" data-i-label="aside.drawInspect" aria-label="画图属性与图层">
-    <div class="lens panel-tabs" role="tablist" data-i-label="aside.drawInspect" aria-label="画图属性与图层">
+  <aside class="side right glass" data-i-label="aside.drawInspect" aria-label="图稿属性、对话与画布">
+    <div class="lens panel-tabs" role="tablist" data-i-label="aside.drawInspect" aria-label="图稿属性、对话与画布">
       <button type="button" role="tab" id="props-pane-tab" aria-controls="props-pane" class="on" aria-selected="true"><span data-i="draw.props">属性</span><span id="sel-count" class="count"></span></button>
       <button type="button" role="tab" id="pane-chat-tab" aria-controls="pane-chat" aria-selected="false" tabindex="-1"><span data-i="pane.chat">对话</span></button>
       <button type="button" role="tab" id="pane-canvas-tab" aria-controls="pane-canvas" aria-selected="false" tabindex="-1"><span data-i="pane.canvas">画布</span></button>
@@ -199,9 +199,9 @@
 <!-- ------------------------------------------------------------------ plot -->
 <section id="tab-plot" class="tab" data-i-label="tab.plot" aria-label="数据图" data-view="canvas">
   <div class="panel-switch lens" role="group" data-i-label="panel.label" aria-label="面板">
-    <button type="button" data-panel="canvas" aria-pressed="true"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#canvas"></use></svg><span data-i="panel.canvas">画布</span></button>
-    <button type="button" data-panel="tools" aria-pressed="false"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#sidebar"></use></svg><span data-i="panel.tools">工具</span></button>
-    <button type="button" data-panel="inspect" aria-pressed="false"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#tune"></use></svg><span data-i="panel.inspect">属性</span></button>
+    <button type="button" data-panel="canvas" aria-pressed="true"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#canvas"></use></svg><span data-i="panel.chart">图表</span></button>
+    <button type="button" data-panel="tools" aria-pressed="false"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#sidebar"></use></svg><span data-i="panel.data">数据</span></button>
+    <button type="button" data-panel="inspect" aria-pressed="false"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#tune"></use></svg><span data-i="panel.settings">图表设置</span></button>
   </div>
   <aside class="side left glass" data-i-label="aside.plotData" aria-label="图表数据">
     <div class="pane">
@@ -217,7 +217,7 @@
     <div class="pane">
       <div class="pane-head"><h2><span data-i="plot.ask">一句话改图</span></h2></div>
       <textarea id="plot-ask" data-i-label="field.plotAsk" aria-label="图表修改指令" rows="3" data-i-ph="plot.ask.ph" placeholder="例如：改成箱线图，加显著性标记，纵轴改成对数"></textarea>
-      <div class="row"><button id="plot-ask-go" class="primary grow" data-i="plot.ask.go">改</button></div>
+      <div class="row"><button id="plot-ask-go" class="primary grow" disabled data-i="plot.ask.go">修改</button></div>
     </div>
   </aside>
   <div class="stage">
@@ -250,7 +250,7 @@
 <!-- ----------------------------------------------------------------- image -->
 <section id="tab-image" class="tab" data-i-label="tab.image" aria-label="图片工坊" data-view="canvas">
   <div class="panel-switch lens" role="group" data-i-label="panel.label" aria-label="面板">
-    <button type="button" data-panel="canvas" aria-pressed="true"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#canvas"></use></svg><span data-i="panel.canvas">画布</span></button>
+    <button type="button" data-panel="canvas" aria-pressed="true"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#canvas"></use></svg><span data-i="panel.picture">图片</span></button>
     <button type="button" data-panel="tools" aria-pressed="false"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#sidebar"></use></svg><span data-i="panel.tools">工具</span></button>
   </div>
   <aside class="side left glass" data-i-label="aside.imageTools" aria-label="图片处理工具">

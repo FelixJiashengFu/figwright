@@ -19,13 +19,15 @@ import { getLang, name } from './i18n.js';
 
 const plot = {
   theme: null, dpi: 600, table: null, lastFile: null, sheet: null, template: null,
-  spec: {}, start: {}, info: null, lastError: null, filtersOpen: false, loadId: 0, renderId: 0,
+  spec: {}, start: {}, info: null, shown: null, lastError: null, filtersOpen: false, loadId: 0, renderId: 0,
 };
 
 // Follow the drawing until the user chooses a separate chart style.
 function chartTheme() { return plot.theme || state.editor.scene?.style.theme || state.meta.default_theme; }
 
 function zh() { return getLang() === 'zh'; }
+
+const count = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 function showTable() {
   const out = plot.table;
@@ -47,7 +49,7 @@ function showTable() {
     metaHost = el('div', { id: 'table-meta-bar', class: 'table-meta-bar' });
     box.after(metaHost);
   }
-  const metaParts = [el('span', { class: 'table-dims', text: `${out.rows} ${zh() ? '行' : 'rows'} × ${out.columns.length} ${zh() ? '列' : 'columns'}` })];
+  const metaParts = [el('span', { class: 'table-dims', text: zh() ? `${out.rows} 行 × ${out.columns.length} 列` : `${count(out.rows, 'row')} × ${count(out.columns.length, 'column')}` })];
   if (plot.template?.desc) {
     const text = plot.template.desc[getLang()];
     const source = plot.template.source;
@@ -67,7 +69,7 @@ function showTable() {
   }
   const prevOpen = document.getElementById('table-summary')?.open;
   const details = el('details', { class: 'inline-help table-summary', id: 'table-summary', open: prevOpen ?? true }, [
-    el('summary', { text: `${zh() ? '列摘要' : 'Column summary'} · ${out.columns.length} ${zh() ? '列' : 'columns'}` }),
+    el('summary', { text: zh() ? `列摘要 · ${out.columns.length} 列` : `Column summary · ${count(out.columns.length, 'column')}` }),
   ]);
   if (out.header_row && !plot.template) {
     const row = el('input', { type: 'number', min: 1, step: 1, value: out.header_row });
@@ -78,10 +80,10 @@ function showTable() {
   }
   const sTable = el('table');
   const sHead = el('tr', {}, [
-    el('th', { scope: 'col', text: zh() ? '列名 / 示例' : 'Column / Examples' }),
+    el('th', { scope: 'col', text: zh() ? '列名 / 示例' : 'Column' }),
     el('th', { scope: 'col', text: zh() ? '类型' : 'Type' }),
     el('th', { scope: 'col', class: 'num', text: zh() ? '唯一' : 'Unique' }),
-    el('th', { scope: 'col', class: 'num', text: zh() ? '非空' : 'Non-null' }),
+    el('th', { scope: 'col', class: 'num', text: zh() ? '非空' : 'Filled' }),
   ]);
   sTable.append(el('thead', {}, [sHead]));
   const sBody = el('tbody');
@@ -125,6 +127,7 @@ async function loadTable({ file, sheet, text, template, header }) {
     if (plot.theme) plot.spec.palette = 'theme';
     restoreChartProject(plot);
     plot.info = null;
+    plot.shown = null;
     plot.lastError = null;
     showTable();
     drawSpec();
@@ -170,6 +173,15 @@ function detectCardinalityTarget(message) {
 /** Leaving a chart with its own fields, the columns are chosen again, and never one that only names the rows. */
 const changeKind = (from, to) => ({ ...kindPatch(from, to), ...(hasOwnFields(from) && !hasOwnFields(to) && kindColumns(plot.table, to)) });
 
+/** Leave the keyboard on a setting, or where one can go on from when the settings are not on screen. */
+function focusSetting(id) {
+  for (const node of [document.getElementById(id), document.querySelector('#tab-plot .panel-switch [aria-pressed="true"]'), document.getElementById('plot-styles')]) {
+    if (!node?.getClientRects().length) continue;
+    node.focus({ preventScroll: true });
+    if (document.activeElement === node) return;
+  }
+}
+
 /** A table that does not say which chart it is for: ask, instead of drawing something odd. */
 function showChoices() {
   const { choices, skipped } = plot.start;
@@ -181,7 +193,7 @@ function showChoices() {
       : 'The column names do not say which chart fits. Start with one of these; you can change it under Chart settings.' }),
     el('div', { class: 'row' }, choices.map((kind) => el('button', {
       type: 'button', text: name('plotKind', kind),
-      onclick: () => { plot.start = {}; Object.assign(plot.spec, kindColumns(plot.table, kind)); render(); },
+      onclick: () => { plot.start = {}; Object.assign(plot.spec, kindColumns(plot.table, kind)); focusSetting('plot-kind-field'); render(); },
     }))),
   ]));
 }
@@ -211,6 +223,7 @@ function openFilterRecovery(target) {
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
     reveal(panel).scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'nearest' });
   }
+  focusSetting(plot.spec.filters?.length ? `filter-${plot.spec.filters.length - 1}-col` : 'plot-filter-add');
 }
 
 function showChartError(err) {
@@ -224,7 +237,8 @@ function showChartError(err) {
   const ids = Boolean(column) && isIdColumn(column, plot.table.rows);
   const card = el('div', { class: 'plot-error', role: 'alert' }, [
     el('h3', { text: zh() ? '暂时无法绘制此图' : 'Chart could not be rendered' }),
-    el('p', { text: msg }),
+    // The sentence about the column below says the same with its name.
+    ids || !(target?.column && target.count) ? el('p', { text: msg }) : '',
   ]);
   if (ids) {
     card.append(el('p', {
@@ -244,7 +258,7 @@ function showChartError(err) {
     actions.append(el('button', {
       class: 'primary',
       id: 'plot-error-filter-btn',
-      text: zh() ? '打开数据筛选' : 'Open Filter',
+      text: zh() ? '打开数据筛选' : 'Open filter',
       onclick: () => openFilterRecovery(target),
     }));
   }
@@ -253,7 +267,7 @@ function showChartError(err) {
       class: 'ghost',
       id: 'plot-error-clear-filters-btn',
       text: zh() ? '清除筛选' : 'Clear filters',
-      onclick: () => { plot.spec.filters = []; render(); },
+      onclick: () => { plot.spec.filters = []; focusSetting('plot-kind-field'); render(); },
     }));
   }
   if (actions.childNodes.length) card.append(actions);
@@ -277,16 +291,20 @@ export async function render() {
   const id = ++plot.renderId;
   plot.info = null;
   syncActions(false);
-  if (plot.start.choices) { showChoices(); drawSpec(); return; }
+  const chart = document.getElementById('chart');
+  chart.removeAttribute('data-drawing');
+  if (plot.start.choices) { plot.shown = null; showChoices(); drawSpec(); return; }
   if (plot.spec.limits) { drawSpec(); return; }   // a forest plot whose three columns are not chosen yet
+  chart.setAttribute('data-drawing', '');   // the save and export keys wait for it
   try {
     const out = await withPlotTable(plot.table, (source) =>
       api.send('/api/plot/render', { ...source, spec: plot.spec, theme: chartTheme(), lang: getLang() }));
     if (id !== plot.renderId) return;
     plot.spec = out.spec;
     plot.info = out;
+    plot.shown = out;
     plot.lastError = null;
-    document.getElementById('chart').innerHTML = out.svg;
+    chart.innerHTML = out.svg;
     labelChartSvg(out);
     showCaption(out.caption[getLang()]);
     drawSpec();
@@ -297,12 +315,15 @@ export async function render() {
     if (id !== plot.renderId) return;
     const known = plot.lastError?.message === err.message;
     plot.lastError = err;
+    plot.shown = null;
     showChartError(err);
     showCaption('');
     emptyStats();
     drawSpec();
     // The card in the stage says it, and is read out. On another tab nobody would see it.
     if (document.body.dataset.tab !== 'plot' && !known) fail(err);
+  } finally {
+    if (id === plot.renderId) chart.removeAttribute('data-drawing');
   }
 }
 
@@ -338,6 +359,7 @@ function colorControls(spec, series, row, set, open) {
 
 function drawSpec() {
   const box = document.getElementById('plot-spec');
+  document.getElementById('plot-ask-go').disabled = !plot.table;
   const printOpen = document.getElementById('plot-print')?.open;
   const colorsOpen = document.getElementById('plot-colors')?.open;
   const filtersOpen = document.getElementById('plot-filters')?.open ?? plot.filtersOpen;
@@ -585,7 +607,7 @@ export function setupPlot() {
       const table = plot.table;
       const currentRender = plot.renderId;
       const out = await runJob(() => withPlotTable(table, (source) =>
-        api.send('/api/plot/suggest', { ...source, prompt, spec: plot.spec })), zh() ? '想一想…' : 'Thinking...');
+        api.send('/api/plot/suggest', { ...source, prompt, spec: plot.spec })), zh() ? '正在分析修改要求…' : 'Working out the change...');
       if (out && table === plot.table && currentRender === plot.renderId) {
         plot.spec = out.spec;
         box.value = '';
@@ -604,10 +626,12 @@ export function setupPlot() {
     pasteApply.textContent = zh() ? '加载粘贴的数据' : 'Load pasted data';
     drawSpec();
     if (plot.table) showTable();
-    if (plot.info) {
-      labelChartSvg(plot.info);
-      showCaption(plot.info.caption[getLang()]);
-      drawStats(plot.info, plot.table.notes);
+    // With a choice half made, the last chart is still on screen.
+    const { shown } = plot;
+    if (shown) {
+      labelChartSvg(shown);
+      showCaption(shown.caption[getLang()]);
+      drawStats(shown, plot.table.notes);
       return;
     }
     emptyStats();

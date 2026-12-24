@@ -348,8 +348,8 @@ export class Editor {
     const nodeCount = (sc.nodes || []).length;
     const edgeCount = (sc.edges || []).length;
     const svgLabel = getLang() === 'zh'
-      ? `${t('draw.canvas')}：${figureTitle}（${nodeCount} 个元素，${edgeCount} 条连线）`
-      : `${t('draw.canvas')}: ${figureTitle} (${nodeCount} elements, ${edgeCount} connectors)`;
+      ? `${t('draw.canvas')}：${figureTitle}（${nodeCount} 个对象，${edgeCount} 条连线）`
+      : `${t('draw.canvas')}: ${figureTitle} (objects: ${nodeCount}, connectors: ${edgeCount})`;
     this.svg.setAttribute('aria-label', svgLabel);
     this.svg.setAttribute('width', sc.width * this.zoom);
     this.svg.setAttribute('height', sc.height * this.zoom);
@@ -800,7 +800,7 @@ export class Editor {
     area.style.width = `${Math.max(60, box.w * this.zoom)}px`;
     area.style.height = `${Math.max(26, box.h * this.zoom)}px`;
     area.style.fontSize = `${ns.fs * this.zoom}px`;
-    area.style.textAlign = box.align;
+    Object.assign(area.style, { textAlign: box.align, fontWeight: ns.bold ? '700' : '400', fontStyle: ns.italic ? 'italic' : '' });
     area.value = node.text || '';
     area.focus();
     area.select();

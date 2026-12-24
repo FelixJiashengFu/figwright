@@ -150,7 +150,7 @@ function finishSave(project, savedRevision) {
 
 async function saveCopy(question = zh() ? '给这张图起个名字' : 'Name this figure', title = suggestedName()) {
   const ed = state.editor;
-  const name = await prompt(question, title);
+  const name = await prompt(question, title, t('cmd.save'));
   if (name === undefined) return;
   busy(t('draw.save'));
   const savedRevision = ed.revision;

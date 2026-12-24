@@ -72,7 +72,7 @@ the Charts page. [Data and commands](../examples/README.md#survival-dose-respons
 
 生存曲线、剂量反应曲线和森林图会按列名猜测各列用途，请在右侧核对。
 
-![数据图页面打开生存曲线示例，右侧为列设置和统计表，底部为可复制的图注](assets/charts-survival.png)
+![数据图页面打开生存曲线示例，右侧为图表设置，底部为可展开和复制的图注](assets/charts-survival.png)
 
 ### Survival (`survival`)
 
@@ -198,7 +198,7 @@ figwright proofs workflow.svg --themes journal atlas orchid -o figures.zip
   exports include the data beyond the former 4,000-point cutoff.
 - A pie chart rejects negative category totals. Above ten positive categories,
   it combines all but the largest nine into one sector.
-- Bars use SEM by default. Lines can show a band around the mean. Use
+- Bars and lines show SEM by default, as error bars or as a band around the mean. Use
   `--error none` with observations that already represent published aggregates.
 - Compare independent groups with `--stats` on a single bar, box or violin
   series. The reported methods distinguish Welch versus Mann–Whitney for two

@@ -110,7 +110,7 @@ macOS 可双击 `start.command`，Linux 可在终端执行，Windows 运行 `sta
 > [!IMPORTANT]
 > `.fwchart.json` 保存清洗后的完整表格，包含未绘制的行列和来源说明。分享前请检查文件内容。只需展示结果时，可导出 PNG 或不含工程数据的 SVG 校样。
 
-[图表工程指南](docs/chart-projects.md) · [出版设置](docs/charts.md#publication-settings--出版设置) · [原始观测与示例命令](#gallery) · [更新记录](CHANGELOG.md)
+[图表工程指南](docs/chart-projects.md) · [出版设置](docs/charts.md#print-settings--出版设置) · [原始观测与示例命令](#gallery) · [更新记录](CHANGELOG.md)
 
 <details>
 <summary><strong>用命令行导出 PPTX 和三套 SVG 校样</strong></summary>
@@ -188,7 +188,7 @@ macOS 可双击 `start.command`，Linux 可在终端执行，Windows 运行 `sta
 | 未存草稿 | 画布内容每隔几秒存在本浏览器里。意外关闭后再打开，会问是否恢复。清除浏览器数据会一并清掉草稿，正式保存请点保存。 |
 | 项目 | 保存、另存一份、复制、批注和按版本恢复。修订号用于识别其他标签页先写入的修改。遇到冲突可保留当前编辑为副本。恢复旧稿后，点保存才会成为当前版本。 |
 
-面板和工具栏浮在画布上，按 <kbd>Ctrl</kbd>/<kbd>⌘</kbd> <kbd>\</kbd> 可以全部收起，只留图稿。右上角的 **外观** 里有 14 套背景，深浅各 7 套，也可以跟随系统，或关掉半透明效果。界面设计取自作者的另一个项目 [Particle/Dance](https://github.com/FelixJiashengFu/particle-rust-dance-)。图标为本项目绘制，部分颜色和排版变量改编自开源的 Swift-DocC-Render。[上游提交与许可证](src/figwright/web/vendor/README.md)
+面板和工具栏浮在画布上，按 <kbd>Ctrl</kbd>/<kbd>⌘</kbd> <kbd>\</kbd> 可以收起两侧面板。右上角的 **外观** 里有 14 套背景，深浅各 7 套，也可以跟随系统，或关掉半透明效果。界面设计取自作者的另一个项目 [Particle/Dance](https://github.com/FelixJiashengFu/particle-rust-dance-)。图标为本项目绘制，部分颜色和排版变量改编自开源的 Swift-DocC-Render。[上游提交与许可证](src/figwright/web/vendor/README.md)
 
 触屏可在画布中拖动图元，使用显式缩放控件。按 `?` 查看全部快捷键。使用键盘时先聚焦画布，再用 `V` 选择、`C` 连线、`T` 加文字、`N` 加批注，方向键微移。`Ctrl/Cmd+Z` 撤销，`Ctrl/Cmd+Shift+Z` 重做，`Ctrl/Cmd+G` 分组。
 
@@ -405,7 +405,7 @@ figwright config role text openai YOUR_MODEL_ID
 <details>
 <summary>服务地址与远程访问</summary>
 
-使用 `figwright serve --port 8765 --no-browser` 启动后手动打开地址。若需在可信网络中从其他设备访问，使用 `figwright serve --allow-remote`，并打开终端打印的令牌地址。跨网络部署请先配置 HTTPS。远程用户会共用该服务的项目和模型配置。
+使用 `figwright serve --port 8765 --no-browser` 启动后手动打开地址。若需在可信网络中从其他设备访问，使用 `figwright serve --allow-remote`，终端会打印带令牌的地址。在其他设备上打开时，把其中的 127.0.0.1 换成这台电脑的局域网地址。跨网络部署请先配置 HTTPS。远程用户会共用该服务的项目和模型配置。
 
 </details>
 

@@ -9,7 +9,12 @@
 - Fourteen backdrops for the workbench, seven dark and seven light, a switch for light, dark or system appearance, and a setting that turns transparency off.
 - A search box on Ctrl/⌘ K for actions, templates, icons and styles in English or Chinese, and a list of keyboard shortcuts on `?`.
 - A PRISMA form that checks the counts while you type and says which sum does not add up.
-- TIFF export for charts, at the chosen DPI. SVG and PowerPoint files keep the printed width set in the export window or with `--width-mm`.
+- Row filters for charts, in the app, with `--filter` and in the MCP tools. They are saved in the chart project. A column summary is shown in the app and with `--describe`.
+- Controls for volcano labels and thresholds and for the number of histogram bins.
+- TIFF export for charts, at the chosen DPI.
+- Figures exported as SVG or PowerPoint keep the printed width set in the export window or with `--width-mm`.
+- The offline mode adds a step after a named one, recolours or deletes objects by name, and reads row filters from a chart request.
+- The canvas can be used from the keyboard: connect objects from the Layers tab and set the redraw region with numbers. Messages are announced to screen readers.
 - Titles and notes above a table's header and footnotes below the table are recognised, left out and reported. The header row can also be set by hand.
 - MCP tools open chart projects and describe the survival, dose-response and forest charts.
 - Files can be dropped anywhere in the window. Unsaved drawings are kept in the browser and offered again after a crash or an accidental close.
@@ -17,13 +22,15 @@
 
 ### Changed
 
-- Redesigned workbench. The canvas fills the window, and the panels and toolbars float over it. Ctrl/⌘ \ hides them all. New logo, and one set of interface icons drawn for this project. The bundled Material and Swift-DocC icon files are gone.
+- Redesigned workbench. The canvas fills the window, and the panels and toolbars float over it. Ctrl/⌘ \ hides the side panels. New logo, and one set of interface icons drawn for this project. The bundled Material and Swift-DocC icon files are gone.
 - Chinese text is set in Kai in the interface, on the canvas, in charts and in every export. Latin text keeps its sans or serif face.
 - Layers and connectors are listed by name. The properties panel shows the colours, text size and line width actually drawn, theme defaults included, and each colour has one button that opens the palette.
 - Template previews show the actual figure in the current style.
 - Survival, dose-response and forest charts say how they read the event column and which columns they matched by name. They stop with a message when the table is ambiguous.
 - Chart captions name the statistical test in the caption's language and can be expanded and copied. Chart files are named after the title or the table.
 - A chart placed on the canvas keeps its printed size and is drawn at print resolution.
+- The interface starts in the browser's language.
+- Large figures redraw only what changed, and charts reuse a table that was already read.
 
 ### Fixed
 
@@ -32,6 +39,13 @@
 - Step numbers in workflow figures are readable in every theme.
 - Settings are saved even when another program is reading the file at that moment.
 - On Windows, `figwright plot` ended in a traceback when its output went to a file or pipe and the caption held a character missing from the system code page, such as "²".
+
+### Security
+
+- Imported SVG files are cleaned with an XML parser instead of text patterns.
+- Pictures that a provider returns as a link are fetched only over HTTPS and only from public addresses. Redirects are checked too.
+- Moving a provider to another server address removes its saved key.
+- Excel files that unpack to more than 40 MB are refused, and the DOCX limit counts the bytes actually unpacked.
 
 ## 0.3.0 · 2026-12-11
 

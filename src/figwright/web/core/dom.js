@@ -72,6 +72,12 @@ function dismissToast() {
   box.replaceChildren();
 }
 
+/** The status line at the foot of the drawing page can take several lines; the toast stays above it. */
+function placeToast() {
+  const line = document.getElementById('status')?.getBoundingClientRect?.();
+  document.getElementById('toast')?.style?.setProperty('--above-status', `${line?.height ? Math.round(window.innerHeight - line.top + 10) : 0}px`);
+}
+
 function scheduleToastHide() {
   clearTimeout(toastTimer);
   toastTimer = 0;
@@ -134,6 +140,7 @@ export function toast(message, bad = false) {
     box.replaceChildren(msg);
   }
   box.classList.remove('hidden');
+  placeToast();
   announce(text, toastBad ? 'assertive' : 'polite');
   if (!toastBad) scheduleToastHide();
 }
@@ -149,6 +156,7 @@ export function status(text) {
   if (typeof document === 'undefined') return;
   const node = document.getElementById('status');
   if (node) node.textContent = say(text) || '';
+  placeToast();
 }
 
 export function el(tag, props = {}, children = []) {
@@ -303,7 +311,7 @@ export function confirmBox(message, okLabel, danger = false) {
   });
 }
 
-export function prompt(message, value) {
+export function prompt(message, value, okLabel = t('ok')) {
   return dialog((box, close) => {
     box.append(el('p', { text: message }));
     const input = el('input', { type: 'text', value: value || '', 'aria-label': message });
@@ -311,7 +319,7 @@ export function prompt(message, value) {
     box.append(input);
     box.append(el('div', { class: 'actions' }, [
       el('button', { class: 'ghost', text: t('cancel'), onclick: () => close(undefined) }),
-      el('button', { class: 'primary', text: t('ok'), onclick: () => close(input.value.trim()) }),
+      el('button', { class: 'primary', text: okLabel, onclick: () => close(input.value.trim()) }),
     ]));
   });
 }
@@ -326,7 +334,8 @@ export function saveBlob(blob, filename) {
 }
 
 export function showTab(id) {
-  if (document.body.dataset.tab !== id && !toastBad) dismissToast();
+  const from = document.body.dataset.tab;
+  if (from !== id && !toastBad) dismissToast();
   document.body.dataset.tab = id;
   for (const b of document.querySelectorAll('#tabs button')) {
     const active = b.dataset.go === id;
@@ -336,6 +345,11 @@ export function showTab(id) {
   }
   for (const s of document.querySelectorAll('.tab')) s.classList.toggle('on', s.id === `tab-${id}`);
   emit(EVENTS.TAB, id);
+  placeToast();
+  // The button that led to the canvas may sit on the page just hidden. Keep the keyboard in use.
+  if (id !== 'draw' || !from || from === id) return;
+  const at = document.activeElement;
+  if (!at || at === document.body || !at.getClientRects().length) document.getElementById('canvas-wrap')?.focus({ preventScroll: true });
 }
 
 /** Group the icon library by category for a <select>, in the current language. */

@@ -76,7 +76,7 @@ test('a project deleted elsewhere is saved as a new one', async () => {
   const saved = saveProject();
   await wait(10);
   assert.match(dialog.textContent, /"Mito" was deleted/);
-  press(dialog, 'OK');
+  press(dialog, 'Save');
   await saved;
   assert.deepEqual(state.project, { id: 'p2', name: 'Mito', rev: 1 });
   assert.equal(calls.filter((c) => c.method === 'POST').length, 1);
@@ -96,7 +96,7 @@ test('a version conflict offers a copy, and the copy gets its name', async () =>
   assert.deepEqual(buttons(dialog), ['Cancel', 'Open the other version', 'Overwrite with mine', 'Save a copy']);
   press(dialog, 'Save a copy');
   await wait(10);
-  press(dialog, 'OK');
+  press(dialog, 'Save');
   await saved;
   assert.equal(state.project.name, 'Mito (copy)');
 });
@@ -164,7 +164,7 @@ test('the palette groups what it lists and says when nothing matches', async () 
   openPalette(() => {});
   const [input, list, news] = [dialog.querySelector('#palette-input'), dialog.querySelector('#palette-list'), dialog.querySelector('[role=status]')];
   assert.deepEqual(list.querySelectorAll('[role=group]').map((g) => g.getAttribute('aria-label')), ['Actions', 'Go to']);
-  assert.match(news.textContent, /^\d+ results$/);
+  assert.match(news.textContent, /^Results: \d+$/);
   input.value = 'zzzz';
   input.dispatchEvent(new Event('input'));
   assert.equal(input.getAttribute('aria-expanded'), 'false');

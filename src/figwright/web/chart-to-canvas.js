@@ -50,7 +50,7 @@ function askWhere() {
       el('h2', { text: words('画布上已经有这张图表', 'This chart is already on the canvas') }),
       el('p', { text: words('更新会换成现在的图表，位置和缩放不变。', 'Updating puts the current chart in its place, with the same position and scale.') }),
       el('div', { class: 'actions' }, [
-        el('button', { class: 'ghost push', text: words('取消', 'Cancel'), onclick: () => close(undefined) }),
+        el('button', { class: 'ghost', text: words('取消', 'Cancel'), onclick: () => close(undefined) }),
         el('button', { class: 'ghost', text: words('另放一张', 'Add another'), onclick: () => close('add') }),
         el('button', { class: 'primary', text: words('更新图表', 'Update it'), onclick: () => close('update') }),
       ]),

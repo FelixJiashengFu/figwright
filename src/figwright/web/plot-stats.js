@@ -4,6 +4,17 @@ import { el } from './core/dom.js';
 import { getLang, name } from './i18n.js';
 import { sayAll } from './notes.js';
 
+/** The tests as the Chinese caption names them (TESTS_ZH in plot.py). */
+const TESTS_ZH = {
+  "Welch's t-test": 'Welch t 检验',
+  'Mann-Whitney U test': 'Mann–Whitney U 检验',
+  'one-way ANOVA': '单因素方差分析',
+  'Kruskal-Wallis': 'Kruskal–Wallis 检验',
+  'one-way ANOVA with Tukey HSD': '单因素方差分析，事后用 Tukey HSD 比较',
+  'Kruskal-Wallis with Holm-corrected Mann-Whitney U tests': 'Kruskal–Wallis 检验，事后用经 Holm 校正的 Mann–Whitney U 检验比较',
+};
+const test = (text) => (getLang() === 'zh' && TESTS_ZH[text]) || text;
+
 const num = (v, digits = 3) => (typeof v === 'number' && Number.isFinite(v) ? String(Number(v.toPrecision(digits))) : '—');
 const pText = (p) => (typeof p !== 'number' ? 'p —' : p < 0.0001 ? 'p < 0.0001' : `p = ${p.toFixed(p < 0.01 ? 4 : 3)}`);
 
@@ -101,8 +112,8 @@ export function drawStats(out, tableNotes = []) {
   }
   const n = (v, digits = 4) => (typeof v === 'number' && Number.isFinite(v) ? v.toPrecision(digits) : '—');
   const pval = (v) => (typeof v === 'number' && Number.isFinite(v) ? (v < 0.0001 ? v.toExponential(1) : v.toFixed(4)) : '—');
-  const omnibus = st.omnibus ? ` · ${st.omnibus.test} p = ${pval(st.omnibus.p)}` : '';
-  if (st.test) box.append(el('p', { text: `${st.test}${omnibus}` }));
+  const omnibus = st.omnibus ? ` · ${test(st.omnibus.test)} p = ${pval(st.omnibus.p)}` : '';
+  if (st.test) box.append(el('p', { text: `${test(st.test)}${omnibus}` }));
   const groups = st.groups || [];
   if (groups.length) {
     const table = el('table');

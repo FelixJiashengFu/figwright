@@ -44,7 +44,7 @@ export function publicationControls({ spec, kind, row, set, open, dpi, onDpi }) 
     choices.map(([key, text]) => el('option', { value: key, text, selected: key === value })));
   const presets = sizePresets(state.meta.sizes[getLang()]);
   const now = currentPreset(spec, presets);
-  const choices = [...presets.map((p) => [p.id, p.text]), ['default', label('默认尺寸与字号', 'Default size and text')]];
+  const choices = [...presets.map((p) => [p.id, p.text]), ['default', label('默认尺寸与字号', 'Default size')]];
   if (!now) choices.unshift(['', label('自定义', 'Custom')]);
   panel.append(row('preset', label('版式', 'Preset'), pick(choices, now, (value) => {
     if (value) set({ ...(presets.find((p) => p.id === value)?.patch || DEFAULT) });

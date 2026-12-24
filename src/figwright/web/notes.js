@@ -102,9 +102,16 @@ const EXACT = new Map(Object.entries({ ...ENGINE_EXACT, ...AI_EXACT }));
 /** A message quoted inside another one: translated, without its own full stop. */
 const inside = (text) => say(text).replace(/。$/, '');
 
+/** The command line writes "note: rows left out"; here a message stands alone. A name at the start keeps its letters. */
+const capital = (text) => {
+  const known = EXACT.has(text) || RULES.some(([pattern]) => /^\^[a-z]/.test(pattern.source) && pattern.test(text));
+  return known ? text.charAt(0).toUpperCase() + text.slice(1) : text;
+};
+
 /** Translate one engine message for display. Unknown text comes back unchanged. */
 export function say(text) {
-  if (getLang() !== 'zh' || typeof text !== 'string') return text;
+  if (typeof text !== 'string') return text;
+  if (getLang() !== 'zh') return capital(text);
   const whole = EXACT.get(text);
   if (whole) return whole;
   for (const [pattern, make] of RULES) {

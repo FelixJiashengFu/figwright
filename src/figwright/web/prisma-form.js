@@ -172,8 +172,8 @@ export function prismaDialog(tpl) {
     box.append(
       el('h2', { text: tpl.label[getLang()] }),
       el('p', { class: 'note', text: t('prisma.hint') }),
-      form, checks,
-      el('div', { class: 'actions' }, [
+      form,
+      el('div', { class: 'prisma-foot' }, [checks, el('div', { class: 'actions' }, [
         el('button', {
           class: 'ghost push', text: t('prisma.clear'),
           onclick: () => refill(Object.fromEntries(fields.map((f) => [f.id, LIST_KEY[f.kind] ? [{ [LIST_KEY[f.kind]]: '', n: '' }] : ''])), true),
@@ -181,7 +181,7 @@ export function prismaDialog(tpl) {
         el('button', { class: 'ghost', text: t('prisma.example'), onclick: () => refill(example(), false) }),
         el('button', { class: 'ghost', text: t('cancel'), onclick: () => close(undefined) }),
         el('button', { class: 'primary', text: t('prisma.draw'), onclick: finish }),
-      ]),
+      ])]),
     );
     check();
   }).finally(() => {

@@ -26,3 +26,8 @@
 .issue-pop button::before { content: ""; position: absolute; left: 12px; top: 13px; width: 7px; height: 7px; border-radius: 50%; background: var(--warning); }
 .issue-pop button.bad::before { background: var(--danger); }
 @media (forced-colors: active) { .color-chip, .issue-pop button::before { forced-color-adjust: none; } }
+.row.order { flex-wrap: nowrap; gap: 5px; }
+.row.order > button { padding-inline: 4px; }
+.align-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.align-grid > button { grid-column: span 2; padding-inline: 4px; }
+.align-grid > button:nth-child(n+7) { grid-column: span 3; }

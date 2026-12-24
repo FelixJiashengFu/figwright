@@ -20,7 +20,7 @@ function sync() {
   more.classList.toggle('hidden', !text || (!open && caption.scrollHeight <= caption.clientHeight + 1));
   more.textContent = open ? words('收起', 'Less') : words('展开', 'More');
   more.setAttribute('aria-expanded', String(open));
-  more.setAttribute('aria-label', open ? words('收起图注', 'Shorten the caption') : words('展开全部图注', 'Show the whole caption'));
+  more.setAttribute('aria-label', open ? words('收起图注', 'Less of the caption') : words('展开全部图注', 'More of the caption'));
   part('-copy').classList.toggle('hidden', !text);
 }
 
