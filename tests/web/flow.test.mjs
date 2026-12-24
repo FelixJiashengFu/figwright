@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { FakeElement, event, openPage, serve, wait } from './dom-shim.mjs';
-import { exportDialog, firstLang, printVector } from '../../src/figwright/web/boot.js';
+import { exampleFor, exportDialog, firstLang, printVector } from '../../src/figwright/web/boot.js';
 import { placeChart } from '../../src/figwright/web/chart-picture.js';
 import { runJob } from '../../src/figwright/web/core/api.js';
 import { confirmBox, markTall, prompt } from '../../src/figwright/web/core/dom.js';
@@ -302,6 +302,14 @@ test('the browser chooses the language until the user does', () => {
   assert.equal(firstLang({ lang: 'zh', lang_chosen: false }, 'zh-TW'), 'zh');
   assert.equal(firstLang({ lang: 'zh', lang_chosen: true }, 'en-US'), 'zh');
   assert.equal(firstLang({ lang: 'en' }, 'zh-CN'), 'en');
+});
+
+test('the example button fills in a whole request', () => {
+  const meta = { kinds: ['flowchart', 'poster'], examples: { flowchart: { en: 'Collect samples. Extract RNA.' }, poster: { en: 'Poster. Title: Sleep.', zh: '海报。标题：睡眠。' } } };
+  assert.deepEqual(exampleFor(meta, 'flowchart', 'en'), { kind: 'flowchart', text: 'Collect samples. Extract RNA.' });
+  assert.deepEqual(exampleFor(meta, 'auto', 'en', () => 0.99), { kind: 'poster', text: 'Poster. Title: Sleep.' });
+  assert.deepEqual(exampleFor(meta, 'auto', 'zh', () => 0), { kind: 'poster', text: '海报。标题：睡眠。' }, 'only kinds that have one');
+  assert.equal(exampleFor(meta, 'flowchart', 'zh').text, '');
 });
 
 test('saving has one name in Chinese', () => {

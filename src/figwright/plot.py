@@ -308,6 +308,12 @@ def _clean(df):
     return df.reset_index(drop=True)
 
 
+def short_number(v: Any, digits: int = 4) -> float:
+    """A number short enough to show. A small one keeps three digits, so that p = 1.6e-7 does not read as 0."""
+    number = float(v)
+    return float(f"{number:.3g}") if 0 < abs(number) < 0.01 else round(number, digits)
+
+
 def describe(df, values: bool = False) -> list[dict]:
     """Column summary for the UI and for the spec-writing model (a few example values, never the whole table).
 
@@ -318,7 +324,7 @@ def describe(df, values: bool = False) -> list[dict]:
     known = filter_options(df) if values else {}
     for c in df.columns:
         s = df[c].dropna()
-        examples = [(round(float(v), 4) if is_number(df[c]) else str(v)[:40]) for v in s.drop_duplicates().head(4).tolist()]
+        examples = [(short_number(v) if is_number(df[c]) else str(v)[:40]) for v in s.drop_duplicates().head(4).tolist()]
         out.append({"name": c, "type": "number" if is_number(df[c]) else "text", "unique": int(s.nunique()), "rows": len(s), "examples": examples})
         if "values" in known.get(c, {}):
             out[-1]["values"] = known[c]["values"]

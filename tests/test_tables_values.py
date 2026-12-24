@@ -17,6 +17,11 @@ def test_the_examples_of_a_column_are_different_values():
     assert "values" not in stage
 
 
+def test_a_small_number_is_not_shown_as_zero():
+    column = plot.describe(pd.DataFrame({"p": [1.584893e-7, 0.0, 0.00575441, 12345.678912]}))[0]
+    assert column["examples"] == [1.58e-7, 0.0, 0.00575, 12345.6789]
+
+
 def test_only_the_offline_rules_see_every_value(monkeypatch):
     columns = plot.describe(TABLE, values=True)
     assert columns[0]["values"] == ["I", "II", "III", "IV", "Low"]

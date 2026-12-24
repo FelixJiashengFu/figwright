@@ -173,6 +173,13 @@ export function setupPanels() {
   }
 }
 
+/** The example request for a kind of figure; for "auto", that of any kind. */
+export function exampleFor(meta, chosen, lang, random = Math.random) {
+  const kinds = meta.kinds.filter((kind) => meta.examples[kind]?.[lang]);
+  const kind = chosen === 'auto' ? kinds[Math.floor(random() * kinds.length)] : chosen;
+  return { kind, text: meta.examples[kind]?.[lang] || '' };
+}
+
 /* ------------------------------------------------------------------ boot */
 /** Until somebody presses the language button, the browser says which language to open in. */
 export function firstLang({ lang, lang_chosen: chosen }, browser) {
@@ -275,9 +282,8 @@ export function setupDraw() {
   });
 
   document.getElementById('example').addEventListener('click', () => {
-    const kind = kindSel.value === 'auto' ? meta.kinds[Math.floor(Math.random() * meta.kinds.length)] : kindSel.value;
-    const list = (meta.examples[kind] || {})[getLang()] || [];
-    if (list.length) { promptBox.value = list[Math.floor(Math.random() * list.length)]; kindSel.value = kind; }
+    const { kind, text } = exampleFor(meta, kindSel.value, getLang());
+    if (text) { promptBox.value = text; kindSel.value = kind; }
   });
 
   document.getElementById('source-file').addEventListener('change', async (e) => {

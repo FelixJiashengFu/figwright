@@ -49,7 +49,7 @@ def table_payload(df, tables, notes: list[str] | None = None, sheets: list[str] 
                 [
                     ""
                     if v is None or (isinstance(v, float) and math.isnan(v))
-                    else (round(v, 6) if isinstance(v, float) else str(v))
+                    else (plot.short_number(v, 6) if isinstance(v, float) else str(v))
                     for v in row
                 ]
                 for row in preview.itertuples(index=False, name=None)
