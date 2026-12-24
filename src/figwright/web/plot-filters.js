@@ -64,6 +64,9 @@ export function filterControls({ table, filter: flt, spec, names, numeric, set, 
     if (op === 'top_n') {
       colSel.append(el('option', { value: '', text: label('全部行', 'All rows'), selected: !colName }));
     }
+    if (colName && !names.includes(colName)) {
+      colSel.append(el('option', { value: colName, text: label(`${colName}（表里没有）`, `${colName} (not in this table)`), selected: true }));
+    }
     for (const n of names) colSel.append(el('option', { value: n, text: n, selected: n === colName }));
     colSel.addEventListener('change', () => {
       const nextCol = colSel.value || null;
@@ -178,6 +181,7 @@ export function filterControls({ table, filter: flt, spec, names, numeric, set, 
       });
       const bySel = el('select', { id: `${id}-by`, 'aria-label': label('排序依据', 'Sort by') }, [
         el('option', { value: '', text: label('默认顺序/频次', 'Order / frequency'), selected: !rule.by }),
+        rule.by && !numeric.includes(rule.by) ? el('option', { value: rule.by, text: label(`按 ${rule.by}（没有这个数值列）`, `by ${rule.by} (no such number column)`), selected: true }) : '',
         ...numeric.map((c) => el('option', { value: c, text: `${label('按', 'by')} ${c}`, selected: c === rule.by })),
       ]);
       bySel.addEventListener('change', () => {

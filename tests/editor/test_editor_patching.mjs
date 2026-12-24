@@ -71,7 +71,7 @@ class MockElement {
     this.children = [];
     this._attrs = new Map();
     this._listeners = new Map();
-    this.style = {};
+    this.style = { setProperty() {} };
     this.dataset = {};
     this.classList = new ClassList(this);
     this._text = '';

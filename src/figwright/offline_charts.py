@@ -8,11 +8,11 @@ a line chart, and "Cell survival" on an axis is not a survival curve.
 
 from __future__ import annotations
 
-import re
 from typing import Any
 
-from .offline_filters import parse_filters
-from .offline_kinds import AMOUNT, BIO, FLAT, TOPICS, TREND_LINE, kind_of, number_columns, word
+from .offline_columns import columns_for, exchanges
+from .offline_filters import TOP_LABELS, merge_filters, parse_filters
+from .offline_kinds import BIO, FLAT, TOPICS, TREND_LINE, kind_of, number_columns, word
 from .offline_sentence import AXIS, LINEAR, LOG, MARK, Request, has, read, refused
 
 _USES = {
@@ -24,7 +24,7 @@ _USES = {
     "logy": ("scatter", "line", "bar", "box", "violin", "hist", "dose"),
 }
 _STATS = (
-    r"t[- ]?test|t\s*检验|anova|方差分析|significan|statistic|显著|p ?值|p-?value|mann|wilcoxon|kruskal|tukey|检验|组间比较|两两比较|统计"
+    r"t[- ]?test|t\s*检验|anova|方差分析|significan|statistic|显著|p ?值|p-?value|mann|wilcoxon|kruskal|tukey|检验|组间比较|两两比较|统计(?![图表])|(?<![a-z])stats?(?![a-z])"
     r"|post[- ]?hoc|星号|星标|brackets?|compare (?:the )?groups?|group comparison"
 )
 _POINTS = r"(?:data\s*|individual\s*)?(?:points?|dots?)(?![a-z])|散点|数据点"
@@ -34,93 +34,6 @@ _ERRORS = {
     "ci95": r"ci\s?95|95\s*%?\s*(?:ci|置信)|置信区间|confidence\s+(?:interval|limit)s?",
     "sem": word(r"sem|s\.e\.m\.|standard errors?") + "|标准误",
 }
-
-
-# ---------------------------------------------------------------- which columns
-def _roles(req: Request, kind: str) -> tuple[dict[str, Any], list[str]]:
-    """Columns the sentence puts somewhere (x, y, group), and those it only mentions."""
-    roles: dict[str, Any] = {}
-    listed = rf"{MARK}(?:\s*(?:[,，、]|和|与|and)\s*{MARK})*"
-    by_colour = r"(?:分色|着色|上色|染色)|(?<![a-z])(?:colou?r(?:ed)?|hue)(?![a-z])"
-    group = "x" if kind in FLAT else "group"
-    over = {"line": "(?:over|against)", "scatter": "against"}.get(kind, "(?!)")
-    text = req.said
-    for role, pattern in (
-        *((a, rf"(?:{AXIS[a]})\s*(?:的?列)?\s*(?:用|是|为|选|取|设为|改成|改为|换成|改用|换用|显示|[:：=]|(?:to|is|as|shows?|with|use|from)(?![a-z]))?\s*(?:the\s+)?(?P<c>{listed})") for a in "xy"),
-        *((a, rf"(?:(?:用|以|把|将|拿)\s*)?(?P<c>{listed})\s*(?:列)?\s*(?:作为?|做|当作?|放[在到]|来?画)\s*(?:{AXIS[a]})") for a in "xy"),
-        *((a, rf"(?P<c>{listed})\s+(?:on|as|for|to)\s+(?:the\s+)?(?:{AXIS[a]}|{a}(?![a-z]))") for a in "xy"),
-        ("group", rf"(?:{by_colour}|颜色)\s*(?:by|with|=|:|：|用|按|为)?\s*(?:the\s+)?(?P<c>{MARK})"),
-        ("group", rf"(?:按照?|以|用|根据)\s*(?P<c>{MARK})\s*(?:来|进行)?\s*(?:{by_colour})"),
-        (group, rf"(?<![a-z])(?:group(?:ed|ing)?|split|stratif\w+|separated?)\s*(?:by|=|:|on|with)?\s*(?:the\s+)?(?P<c>{MARK})"),
-        (group, rf"(?:按照?|以|用|根据)\s*(?P<c>{MARK})\s*(?:来|进行)?\s*(?:分组|分层|分开|区分|拆分|分类)"),
-        (group, rf"(?:分组|分层)\s*(?:用|按|为|是|改成|改为|设为|换成|[:：=])\s*(?P<c>{MARK})"),
-        ("group", rf"(?P<c>{MARK})\s+as\s+(?:the\s+)?group"),
-        ("off", rf"(?:去掉|不要|删除|移除|隐藏|(?<![a-z])(?:remove|drop|hide|without))\s*(?:the\s+)?(?P<c>{MARK})"),
-        ("x", rf"(?:(?<![a-z]){over}\s+(?:the\s+)?|随着?\s*)(?P<c>{MARK})" if kind in ("line", "scatter") else "(?P<c>(?!))"),
-    ):
-        m = has(pattern, text)
-        if m and role not in roles:
-            named = req.columns(m.group("c"))
-            roles[role] = named if role in ("y", "off") else named[0]
-            text = f"{text[:m.start()]}\n{text[m.end():]}"
-    return roles, req.columns(text)
-
-
-def _columns(kind: str, req: Request, columns: list[dict], current: dict, skip: str | None) -> dict[str, Any]:
-    """The x, y and group columns the sentence names for this kind of chart."""
-    roles, mentioned = _roles(req, kind)
-    numbers = number_columns(columns)
-    unique = {c["name"]: int(c.get("unique") or 0) for c in columns}
-    off = roles.pop("off", [])
-    out = dict(roles)
-    num = [c for c in mentioned if c in numbers and c != skip]
-    cat = [c for c in mentioned if c not in numbers and c != skip]
-    if kind in FLAT:
-        if cat and "x" not in roles:
-            out["x"] = cat.pop(0)
-        if cat and "group" not in roles and kind != "pie":
-            out["group"] = cat[0]
-        if num:
-            out.setdefault("y", num[:6] if kind == "bar" else num[:1])
-    elif kind in ("line", "heatmap"):
-        if cat:
-            across = out.get("x") or current.get("x")
-            out.setdefault("group" if kind == "line" and across in numbers else "x", cat[0])
-        if num:
-            out.setdefault("y", [c for c in num if c != out.get("x")][:40 if kind == "heatmap" else 6])
-    elif kind == "scatter":
-        if len(num) > 1 and "x" not in out and "y" not in out:
-            out["x"], out["y"] = num[0], num[1:2]
-        elif num and num[0] != (out.get("x") or current.get("x")):
-            out.setdefault("y", num[:1])
-        if cat:
-            out.setdefault("group", cat[0])
-    elif kind == "hist":
-        if num or out.get("y"):
-            out.setdefault("x", (num or out["y"])[0])
-        out.pop("y", None)
-        if cat:
-            out.setdefault("group", cat[0])
-    elif kind == "forest":
-        if num:
-            out.setdefault("y", num[:3] if len(num) > 2 else num[:1])
-        if cat:
-            out.setdefault("x", cat[0])
-    elif kind in BIO:
-        for c in num:
-            if has(AMOUNT, c) if kind == "dose" else unique.get(c) != 2:
-                out.setdefault("x", c)
-            else:
-                out.setdefault("y", [c])
-        if cat:
-            out.setdefault("group", cat[0])
-    if off and current:
-        left = [c for c in current.get("y") or [] if c not in off]
-        if left and left != current.get("y"):
-            out.setdefault("y", left)
-    if current.get("group") and (current["group"] in off or any(refused(r"group(?:ing)?(?![a-z])|分组|分层", c) and not has(MARK, c) for c in req.clauses)):
-        out.setdefault("group", None)
-    return out
 
 
 # --------------------------------------------------------------- which settings
@@ -176,15 +89,15 @@ def _look(req: Request, current: dict) -> dict[str, Any]:
         out["font_size"] = round((current.get("font_size") or 10) / 1.15, 1)
     if m := has(r"(?:线宽|line\s*-?width)[^\d,，]{0,6}(\d+(?:\.\d+)?)", said):
         out["line_width"] = float(m.group(1))
-    elif has(r"[线柱].{0,4}粗|加粗|thicker|bolder", said):
+    elif has(r"[线柱].{0,4}粗|(?<![题字体签] )(?<![题字体签])加粗|thicker|bolder", said):
         out["line_width"] = round((current.get("line_width") or 1.8) * 1.4, 2)
     elif has(r"[线柱].{0,4}细|thinner", said):
         out["line_width"] = round((current.get("line_width") or 1.8) / 1.4, 2)
     return out
 
 
-def _settings(kind: str, req: Request, current: dict) -> dict[str, Any]:
-    """What the sentence switches on or off, kept to what this kind of chart can draw."""
+def _wanted(kind: str, req: Request, current: dict) -> dict[str, Any]:
+    """What the sentence switches on or off, whether or not this kind of chart can draw it."""
     out: dict[str, Any] = {}
     if kind == "survival":
         band = req.wants(rf"(?<![a-z])band|confidence|置信|阴影|{_ERROR_BAR}")
@@ -199,7 +112,7 @@ def _settings(kind: str, req: Request, current: dict) -> dict[str, Any]:
             out["error"] = error
         out["stats"] = req.wants(_STATS)
         out["points"] = req.wants(_POINTS, r"(?:(?<![a-z])(?:show|add|with|display|overlay)(?![a-z])|显示|加上?|添加|叠加|画出).{0,10}?")
-        if has(r"non-?param|mann|wilcoxon|kruskal|非参数|秩和", req.said):
+        if req.wants(r"non-?param|mann|wilcoxon|kruskal|非参数|秩和"):
             out["test"], out["stats"] = "nonparametric", True
         elif has(r"t[- ]?test|t\s*检验|anova|方差分析|tukey", req.said) and out["stats"]:
             out["test"] = "parametric"
@@ -216,7 +129,24 @@ def _settings(kind: str, req: Request, current: dict) -> dict[str, Any]:
         out.update({k: v for k, v in params.items() if k != "bins"})
     elif kind == "hist" and "bins" in params:
         out["bins"] = params["bins"]
-    return {k: v for k, v in out.items() if (v is not None or k == "error") and (k not in _USES or kind in _USES[k] or kind == "survival")}
+    return {k: v for k, v in out.items() if v is not None or k == "error"}
+
+
+def _settings(kind: str, req: Request, current: dict) -> dict[str, Any]:
+    """The wishes this kind of chart can draw."""
+    return {k: v for k, v in _wanted(kind, req, current).items() if k not in _USES or kind in _USES[k] or kind == "survival"}
+
+
+def _left_out_notes(kind: str, wanted: dict) -> list[str]:
+    """What was asked for and this kind of chart does not have. A volcano plot has log axes already, and p values are what it draws."""
+    notes = []
+    if wanted.get("error") and kind not in (*_USES["error"], "survival", "forest"):
+        notes.append("offline demo: this kind of chart has no error bars, so none were added. Choose a bar, line or dose-response chart to show them.")
+    if wanted.get("stats") and kind in ("line", "hist", "pie", "dose"):
+        notes.append("offline demo: this kind of chart has no significance marks, so none were added. Choose a bar, box or violin chart to compare groups.")
+    if kind not in ("volcano", "survival") and any(wanted.get(k) and kind not in _USES[k] for k in ("logx", "logy")):
+        notes.append("offline demo: this kind of chart cannot draw the logarithmic axis that was asked for, so that axis was left as it is.")
+    return notes
 
 
 def _parameters(text: str) -> dict[str, Any]:
@@ -250,17 +180,6 @@ def _parameters(text: str) -> dict[str, Any]:
     return params
 
 
-TOP_LABELS = (
-    r"(?:top_labels|top\s+labels?)\s*(?:=|:|：|to|设为|改为|改成|为|是)?\s*(\d+)"
-    r"|(?:label|annotate|show)\s+(?:the\s+)?top\s+(\d+)"
-    r"|\btop\s+(\d+)\s*(?:labels?|genes?|hits?|points?|annotations?)"
-    r"|(?:label|annotate)\s+(\d+)\s+(?:genes?|hits?|points?)"
-    r"|(?:标注|标记|显示)\s*前\s*(\d+)\s*(?:个|项)?"
-    r"|前\s*(\d+)\s*个?\s*(?:标签|标注|基因|显著点|点)"
-    r"|(?:标注数(?:量)?|标签数(?:量)?|标注点数)\s*(?:=|:|：|设为|改为|改成|为|是)?\s*(\d+)"
-)
-
-
 def _label_column(req: Request) -> str | None:
     """The column that names the points: "label by symbol", "用 symbol 作为标签"."""
     for pattern in (
@@ -275,25 +194,32 @@ def _label_column(req: Request) -> str | None:
 
 
 # --------------------------------------------------------------- the two entries
-def _new_spec(req: Request, columns: list[dict], kind: str | None) -> dict[str, Any]:
-    """A chart for the table from scratch, with the columns that were named and sensible ones for the rest."""
+def _effects(names: list[str]) -> tuple[str | None, str | None]:
+    """The fold change and p value columns of a table of differential expression."""
+    low = {n.lower(): n for n in names}
+    change = next((low[k] for k in ("log2fc", "log2foldchange", "logfc") if k in low), None)
+    return change, next((low[k] for k in ("padj", "p.adj", "fdr", "pvalue", "p_value", "p.value", "p") if k in low), None)
+
+
+def _new_spec(req: Request, columns: list[dict], kind: str | None, chosen: str | None = None) -> dict[str, Any]:
+    """A chart for the table from scratch, with the columns that were named and sensible ones for the rest. ``chosen`` is a column whose groups were picked."""
     label = _label_column(req)
     if kind in BIO:
         # The table decides the rest, so nothing is filled in here.
-        return {"kind": kind, **_columns(kind, req, columns, {}, label), **_settings(kind, req, {}), **req.labels}
+        return {"kind": kind, **columns_for(kind, req, columns, {}, label), **_settings(kind, req, {}), **req.labels}
     names = [c["name"] for c in columns]
     numeric = number_columns(columns)
-    categorical = [n for n in names if n not in numeric]
+    categorical = sorted((n for n in names if n not in numeric), key=lambda n: n != chosen)
     # A numeric column holding one repeated value is a label ("dose = 1 everywhere"),
     # not the thing measured, so it is the last choice when nothing was named.
     uniq = {c["name"]: int(c.get("unique") or 0) for c in columns}
     measured = sorted(numeric, key=lambda n: -uniq[n])
     varying = [c for c in measured if uniq[c] > 1] or measured
-    lowmap = {n.lower(): n for n in names}
-    change = next((lowmap[k] for k in ("log2fc", "log2foldchange", "logfc") if k in lowmap), None)
-    p = next((lowmap[k] for k in ("padj", "p.adj", "fdr", "pvalue", "p_value", "p.value", "p") if k in lowmap), None)
+    change, p = _effects(names)
     if kind is None and change and p:
         kind = "volcano"
+    if kind is None and numeric and _error(req, None)[1] and (categorical or columns_for("bar", req, columns, {}, label).get("x")):
+        kind = "bar"  # a box plot has no error bars
     if kind is None:
         if categorical and numeric:
             first = next(c for c in columns if c["name"] == categorical[0])
@@ -301,7 +227,7 @@ def _new_spec(req: Request, columns: list[dict], kind: str | None) -> dict[str, 
             kind = "box" if repeated else "bar"
         else:
             kind = "scatter" if len(numeric) >= 2 else "hist" if numeric else "bar"
-    asked = _columns(kind, req, columns, {}, label)
+    asked = columns_for(kind, req, columns, {}, label)
     first_name = names[0] if names else None
     spec: dict[str, Any] = {"title": "", "kind": kind}
     x = asked.get("x")
@@ -331,38 +257,80 @@ def _new_spec(req: Request, columns: list[dict], kind: str | None) -> dict[str, 
 
 
 def plot_spec(prompt: str, columns: list[dict]) -> dict:
-    """Choose a chart for a table. ``columns`` is ``[{"name", "type", "unique"}]``."""
-    req = read(prompt, columns)
-    return _new_spec(req, columns, kind_of(req, columns))
+    """Choose a chart for a table. ``columns`` is ``[{"name", "type", "unique"}]``, best with every distinct value of a column under ``"values"``."""
+    return plot_edit(prompt, columns)
 
 
-def _new_kind(current: dict, fresh: dict, req: Request, columns: list[dict], asked: dict) -> dict:
+def _new_kind(current: dict, fresh: dict, columns: list[dict], asked: dict) -> dict:
     """Another kind of chart for the same data: the columns stay where they still make sense."""
     kind, was = fresh["kind"], current.get("kind")
+    unique = {c["name"]: int(c.get("unique") or 0) for c in columns}
+    numbers = number_columns(columns)
     if {kind, was} & set(BIO):
         # Keep the look; the columns mean something else in these charts.
         keep = ("theme", "palette", "font_size", "line_width", "marker_size", "grid", "line_style", "width", "height", "filters", "title")
         out = {k: current[k] for k in keep if k in current} | {k: v for k, v in fresh.items() if v not in (None, "", [])}
         if was == "dose" and kind in ("scatter", "line"):  # doses against responses, as before
             out.update({k: current.get(k) for k in ("x", "y", "group") if k not in asked})
+        elif kind in FLAT and was in BIO:
+            # The same measurement for the same groups: times, responses or estimates.
+            x, y, group = current.get("x"), current.get("y") or [], current.get("group")
+            places = {"survival": (group, [x], None), "forest": (x, y[:1], None), "dose": (x, y, group) if unique.get(x, 0) <= 20 else (group, y, None)}[was]
+            out.update({k: v for k, v in zip(("x", "y", "group"), places, strict=True) if k not in asked and v not in (None, [None], [])})
         return out
     out = {**current, "kind": kind}
     if kind in FLAT and was in (*FLAT, "line") and current.get("y"):
         return out | asked
-    drawn = [c for c in ([current.get("x")] if was == "hist" else current.get("y") or []) if c in number_columns(columns)]
+    drawn = [c for c in ([current.get("x")] if was == "hist" else current.get("y") or []) if c in numbers]
     for key in ("x", "y", "group", "label"):
         if fresh.get(key) not in (None, "", []):
             out[key] = fresh[key]
-    # The measurement on show stays on show unless another column was named.
-    if drawn and not {"x", "y"} & set(asked):
-        if kind == "hist":
-            out["x"] = drawn[0]
-        elif kind == "line" or kind in FLAT:
-            out["y"] = [c for c in drawn if c != out["x"]][:6 if kind in ("line", "bar") else 1] or out["y"]
-        elif kind == "scatter":
-            pool = [out["x"], *(out["y"] or [])]
-            out["x"], out["y"] = next((c for c in pool if c != drawn[0]), out["x"]), drawn[:1]
+    # The measurement on show stays on show unless another one was named.
+    if drawn and kind == "hist" and "x" not in asked:
+        out["x"] = drawn[0]
+    elif drawn and "y" not in asked and (kind == "line" or kind in FLAT):
+        out["y"] = [c for c in drawn if c != out["x"]][:6 if kind in ("line", "bar") else 1] or out["y"]
+    elif drawn and "y" not in asked and kind == "scatter":
+        pool = [out["x"], *(out["y"] or [])]
+        if "x" not in asked:
+            out["x"] = next((c for c in pool if c != drawn[0]), out["x"])
+        out["y"] = [c for c in (*drawn, *pool) if c != out["x"]][:1]
+    if kind == "line":
+        out["y"] = asked.get("y") or out["y"]
+        before = current.get("x")
+        # Bars over treatments become one line for each treatment, not the mean of them all.
+        if "x" in asked and was in FLAT and not out.get("group") and len(out["y"]) == 1 and before not in (*numbers, out["x"]) and 1 < unique.get(before, 0) <= 12:
+            out["group"] = before
     return out
+
+
+def _choose(req: Request, swaps: list, columns: list[dict], current: dict, rules: list[dict] | None) -> dict:
+    """The chart after the sentence, apart from filters."""
+    kind = kind_of(req, columns, current.get("kind"))
+    if not current:
+        chosen = next((r["column"] for r in rules or [] if r["op"] == "not_in" or len(r.get("values") or []) > 1), None)
+        return _new_spec(req, columns, kind, chosen) | _look(req, {})
+    was = current.get("kind")
+    kind = kind or was
+    label = _label_column(req)
+    alike = kind == was or {kind, was} <= {*FLAT, "line"}  # a column can take the place of another only where places mean the same
+    asked = columns_for(kind, req, columns, current, label, swaps if alike else None)
+    out = current | asked if kind == was else _new_kind(current, _new_spec(req, columns, kind), columns, asked)
+    settings = _settings(kind, req, current)
+    out.update(settings | _look(req, current))
+    if isinstance(out.get("guessed"), dict):  # what the sentence names is no longer a guess
+        out["guessed"] = {k: v for k, v in out["guessed"].items() if k not in asked and k not in settings}
+    if label:
+        out["label"] = label
+    # A title written for one column would be wrong on another.
+    for axis in ("x", "y"):
+        if current.get(f"{axis}label") and out.get(axis) != current.get(axis):
+            out[f"{axis}label"] = ""
+    return out | req.labels
+
+
+# On a volcano plot "p < 0.01" moves the cut-off line; it does not hide the other genes.
+_CUT_OFFS = r"^[pq]$|p[\s_.-]?(?:val|adj)|adj[\s_.-]?p|q[\s_.-]?val|fdr|fc$|fold"
 
 
 def plot_edit(prompt: str, columns: list[dict], current: dict | None = None, *, notes: list[str] | None = None) -> dict:
@@ -372,49 +340,36 @@ def plot_edit(prompt: str, columns: list[dict], current: dict | None = None, *, 
     sentence mentions changes; everything else is kept. ``notes`` collects what
     the person should be told, such as that nothing was understood.
     """
-    notes = notes if notes is not None else []
+    current = current or {}
     req = read(prompt, columns)
-    kind = kind_of(req, columns, (current or {}).get("kind"))
+    swaps = exchanges(req, fresh=not current)
+    whole = req.marked
+    kind = kind_of(req, columns, current.get("kind")) or current.get("kind")
+    volcano = kind == "volcano" or (not kind and all(_effects([c["name"] for c in columns])))
+    # A column named in a filter is not a new axis, so the filters are taken out first.
+    found = parse_filters(req, columns, current, thresholds=_CUT_OFFS if volcano else "")
+    req.settle(found.rest)
+    out = _choose(req, swaps, columns, current, found.rules)
+    told = _left_out_notes(out["kind"], _wanted(out["kind"], req, current)) if out.get("kind") else []
+    if not current:  # a value may be in several columns, and the ones on the chart come first
+        req.settle(whole)
+        found = parse_filters(req, columns, out, thresholds=_CUT_OFFS if volcano else "")
+    told += found.notes
+    if found.rules or found.clear:
+        out["filters"] = merge_filters([] if found.clear else current.get("filters") or [], found.rules or [])
+    if found.unread:
+        told.append("offline demo: filtering in natural language could not be fully parsed; use the Filter panel or configure an AI model.")
     if current:
-        kind = kind or current.get("kind")
-        label = _label_column(req)
-        asked = _columns(kind, req, columns, current, label)
-        if kind != current.get("kind"):
-            out = _new_kind(current, _new_spec(req, columns, kind), req, columns, asked)
-        elif parse_filters(req.plain, columns, current)[0]:
-            out = dict(current)  # a column named in a filter is not a new axis
-        else:
-            out = current | asked
-        settings = _settings(kind, req, current)
-        out.update(settings | _look(req, current))
-        if isinstance(out.get("guessed"), dict):  # what the sentence names is no longer a guess
-            out["guessed"] = {k: v for k, v in out["guessed"].items() if k not in asked and k not in settings}
-        if label:
-            out["label"] = label
-        # A title written for one column would be wrong on another.
-        for axis in ("x", "y"):
-            if current.get(f"{axis}label") and out.get(axis) != current.get(axis):
-                out[f"{axis}label"] = ""
-        out.update(req.labels)
-    else:
-        out = _new_spec(req, columns, kind)
-        out.update(_look(req, {}))
-    # "label the top 5" names points; it does not leave five rows.
-    parsed, unparsed = parse_filters(re.sub(TOP_LABELS, " ", req.plain, flags=re.IGNORECASE), columns, out)
-    if parsed is not None:
-        out["filters"] = parsed
-    elif unparsed:
-        notes.append("offline demo: filtering in natural language could not be fully parsed; use the Filter panel or configure an AI model.")
-    if not current:
-        return out
-    names = {c["name"] for c in columns}
-    out.update({key: None for key in ("x", "group", "label") if out.get(key) and out[key] not in names})
-    if isinstance(out.get("y"), list):
-        out["y"] = [c for c in out["y"] if c in names]
-    if not unparsed and all((out.get(k) or None) == (current.get(k) or None) for k in {*out, *current} - {"guessed"}):
-        notes.append(
-            "offline demo: the chart was not changed. Either it already looks like that, or the sentence was not understood. The text rules know chart types, "
-            "columns for the axes and groups, titles, error bars, significance, fitted curves, log axes, greyscale and colour-blind safe colours, "
-            "line width, text size, a size in mm, and filters."
-        )
+        names = {c["name"] for c in columns}
+        out.update({key: None for key in ("x", "group", "label") if out.get(key) and out[key] not in names})
+        if isinstance(out.get("y"), list):
+            out["y"] = [c for c in out["y"] if c in names]
+        if not told and all((out.get(k) or None) == (current.get(k) or None) for k in {*out, *current} - {"guessed"}):
+            told.append(
+                "offline demo: the chart was not changed. Either it already looks like that, or the sentence was not understood. The text rules know chart types, "
+                "columns for the axes and groups, titles, error bars, significance, fitted curves, log axes, greyscale and colour-blind safe colours, "
+                "line width, text size, a size in mm, and filters."
+            )
+    if notes is not None:
+        notes += told
     return out

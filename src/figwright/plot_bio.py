@@ -13,6 +13,7 @@ from typing import Any
 from .biostats import fixed, number, p_text
 from .plot_bio_columns import survival_columns, tag
 from .plot_bio_draw import draw
+from .plot_bio_time import other_time
 from .plot_effect_columns import dose_columns, forest_columns, is_ratio
 from .plot_filters import PlotError
 
@@ -63,6 +64,7 @@ def resolve(kind: str, spec: dict, df, chosen: tuple, numeric: list[str]) -> tup
     if kind == "survival":
         x, y, group, found = survival_columns(df, x, ys, group, open_group, numeric, wanted)
         ys = [y]
+        found["time_rest"] = other_time(df, x, y, group, found["coding"], numeric)
         no_band = "error" in spec and error in ("none", "false", "0", "no", "off")
         options.update(found, stats=_switch(spec, "stats"), at_risk=_switch(spec, "at_risk"), error=None if no_band else "ci95")
     elif kind == "dose":

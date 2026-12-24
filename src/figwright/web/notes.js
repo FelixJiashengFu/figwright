@@ -32,6 +32,8 @@ const RULES = [
   [/^(.+): the count (\d+) has no name\.$/, (m) => `${PRISMA_ROWS[m[1]] || m[1]}：${m[2]} 没有写名称。`],
   [/^(.+): (\d+) rows were given and the figure holds (\d+)\. Combine the smaller ones\.$/, (m) =>
     `${PRISMA_ROWS[m[1]] || m[1]}：给了 ${m[2]} 行，图里最多放 ${m[3]} 行，请合并较小的几项。`],
+  [/^(?:check: )?(.+): the counts add up to ([\d,]+), but ([\d,]+) was given as the total\.$/, (m) =>
+    `${PRISMA_ROWS[m[1]] || m[1]}：各项加起来是 ${m[2]}，填的总数是 ${m[3]}。`],
   [/^A name longer than (\d+) characters was shortened: (.*)$/, (m) => `名称超过 ${m[1]} 个字符，已截短：${m[2]}`],
   [/^offline demo: filtering in natural language could not be fully parsed/, () => '离线演示：未能解析自然语言中的筛选条件，请在右侧「数据筛选」中设置，或配置 AI 模型。'],
   [/^Pie chart category totals cannot be negative/, () => '饼图中各类别的总和不能为负。'],
@@ -50,7 +52,7 @@ const RULES = [
   [/^Connector '(.+?)' runs across '(.+?)'\.$/, (m) => `连线 ${m[1]} 压过了「${m[2]}」。`],
   [/^This PDF holds a bitmap\./, () => '这个 PDF 里是位图。要矢量 PDF，用导出框里的「打印成矢量 PDF」，或者直接导出 SVG。'],
   [/^a connector with an unusual route was drawn as a free line/, () => '有一条走法特别的连线被画成了自由线条：形状保留，但挪动方框时它不会跟着走'],
-  [/^traced at (\d+) x (\d+) px \(the original is (\d+) x (\d+)\)/, (m) => `按 ${m[1]}×${m[2]} 描的（原图 ${m[3]}×${m[4]}），要更细可以调高上限`],
+  [/^traced at (\d+) x (\d+) px \(the original is (\d+) x (\d+)\)/, (m) => `按 ${m[1]}×${m[2]} 描的（原图 ${m[3]}×${m[4]}）`],
   [/^text in the image becomes outlines, not editable text/, () => '图里的文字会变成轮廓，不再是可编辑文字；要保留文字请重新打一遍'],
   [/^this image has gradients or photographic detail/, () => '这张图有渐变或照片细节，描出来会有色块感；描图更适合线稿、图标和纯色示意图'],
   [/^transparent areas were kept transparent$/, () => '透明的地方保持透明'],
@@ -66,7 +68,7 @@ const RULES = [
   [/^the table has (\d+) rows/, (m) => `表里有 ${m[1]} 行，大约两万行以内画图还很快`],
   [/^procedural placeholder/, () => '这是程序生成的占位图形，不是模型画的'],
   [/^(\d+) value\(s\) are zero or negative and cannot be drawn on a log ([xy]) axis/, (m) => `有 ${m[1]} 个值是 0 或负数，${m[2] === 'y' ? '纵' : '横'}轴取对数后画不出来，这些点没有出现在图里`],
-  [/^There is no column called '(.+?)' in this table, so the chart was drawn with another one; the columns are: (.+)$/, (m) => `表里没有「${m[1]}」这一列，图是用别的列画的；可用的列：${m[2]}`],
+  [/^There is no column called '(.+?)' in this table, so the chart was drawn without it or with another one; the columns are: (.+)$/, (m) => `表里没有「${m[1]}」这一列，图里没有用它，或改用了别的列；可用的列：${m[2]}`],
   // Image lab (raster.py) clean-up steps.
   [/^noise reduction \(non-local means, strength ([\d.]+)\)$/, (m) => `去噪（非局部均值，强度 ${m[1]}）`],
   [/^local contrast \(CLAHE, strength ([\d.]+)\)$/, (m) => `局部对比度增强（CLAHE，强度 ${m[1]}）`],
@@ -91,8 +93,8 @@ const RULES = [
   [/^Shapiro-Wilk suggests non-normal data in: (.+)\. Consider the non-parametric test\.$/, (m) => `Shapiro-Wilk 检验提示以下分组数据可能不是正态分布：${m[1]}，可考虑改用非参数检验。`],
   [/^The overall test could not be run \((.+)\)\.$/, (m) => `整体检验未能执行（${m[1]}）。`],
   [/^Tukey HSD could not be run \((.+)\)\.$/, (m) => `Tukey HSD 检验未能执行（${m[1]}）。`],
-  // The PRISMA arithmetic, once the lines above have not matched.
-  [/^check: ([\s\S]+)$/, (m, part) => `对账：${part(m[1])}`],
+  // A report of a template builder: the mark for the command line goes, and the report has its own line below.
+  [/^check: ([\s\S]+)$/, (m) => say(m[1])],
   ...ENGINE_RULES,
   ...AI_RULES,
 ];

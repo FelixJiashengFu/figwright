@@ -45,6 +45,8 @@ TOPICS = {
     "dose": rf"{_DOSE}|(?<![a-z0-9])4\s*-?pl(?![a-z])|四参数|(?:fit|estimat|calculat|comput|determin|拟合|计算|估计|求).{{0,16}}(?:ic|ec)50|(?:ic|ec)50.{{0,6}}(?:fit|拟合)",
     "forest": r"meta[\s‐-―-]?analy[sz]\w*|meta\s*分析|荟萃",
 }
+# The same for words that may be column names as well. A column called IC50 holds fitted values already, so it is no request to fit them.
+_PHRASES = {"dose": _DOSE}
 # Words that only mean one of these charts when the table has the columns for it.
 _BARE = {
     "survival": word("survival|pfs|dfs|rfs") + "|生存|存活|无进展|删失",
@@ -57,11 +59,15 @@ _SHAPES = {
     "line": word("lines?") + "|折线|曲线",
     "bar": word("bars?") + "|柱子?",
 }
+_PERIODS = r"(?:time|days?|weeks?|hours?|months?|years?|minutes?)(?![a-z])"
+_COURSE = r"(?<![a-z])time[\s-]*(?:course|series)(?![a-z])|时间(?:进程|序列|历程)|时程|随着?\s*(?:时间|天数|日期|周数|月份|小时)"
+_OVER_TIME = rf"{_COURSE}|(?<![a-z])(?:over|through|against|vs\.?|versus)\s+(?:the\s+)?(?:{_PERIODS}|时间|天数|日期|周数|月份|小时)"
+_TIME_NAME = r"(?<![a-z])(?:time(?:[\s_-]?points?)?|days?|dates?|weeks?|hours?|hrs?|months?|years?|minutes?)(?![a-z])|时间|天数|日期|周数|月份|小时"
 # What somebody wants to see, rather than a shape.
 _AIMS = {
     "hist": word("distributions?") + "|分布",
     "scatter": r"(?<![a-z])(?:correlat|regress)\w*|相关|回归",
-    "line": word(r"trends?|time[\s-]?(?:course|series)") + "|趋势|随时间",
+    "line": word("trends?") + f"|趋势|{_OVER_TIME}",
 }
 _NOT_A_KIND = rf"error\s*-?\s*bars?|(?:colou?r|scale)\s*-?bars?(?!{_NOUN})|误差(?:棒|线|条|柱)|line\s*-?\s*(?:widths?|styles?|types?|weights?|thickness)|线(?:条|宽|型)"
 TREND_LINE = r"(?:trend|fit(?:ted|ting)?)\s*-?lines?|趋势线|拟合(?:曲|直)?线"
@@ -71,8 +77,10 @@ _ASK = (
     r"\s*(?:一?[个张幅]|简单的?|普通的?|(?:an?|some|simple)(?![a-z]))?\s*"
 )
 _END = rf"(?=\s*(?:{MARK}|图|表示|显示|呈现|展示|来|并|加|和|吧|的?形式|(?:with|by|of|for|and|plus|instead|only|showing|please)\b|[,.:!?，。：、！？]|$))"
-_EVENT = r"event|status|dead|death|died|cens|relaps|recur|progress|事件|状态|结局|死亡|删失|复发|进展"
+EVENT = r"event|status|dead|death|died|cens|relaps|recur|progress|事件|状态|结局|死亡|删失|复发|进展"
 AMOUNT = r"dose|conc|剂量|浓度"
+# A column of survival times by its whole name. A box plot of it would take the censored times for deaths.
+_SURVIVAL_TIME = r"^\s*(?:(?:overall|progression[\s_-]?free|disease[\s_-]?free|event[\s_-]?free)[\s_-]*)?(?:survival|os|pfs|dfs|rfs|efs)(?:[\s_-]*(?:time|days?|weeks?|months?|years?))?\s*(?:[(（\[].*)?$|^\s*(?:总|无进展|无病)?(?:生存|存活)(?:时间|期|天数|月数|年数)?\s*(?:[(（\[].*)?$"
 
 
 def number_columns(columns: list[dict]) -> list[str]:
@@ -83,7 +91,7 @@ def _fits(kind: str, columns: list[dict]) -> bool:
     """Whether the table has the columns a survival or dose-response chart needs, going by their names."""
     numbers = number_columns(columns)
     if kind == "survival":
-        event = next((c["name"] for c in columns if int(c.get("unique") or 0) == 2 and has(_EVENT, c["name"])), None)
+        event = next((c["name"] for c in columns if int(c.get("unique") or 0) == 2 and has(EVENT, c["name"])), None)
         return bool(event) and any(c != event for c in numbers)
     return len(numbers) > 1 and any(has(AMOUNT, c) for c in numbers)
 
@@ -91,6 +99,31 @@ def _fits(kind: str, columns: list[dict]) -> bool:
 def _named(text: str) -> str | None:
     hits = [(m.start(), -len(m.group()), kind) for kind, words in _NAMES.items() if (m := has(words, text))]
     return min(hits)[2] if hits else None
+
+
+def _says(req: Request, words: str, clause: str, ask: str = "") -> bool:
+    """Whether ``clause`` holds ``words`` (after ``ask``) and does not refuse them.
+
+    The column names are written out for this, because "dose response" may be two
+    columns. Words that lie within a single column name are only that name.
+    """
+    text, spans = req.spelled(clause)
+    found = re.finditer(rf"{ask}(?P<words>{words})", text, re.IGNORECASE)
+    return any(not any(a <= m.start("words") and m.end() <= b for a, b, _ in spans) for m in found) and not refused(words, text)
+
+
+def time_column(req: Request, columns: list[dict]) -> str | None:
+    """The column a "time course" or "over the weeks" runs along: the one in those words, or else the first with such a name."""
+    for clause in req.clauses:
+        text, spans = req.spelled(clause)
+        if m := has(_OVER_TIME, text):
+            inside = [i for a, b, i in spans if a < m.end() and b > m.start()]
+            return req.names[inside[0]] if inside else next((c["name"] for c in columns if has(_TIME_NAME, c["name"]) and c.get("unique") != 1), None)
+    return None
+
+
+def is_time(name: str | None) -> bool:
+    return bool(name and has(_TIME_NAME, name))
 
 
 def kind_of(req: Request, columns: list[dict], current: str | None = None) -> str | None:
@@ -107,15 +140,16 @@ def kind_of(req: Request, columns: list[dict], current: str | None = None) -> st
         kind = _named(parts[-1]) or (None if current and len(parts) > 1 else _named(clause))
         if kind:
             return kind
-    said = " , ".join(clauses)
-    kind = next((k for k, words in TOPICS.items() if any(has(words, c) and not refused(words, c) for c in clauses)), None)
+    kind = next((k for k, words in TOPICS.items() if any((has(words, c) and not refused(words, c)) or _says(req, _PHRASES.get(k, words), c) for c in clauses)), None)
     if kind:
         return kind
     if not current:
-        said = re.sub(MARK, " ", said)
-        bare = next((k for k, words in _BARE.items() if has(words, said) and _fits(k, columns)), None)
+        bare = next((k for k, words in _BARE.items() if _fits(k, columns) and any(_says(req, words, c) for c in clauses)), None)
+        times = [c for c in req.columns(req.said) if c in number_columns(columns)]
+        if not bare and len(times) == 1 and has(_SURVIVAL_TIME, times[0]) and "%" not in times[0] and _fits("survival", columns):
+            bare = "survival"
         shapes = {k: "|".join(w for w in (_SHAPES.get(k), _AIMS.get(k)) if w) for k in ("box", "hist", "scatter", "line", "bar")}
-        return bare or next((k for k, words in shapes.items() if has(words, said)), None)
+        return bare or next((k for k, words in shapes.items() if any(_says(req, words, c) for c in clauses)), None)
     clauses = [re.sub(TREND_LINE, " ", c, flags=re.IGNORECASE) for c in clauses]
     for kind, words in [*_SHAPES.items(), *_BARE.items()]:
         if kind == "line" and current in BIO:
@@ -124,4 +158,5 @@ def kind_of(req: Request, columns: list[dict], current: str | None = None) -> st
         if any(has(asked, c) for c in clauses) and (kind not in _BARE or _fits(kind, columns)):
             return kind
     see = r"(?:画|看|显示|展示|绘制|(?<![a-z])(?:show|plot|draw|see|display)(?![a-z])).{0,16}?" if current in BIO else ""
-    return next((k for k, words in _AIMS.items() if any(has(rf"{see}(?:{words})", c) and not refused(words, c) for c in clauses)), None)
+    aims = _AIMS | {"line": _AIMS["line"].replace(_OVER_TIME, _COURSE)} if current in BIO else _AIMS  # survival is always over time
+    return next((k for k, words in aims.items() if any(_says(req, words, c, see) for c in clauses)), None)

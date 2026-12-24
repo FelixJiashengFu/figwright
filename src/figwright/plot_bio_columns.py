@@ -15,7 +15,7 @@ from .plot_filters import PlotError, _format_value, is_number
 
 MAX_GROUPS = 8
 _MAX_STATES = 12  # more distinct values than this are measurements, not states
-_NOT_FILLED = {"", "na", "n/a", "nan", "<na>", "#n/a", "null"}
+_NOT_FILLED = {"", "na", "n/a", "nan", "<na>", "#n/a", "null", "--", "'--"}
 
 
 # --------------------------------------------------------------------- names of columns
@@ -71,13 +71,14 @@ _END_POINTS = {
     "ttp": words("ttp"), "mfs": words("mfs|dmfs|metastasis free", "无转移"),
 }
 _ANY_END_POINT = words("os|pfs|pfi|dfs|dfi|rfs|efs|dss|css|ttp|mfs|dmfs")
-_CENSOR_NAME = words(r"cens\w*", "删失|截尾")
+_CENSOR_NAME = words(r"cens\w*|cnsr\w*", "删失|截尾")
+_CDISC_CENSOR = re.compile(r"\s*cnsr\s*", re.IGNORECASE)  # the one name with a definition: 0 is the event, other numbers say why a row is censored
 _ALIVE_NAME = re.compile(r"^(?:is |was )?(?:alive|survived|living)$|^(?:是否)?(?:存活|生存|健在|在世)$")
 _EITHER_WAY = words(r"surviv\w*|vital", "生存|存活")  # 1 could mean alive as well as dead
 _EVENT_NAMES = (
-    re.compile(r"^(?:event|status|state|death|died|dead|cens\w*|outcome|fustat|vital(?: status)?|relapsed?|progression|recurrence|e|d|delta)$"
+    re.compile(r"^(?:event|status|state|death|died|dead|cens\w*|cnsr|outcome|fustat|vital(?: status)?|relapsed?|progression|recurrence|e|d|delta)$"
                r"|^(?:生存状态|存活状态|事件|事件状态|终点事件|结局|转归|状态|死亡|是否死亡|删失|复发|是否复发)$"),
-    words(r"event|dead|death|died|deceased|mortality|cens\w*|relapse\w*|recur\w*|progress\w*|vital|os|pfs|pfi|dfs|dfi|rfs|efs|dss|ttp|mfs|dmfs",
+    words(r"event|dead|death|died|deceased|mortality|cens\w*|cnsr\w*|relapse\w*|recur\w*|progress\w*|vital|os|pfs|pfi|dfs|dfi|rfs|efs|dss|ttp|mfs|dmfs",
            "事件|死亡|删失|截尾|复发|进展|结局|转归|生存状态|存活状态|终点"),
     re.compile(r"(?:patient|disease|follow ?-?up|last|current|survival) (?:status|state)|(?:病人|患者|随访|疾病|末次|目前).*(?:状态|情况)|是否(?:存活|生存|健在|在世)|^(?:alive|survived)$"),
 )
@@ -113,7 +114,11 @@ def _is_event(label: str) -> bool | None:
 def read_states(name: str, labels: list[str]) -> dict | None:
     """Sort the labels of an event column into ``event`` and ``censored``; None when that is not clear."""
     low = {v.lower() for v in labels}
-    if low and low <= {"1", "2"} and "2" in low:
+    if _CDISC_CENSOR.fullmatch(name) and labels and all(v.isdecimal() for v in labels):
+        if "0" not in low and len(low) > 1:
+            return None
+        codes = [v == "0" for v in labels]
+    elif low and low <= {"1", "2"} and "2" in low:
         if "是否" in name:  # a questionnaire writes 1 for yes and 2 for no, a trial often 2 for the event
             return None
         codes = [v == "2" for v in labels]
@@ -133,6 +138,8 @@ def coding_note(name: str, coding: dict, chosen: str | None) -> str | None:
     labels = {v.lower() for v in event + rest}
     if chosen:
         return f"in {tag(name)}, {_listed([chosen])} is the event and every other value counts as censored: {_listed(rest)}" if len(rest) > 1 else None
+    if _CDISC_CENSOR.fullmatch(name) and all(v.isdecimal() for v in labels):
+        return f"in {tag(name)}, 0 was read as the event and every other number as censored, which is how CDISC defines this column; if 1 means the event in your table, choose 1 as the event value"
     if labels <= {"1", "2"} and event == ["2"]:
         return f"{tag(name)} is coded 1 and 2; 2 was read as the event and 1 as censored"
     if labels <= {"0", "1"} and says(_CENSOR_NAME, name):
@@ -197,7 +204,7 @@ _SURVIVAL_NEEDS = "A survival plot needs a follow-up time column and an event co
 _TIME_NAMES = (
     re.compile(r"^(?:(?:os|pfs|pfi|dfs|dfi|rfs|efs|dss|css|ttp|mfs|dmfs|survival|follow ?-?up|event) ?)?(?:time|months?|weeks?|days?|years?|duration)?$|^futime$"
                r"|(?:生存|随访|观察|缓解|无进展|无病)(?:时间|期)|^时间"),
-    words(r"time|follow ?-?up|fup|surviv\w*|duration|os|pfs|pfi|dfs|dfi|rfs|efs|dss|css|ttp|ttr|mfs|dmfs|tte", "时间|随访|生存|病程"),
+    words(r"time|aval|follow ?-?up|fup|surviv\w*|duration|os|pfs|pfi|dfs|dfi|rfs|efs|dss|css|ttp|ttr|mfs|dmfs|tte", "时间|随访|生存|病程"),
     words("months?|mos?|weeks?|wks?|days?|years?|yrs?|hours?|hrs?|t", "月|周|天|日|年|小时"),
 )
 NOT_TIME = words(
@@ -263,10 +270,10 @@ def survival_columns(df, x: str | None, ys: list[str], group: str | None, open_g
     return x, y, group, {"event_value": event_value, "coding": coding, "crowded": crowded}
 
 # --------------------------------------------------------------------------- the groups
-_ARMS = words(r"arms?|groups?|treat\w*|trt|therap\w*|cohort|regimen|intervention|randomi\w*|drug", "分组|组别|治疗|处理|干预|方案|用药|队列|^组$")
+_ARMS = words(r"arms?|armcd|groups?|treat\w*|trt(?:\d\d)?[pa]?n?|therap\w*|cohort|regimen|intervention|randomi\w*|drug", "分组|组别|治疗|处理|干预|方案|用药|队列|^组$")
 _SEX = words("sex|gender", "性别")
 _NOT_GROUP = words(r"id|date|time|duration|cycles?|dose|respon\w*|age|rep\w*|plate|well|batch|experiment|run|name|cause",
-                    "编号|姓名|日期|时间|周期|剂量|疗效|次数|年龄|重复|板|孔|批次|住院号|原因")
+                    "编号|姓名|日期|时间|周期|剂量|疗效|次数|年龄|重[复複]|平行|板|孔|批次|住院号|原因")
 
 
 def group_column(df, numeric: list[str], skip: tuple, names: re.Pattern) -> tuple[str | None, str | None]:

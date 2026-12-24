@@ -78,7 +78,7 @@ the Charts page. [Data and commands](../examples/README.md#survival-dose-respons
 
 | Setting | Effect |
 | --- | --- |
-| Event column | `1/0`, `1/2`, `true/false`, `yes/no`, `dead/alive`, `死亡/删失`, `已故/健在` and similar words are recognised. With 1 and 2, the larger value is the event. The coding is read from the whole table before any filter, and a note states it. Other values have to be chosen in `event_value`. |
+| Event column | `1/0`, `1/2`, `true/false`, `yes/no`, `dead/alive`, `死亡/删失`, `已故/健在` and similar words are recognised. With 1 and 2, the larger value is the event. The coding is read from the whole table before any filter, and a note states it. A column named CNSR is read as CDISC defines it: 0 is the event, any other number is censored. Other values have to be chosen in `event_value`. |
 | `event_value` | States which value means that the event happened. Use it when the coding is the other way round. |
 | `at_risk` | The number at risk under the axis. On by default. |
 | `stats` | Log-rank test, and the hazard ratio for two groups. On by default. |
@@ -93,7 +93,9 @@ the table, which is the reference. The median is the first time at which the
 curve is at or below 50%, or the middle of the step when the curve is flat at
 exactly 50%. A group in which nobody was still followed at the first event is
 left out of the log-rank test, and a note names it. Rows without a time, an event status or a group are
-left out, and the count is reported.
+left out, and the count is reported. When one time column is filled in only for
+the events and another only for the censored rows (`days_to_death` and
+`days_to_last_follow_up`), the two are combined and a note says so.
 
 ### Dose-response (`dose`)
 
@@ -101,7 +103,8 @@ The curve is `bottom + (top − bottom) / (1 + (EC50 / dose)^Hill)`, fitted by
 least squares to every observation. The confidence interval of the EC50 is
 computed on the log scale. A falling curve is labelled IC50.
 
-- Enter doses in ordinary units. Log-transformed doses are refused.
+- Enter doses in ordinary units. Log-transformed doses are refused, also when
+  only the column name says so (`logM`, `log dose`, `对数浓度`).
 - A zero dose is drawn to the left of a break in the axis and takes part in
   the fit.
 - An EC50 is printed only when the tested doses cover at least 70% of the way
@@ -109,7 +112,9 @@ computed on the log scale. A falling curve is labelled IC50.
   an EC50 at or beyond either end of the doses fits significantly worse.
   Otherwise a note says why.
 - Replicates may stand in columns beside each other (`CmpdA_1`, `CmpdA_2`,
-  `CmpdB_1`). Columns with the same stem are fitted together.
+  `CmpdB_1`, `CmpdB_2`). Columns with the same stem are fitted together. So are
+  columns such as `复孔1`, `Rep 1` or `OD1`, `OD2`, `OD3`. Numbers that do not
+  count up from 1 (`OD450`, `OD630`, or 24, 48 and 72 h) keep the columns apart.
 - The EC50 is relative: halfway between the fitted plateaus. It differs from
   the dose that gives 50% of the control when the lower plateau is not zero.
 

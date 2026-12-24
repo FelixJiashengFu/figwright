@@ -13,13 +13,14 @@ const words = (list) => new RegExp(`(^|[^a-z])(${list})([^a-z]|$)`, 'i');
 const either = (latin, chinese) => (name) => words(latin).test(name) || new RegExp(chinese).test(name);
 const named = {
   id: either('id|ids|mrn|no|number|patients?|subjects?|participants?|sample ?id|case ?no', '编号|序号|住院号|病历号|病案号|门诊号|登记号|身份证|姓名|受试者|患者$|病人$'),
-  event: either('events?|status|state|dead|death|died|censor(ed|ing)?|relapsed?|progress(ed|ion)?', '事件|状态|结局|死亡|删失|复发|进展'),
-  time: either('time|follow[ _-]?up|survival|os|pfs|dfs|rfs|efs', '时间|随访|生存期'),
+  event: either('events?|status|state|dead|death|died|censor(ed|ing)?|cnsr|relapsed?|progress(ed|ion)?', '事件|状态|结局|死亡|删失|复发|进展'),
+  time: either('time|aval|follow[ _-]?up|survival|os|pfs|dfs|rfs|efs', '时间|随访|生存期'),
   unit: either('months?|weeks?|days?|years?', '月数|周数|天数|年数'),
   age: either('age|birth|born', '年龄|出生'),
   group: either('groups?|arms?|treatments?|treated|therapy|regimen', '组别|分组|治疗|处理|方案|^组$'),
   dose: either('doses?|conc|concentrations?', '剂量|浓度'),
   response: either('responses?|viability|inhibition|activity|signal|survival|percent', '反应|响应|活性|活力|抑制|存活率|%'),
+  replicate: either('(od|abs|absorbance|rfu|rlu|rep|repeat|replicate|well|plate)[ _.-]?\\d+', '[复複副]孔|平行|重[复複]|吸光|荧光|发光|第\\s*\\d+\\s*次'),
   estimate: either('or|rr|hr|irr|smd|md|es|estimate|effect|ratio', '估计|效应|比值比|风险比|危险比|相对危险度'),
   low: either('low|lower|lcl|lo|lb', '下限'),
   high: either('high|upper|ucl|hi|ub', '上限'),
@@ -99,7 +100,12 @@ export function startChart(table) {
   const dose = find(numbers, 'dose');
   if (dose && dose.unique >= 4 && !numbers.some((c) => (named.time(c.name) || named.unit(c.name)) && !named.age(c.name) && !named.response(c.name))) {
     const rest = numbers.filter((c) => c !== dose);
-    const response = find(rest, 'response') || (rest.length === 1 ? rest[0] : null);
+    const responses = rest.filter((c) => named.response(c.name));
+    // Several readings of one thing: the server fits them together, and says which columns it took.
+    if (responses.length > 1 || (!responses.length && rest.length > 1 && rest.some((c) => named.replicate(c.name)))) {
+      return { spec: { kind: 'dose', x: dose.name }, why: { kind: 'dose', columns: [dose.name] } };
+    }
+    const response = responses[0] || (rest.length === 1 ? rest[0] : null);
     if (response) {
       return { spec: { kind: 'dose', x: dose.name, y: [response.name] }, why: { kind: 'dose', columns: [dose.name, response.name] } };
     }

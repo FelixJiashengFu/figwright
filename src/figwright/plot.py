@@ -27,12 +27,13 @@ from .plot_filters import (
     PlotError,
     apply_filters,
     describe_filter,
-    filter_options,  # noqa: F401 - used as plot.filter_options
+    filter_options,
     is_number,
     normalize_filters,
     parse_filter_expr,  # noqa: F401 - used as plot.parse_filter_expr
 )
-from .table_header import LOOK, find_header, footnotes, left_out, text_rows
+from .plot_footnotes import count_footnotes
+from .table_header import LOOK, find_header, left_out, text_rows
 from .themes import get_theme, label_color
 
 KINDS = ("bar", "line", "scatter", "box", "violin", "hist", "heatmap", "pie", "volcano", "survival", "dose", "forest")
@@ -122,6 +123,8 @@ def read_table(filename: str, data: bytes, sheet: str | int | None = None, heade
     if len(data) > MAX_BYTES:
         raise PlotError("The table is larger than 20 MB. Plot a summary or a subset instead.")
     name = (filename or "").lower()
+    rows: list[list] = []
+    at: int | None = None  # some formats have no header row
     try:
         if name.endswith((".xlsx", ".xlsm")):
             _check_xlsx_zip(data)
@@ -130,27 +133,35 @@ def read_table(filename: str, data: bytes, sheet: str | int | None = None, heade
                 top = pd.read_excel(book, header=None, nrows=max(LOOK, header or 0), **options)
                 rows = top.astype(object).where(top.notna(), None).to_numpy(dtype=object).tolist()
                 at = _header_at(rows, header)
-                df = _clean(pd.read_excel(book, header=at, nrows=MAX_ROWS + 1, **options))
+                df = pd.read_excel(book, header=at, nrows=MAX_ROWS + 1, **options)
         elif name.endswith(".xls"):
             raise PlotError("Old .xls files are not supported; save the workbook as .xlsx or CSV.")
         elif name.endswith(".json"):
-            return _clean(pd.read_json(io.BytesIO(data))), {"header_row": None, "notes": []}
+            df = pd.read_json(io.BytesIO(data))
         else:
             text = decode_text(data)
-            if "\x00" in text or text.lstrip().startswith("|"):
-                return parse_text_table(text), {"header_row": None, "notes": []}
-            found = text_rows(text, max(LOOK, header or 0))
-            rows = [row for _start, row in found]
-            at = _header_at(rows, header)
-            df = parse_text_table(text[found[at][0]:] if at else text)
+            if "\x00" not in text and not text.lstrip().startswith("|"):
+                found = text_rows(text, max(LOOK, header or 0))
+                rows = [row for _start, row in found]
+                at = _header_at(rows, header)
+                text = text[found[at][0]:] if at else text
+            df = parse_text_table(text)
+        df, dropped = _without_footnotes(df, bool(at))
+        df = _clean(df)
     except PlotError:
         raise
     except Exception as exc:
         raise PlotError(f"The table could not be read ({type(exc).__name__}: {str(exc)[:160]}).") from exc
-    dropped = footnotes(df) if at else 0
-    if dropped:
-        df = _clean(df.iloc[:-dropped])
-    return df, {"header_row": at + 1, "notes": left_out(rows, at, dropped)}
+    return df, {"header_row": None if at is None else at + 1, "notes": left_out(rows, at or 0, dropped)}
+
+
+def _without_footnotes(df, below_a_title: bool) -> tuple[Any, int]:
+    """Before the columns are read: one line of text at the end would make text of all the numbers above it."""
+    if len(df) > MAX_ROWS:
+        return df, 0  # _clean refuses it, also when a few of the rows are empty
+    df = df.dropna(how="all")
+    dropped = count_footnotes(df, below_a_title)
+    return (df.iloc[:-dropped].infer_objects() if dropped else df), dropped
 
 
 def _header_at(rows: list[list], header: int | None) -> int:
@@ -280,8 +291,8 @@ def _clean(df):
             # Convert only homogeneous numeric text. Keep mixed data and literal labels.
             present = df[c].notna()
             as_text = df[c].astype(object).where(present, "").astype(str).str.strip()
-            filled = present & (as_text != "")
-            observed = filled & ~as_text.str.lower().isin({"na", "n/a", "nan", "<na>", "#n/a", "null"})
+            filled = present & ~as_text.isin(["", "'--"])  # '-- is an empty cell in the clinical tables of the GDC
+            observed = filled & ~as_text.str.lower().isin({"na", "n/a", "nan", "<na>", "#n/a", "null", "--"})
             values = as_text.str.removesuffix("%") if observed.any() and as_text[observed].str.endswith("%").all() else as_text
             thousands = values.str.fullmatch(r"[+-]?\d{1,3}(?:,\d{3})+(?:\.\d+)?")
             num = pd.to_numeric(values.mask(thousands, values.str.replace(",", "", regex=False)), errors="coerce")
@@ -297,13 +308,20 @@ def _clean(df):
     return df.reset_index(drop=True)
 
 
-def describe(df) -> list[dict]:
-    """Column summary for the UI and for the spec-writing model (a few example values, never the whole table)."""
+def describe(df, values: bool = False) -> list[dict]:
+    """Column summary for the UI and for the spec-writing model (a few example values, never the whole table).
+
+    ``values`` adds every value of a column that has few of them. That is for the offline text rules,
+    which run on this computer; generate.py sends a model the examples only.
+    """
     out = []
+    known = filter_options(df) if values else {}
     for c in df.columns:
         s = df[c].dropna()
-        examples = [(round(float(v), 4) if is_number(df[c]) else str(v)[:40]) for v in s.head(4).tolist()]
+        examples = [(round(float(v), 4) if is_number(df[c]) else str(v)[:40]) for v in s.drop_duplicates().head(4).tolist()]
         out.append({"name": c, "type": "number" if is_number(df[c]) else "text", "unique": int(s.nunique()), "rows": len(s), "examples": examples})
+        if "values" in known.get(c, {}):
+            out[-1]["values"] = known[c]["values"]
     return out
 
 
@@ -439,7 +457,7 @@ def normalize_spec(spec: Any, df) -> dict:
     error = str(spec.get("error") or "none").lower() if "error" in spec else ("sem" if kind in ("bar", "line") else "none")
     palette = str(spec.get("palette") or "theme").lower()
     test = str(spec.get("test") or "parametric").lower()
-    filters = normalize_filters(spec.get("filters"), col, numeric)
+    filters = normalize_filters(spec.get("filters"), col, numeric, cols)
     return {
         "kind": kind,
         "x": x,
@@ -963,7 +981,7 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
             info["stats"] = res
             _brackets(ax, positions, tops, res["comparisons"], ink, fs)
         elif spec["stats"]:
-            info["stats"] = {"notes": ["Statistical brackets are drawn for a single series only; remove the grouping to compare categories."], "groups": [], "comparisons": [], "omnibus": None, "test": ""}
+            info["stats"] = {"notes": ["Statistical brackets are drawn for a single series only; choose one Y column and no group to compare the categories."], "groups": [], "comparisons": [], "omnibus": None, "test": ""}
         if kind == "bar" and spec["error"]:
             info["error"] = spec["error"]
 
@@ -1113,6 +1131,7 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
         dropped = int((~ok).sum())
         if dropped:
             info["dropped"] = dropped
+            info.setdefault("notes", []).append(f"Rows left out of the volcano plot: {dropped}. Each needs a p-value above 0 and at most 1, and a finite fold change.")
         p, fc = p[ok], fc[ok]
         logp = -np.log10(p)
         sig = p < spec["p_threshold"]
@@ -1217,7 +1236,7 @@ def render_plot(df, spec: dict, theme: str | None = None, fmt: str = "svg", dpi:
         )
     for name in spec.get("unknown") or []:
         info.setdefault("notes", []).append(
-            f"There is no column called '{name}' in this table, so the chart was drawn with another one; the columns are: {', '.join(str(c) for c in df.columns)}"
+            f"There is no column called '{name}' in this table, so the chart was drawn without it or with another one; the columns are: {', '.join(str(c) for c in df.columns)}"
         )
     info["spec"] = spec
     if bitmap:

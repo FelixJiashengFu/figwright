@@ -13,6 +13,9 @@ from dataclasses import dataclass, field
 # Column number i is written as chr(_FIRST + i), from the private-use area.
 _FIRST = 0xE000
 MARK = "[\ue000-\uf8ff]"
+_MENTION = 0xF0000  # while the names are being found, every mention has a character of its own
+# "横轴=组别 纵轴=血糖" puts a column on the axis; "y轴改成 体重 (g)" writes a new axis title.
+_A_COLUMN = rf"^{MARK}\s*(?:$|(?<=\s)(?:[xy](?![a-z])|横|纵|分组|颜色|按|标题|(?:group|split|colou?r|hue|title)))"
 QUOTED = r"“[^”\n]*”|「[^」\n]*」|『[^』\n]*』|\"[^\"\n]*\"|(?<![a-z0-9])'[^'\n]*'(?![a-z0-9])"
 _COMMAND = r"(?:add|remove|use|make|change|hide|show|set|switch|turn|log|drop|put|group|colou?r|rename|draw|plot)\b"
 _COMMAND_ZH = r"(?:加|去掉|把|将|用|改|换|取|显示|隐藏|标注|不要|按)"
@@ -24,14 +27,29 @@ AXIS = {
     "x": r"(?:(?<![a-z0-9])x\s*(?:坐标)?轴|横轴|横坐标轴?|(?<![a-z0-9])x[\s-]*axis|(?<![a-z0-9])x(?=[\s-]*(?:label|title))|horizontal\s+axis)",
     "y": r"(?:(?<![a-z0-9])y\s*(?:坐标)?轴|纵轴|纵坐标轴?|(?<![a-z0-9])y[\s-]*axis|(?<![a-z0-9])y(?=[\s-]*(?:label|title))|vertical\s+axis)",
 }
-_TITLE = r"(?<![轴例])(?<![轴例]的)(?:标题|题目)|(?<!axis )(?<!legend )(?<![a-z])title(?:d(?=\s))?"
+_TITLE = r"(?<![轴例])(?<![轴例]的)(?:标题|题目)|(?<!axis )(?<!legend )(?<![a-z])title(?:d(?=\s))?(?:\s+(?:for|of)\s+(?:the|this)\s+(?:chart|plot|figure|graph)(?![a-z]))?"
+# "title Viability vs expression": a title may follow with no "to" or colon, unless what follows is about the title itself.
+_ABOUT = (
+    r"(?:(?:off|on|away|hidden|invisible|cent(?:er|re)d?|left|right|above|below|bold(?:er)?|italics?|bigger|larger|smaller|longer|shorter|please|none|nothing|empty|blank|black|gr[ae]y|white|red|blue|green|\d+\s*(?:pt|px)?)\s*[.!]?\s*(?=$|[,，。;；\n])"
+    r"|(?:font|text|size|colou?r|position|style)\s*(?=$|[:：=,，。;；\d\n]|(?:size|colou?r|style|to|as|is|in|bigger|smaller|larger|black|white|red|blue|gr[ae]y)(?![a-z]))"
+    r"|(?:to|as|is|and|or|needs?|should|must|too|rotat\w*)(?![a-z])|(?:in|on|at)\s+(?:an?\s+|the\s+)?(?:bold|italics?|bigger|larger|smaller|black|gr[ae]y|white|red|blue|top|bottom|left|right|side|middle)(?![a-z])"
+    r"|不(?:要|用|显示|加|需要)|[无空]\s*(?=$|[,，。;；\n])|没有|去掉|去除|删掉|删除|隐藏|取消|撤销|关掉|关闭|加粗|加大|放大(?!倍)|缩小|变[大小]|[大小]一?[点些]|居中|字[号体]|颜色\s*(?=$|[改换用为:：=])|放[在到]|移到|旋转|倾斜|太[大小长短]|也|和|与)"
+)
+_START = r"(?:^|[,，。;；\n]|\.\s|(?<![a-z])(?:add|set|use|make|with|and|put|give\s+it)\s|加上?|加个|设置|并)\s*(?:(?:the|an?|new|chart|figure|plot|graph|main)\s+){0,3}"
 LOG = r"(?<![a-z])(?:log(?:arithmic)?(?:\s*-?\s*(?:10|2))?|ln)(?![a-z0-9])(?!\s*-?\s*rank)|对数(?!秩)"
 LINEAR = r"(?<![a-z])linear(?![a-z])(?!\s*(?:regress|fit|model|trend))|线性(?!回归|拟合|模型|关系|相关)"
+_AWAY = "去掉|去除|剔除|拿掉|隐藏|删掉|删除|移除|关掉|关闭|停用|取消|撤销|撤掉|撤去|不要"
 _NO = (
-    r"(?:(?<![a-z])(?:no|not|without|remove|hide|drop|delete|omit|disable|don['’]?t|turn\s+off)(?![a-z])(?:\s+(?:show|use|add|draw|plot|include)(?![a-z]))?"
-    r"|(?:去掉|去除|不要|不用|不需要|取消|隐藏|删除|删掉|移除|关闭|关掉|别|不(?=[显画加做分]))(?:再)?(?:显示|使用|用|加|画|做)?)"
+    r"(?:(?<![a-z])(?:no|not|without|remove|hide|drop|delete|omit|disable|don['’]?t|undo|cancel|revert(?!\s+to)|clear(?=\s+(?:the|all|any)\b)"
+    r"|get\s+rid\s+of|(?:turn|switch|take)\s+(?:off|away|out))(?![a-z])(?:\s+(?:show|use|add|draw|plot|include)(?![a-z]))?"
+    rf"|(?:{_AWAY}|不用|不需要|不再|(?<![组性类级区])别|不(?=[显画加做分]))(?:再)?(?:显示|使用|用|加|画|做)?)"
 )
-_OFF = r"(?:\s*off(?![a-z])|.{0,6}?(?:去掉|去除|隐藏|删掉|删除|移除|关掉|关闭|取消|不要)[了吧]?\s*$)"
+# "log axis off" and "stats: no", but not "log axis and grid off", which leaves the axis alone.
+_OFF = (
+    r"(?:(?:\s*-?\s*(?!(?:and|or|but|with|add|show|then|turn|switch|cut)\b)[a-z]+){0,2}\s*[:：=]\s*(?:off|no|none|false)(?![a-z])"
+    r"|(?:(?:\s+(?!(?:and|or|but|with|add|show|then|turn|switch|cut)\b)[a-z]+){0,2}\s+|\s*)off(?![a-z])"
+    rf"|.{{0,6}}?(?:{_AWAY})[了吧]?\s*$)"
+)
 # Between "no" and what it refuses; "without error bars, with the fit" and "不要误差线加显著性" stop in time.
 _GAP = r"(?:(?!加|显示|用|改|(?:with|add|show|use|but)\b).){0,40}?"
 
@@ -44,11 +62,33 @@ def has(pattern: str, text: str) -> re.Match | None:
 class Request:
     """A sentence with its parts separated. ``said`` keeps the columns as marker characters."""
 
-    said: str = ""
-    plain: str = ""  # the same words with the column names written out, titles left out
+    marked: str = ""  # the sentence with the titles left out and the columns as marker characters
+    said: str = ""  # the same without the quotations
+    plain: str = ""  # the same as ``marked`` with the column names written out
     labels: dict[str, str] = field(default_factory=dict)  # title, xlabel, ylabel
     names: list[str] = field(default_factory=list)
     clauses: list[str] = field(default_factory=list)
+    written: dict[int, str] = field(default_factory=dict)  # column number: how the sentence spells it
+
+    def settle(self, text: str) -> None:
+        """Take ``text``, with its columns as marker characters, as the request itself."""
+        self.marked = text
+        self.plain = self.spelled(text)[0]
+        said = re.sub(QUOTED, lambda m: m.group()[1:-1] if len(m.group()) <= 22 and has(r"图|plot|chart", m.group()) else " ", text, flags=re.IGNORECASE)
+        # "bars instead of points" asks for bars.
+        self.said = re.sub(r"(?:instead\s+of|rather\s+than|而不是|而非)[^,，。;；\n]*", "", said, flags=re.IGNORECASE)
+        self.clauses = [c.strip() for c in re.split(rf"[,，。;；\n]|\.\s+|{_AND}", self.said, flags=re.IGNORECASE) if c and c.strip()]
+
+    def spelled(self, text: str) -> tuple[str, list[tuple[int, int, int]]]:
+        """``text`` with the column names written out, and ``(start, end, column number)`` of each."""
+        out, spans = "", []
+        for part in re.split(f"({MARK})", text):
+            if re.fullmatch(MARK, part):
+                i = ord(part) - _FIRST
+                part = self.written.get(i, self.names[i])
+                spans.append((len(out), len(out) + len(part), i))
+            out += part
+        return out, spans
 
     def columns(self, text: str) -> list[str]:
         """The columns marked in ``text``, in order, each once."""
@@ -97,24 +137,34 @@ def _spellings(names: list[str]) -> list[tuple[str, int]]:
 def read(prompt: str, columns: list[dict]) -> Request:
     """Separate the titles, the column names and the request itself."""
     req = Request(names=[str(c.get("name") or "") for c in columns][:6000])
-    text, written = re.sub(MARK, " ", prompt or ""), {}
+    text, written = re.sub(f"{MARK}|[\U000f0000-\U0010ffff]", " ", (prompt or "")[:20000]), req.written
     low = text.lower()
+    found: list[tuple[int, str]] = []  # every mention of a column: its number, and how it is written there
     for name, i in _spellings(req.names):
         # A wide table has thousands of columns, and few of them are in the sentence.
         pattern = _pattern(name) if re.split(r"[\s_(（-]", name.strip())[0].lower() in low else None
         if pattern:
             def mark(m: re.Match, i: int = i) -> str:
-                written.setdefault(i, m.group())
-                return chr(_FIRST + i)
+                found.append((i, m.group()))
+                return chr(_MENTION + len(found) - 1)
 
             text = re.sub(pattern, mark, text, flags=re.IGNORECASE)
+    order = [found[ord(c) - _MENTION] for c in text if ord(c) >= _MENTION]
+    written.update(reversed(order))
+    text = "".join(chr(_FIRST + found[ord(c) - _MENTION][0]) if ord(c) >= _MENTION else c for c in text)
     text = re.sub(rf"[\"“「『']({MARK})[\"”」』']", r"\1", text)
 
-    def spell(s: str) -> str:
-        return re.sub(MARK, lambda m: written[ord(m.group()) - _FIRST], s)
-
     def value(m: re.Match) -> str:
-        return spell(m.group("quoted")[1:-1] if m.group("quoted") else m.group("free")).strip()
+        """The title as it was typed: "Batch one" keeps its capital even when "batch" came before."""
+        part = "quoted" if m.group("quoted") else "free"
+        typed = iter(order[len(re.findall(MARK, m.string[: m.start(part)])):])
+        return re.sub(MARK, lambda _: next(typed)[1], m.group(part)[1:-1] if part == "quoted" else m.group(part)).strip()
+
+    def lift(m: re.Match) -> str:
+        """The text without the title."""
+        first, last = (len(re.findall(MARK, m.string[:at])) for at in m.span())
+        del order[first:last]
+        return f"{m.string[:m.start()]}\n{m.string[m.end():]}"
 
     for axis in ("x", "y"):
         lead = AXIS[axis]
@@ -122,25 +172,22 @@ def read(prompt: str, columns: list[dict]) -> Request:
             rf"(?<![a-z])(?:label|name)\s+(?:the\s+)?(?P<noun>{lead})\s+(?:(?:as|with|to)\s+)?{_VALUE}",
             rf"{lead}(?P<noun>{_NOUN})\s*(?P<quoted>{QUOTED})(?P<free>)",
             rf"{lead}(?P<noun>{_NOUN})?{_SET}{_VALUE}",
+            rf"{_START}{lead}(?P<noun>{_NOUN})[ \t\u3000]+(?!{_ABOUT}){_VALUE}",
         ):
             m = has(pattern, text)
             if not m:
                 continue
             new = value(m)
-            if m.group("noun") or m.group("quoted") or not (re.fullmatch(MARK, m.group("free").strip()) or has(rf"{LOG}|{LINEAR}|^[\d\s.~–—到至-]+$", new)):
+            if m.group("noun") or m.group("quoted") or not (has(_A_COLUMN, m.group("free").strip()) or has(rf"{LOG}|{LINEAR}|^[\d\s.~–—到至-]+$", new)):
                 req.labels[f"{axis}label"] = new
-                text = f"{text[:m.start()]}\n{text[m.end():]}"
+                text = lift(m)
                 break
     # On a line of its own the title runs to the end of the line, commas and all.
     m = ("\n" in (prompt or "").strip() and re.search(r"(?im)^\s*(?:标题|题目|title)\s*[:：]\s*(?:(?P<quoted>(?!))|(?P<free>.+?))\s*$", text)) or has(
-        rf"(?:{_TITLE})(?:{_SET}|\s+(?=[\"“])|(?<=标题)(?=[“「『\"])|(?<=titled)\s+){_VALUE}", text
-    )
+        rf"(?:{_TITLE})(?:\s+from\s[^,，;；\n]{{1,80}}?\sto\s+|{_SET}|\s+(?=[\"“])|(?<=标题)(?=[“「『\"])|(?<=titled)\s+){_VALUE}", text
+    ) or has(rf"{_START}(?:{_TITLE})[ \t\u3000]+(?:(?:is|should\s+(?:be|read|say))\s+)?(?!{_ABOUT}){_VALUE}", text)
     if m:
         req.labels["title"] = value(m)
-        text = f"{text[:m.start()]}\n{text[m.end():]}"
-    req.plain = spell(text)
-    req.said = re.sub(QUOTED, lambda m: m.group()[1:-1] if len(m.group()) <= 22 and has(r"图|plot|chart", m.group()) else " ", text, flags=re.IGNORECASE)
-    # "bars instead of points" asks for bars.
-    req.said = re.sub(r"(?:instead\s+of|rather\s+than|而不是|而非)[^,，。;；\n]*", "", req.said, flags=re.IGNORECASE)
-    req.clauses = [c.strip() for c in re.split(rf"[,，。;；\n]|\.\s+|{_AND}", req.said, flags=re.IGNORECASE) if c and c.strip()]
+        text = lift(m)
+    req.settle(text)
     return req

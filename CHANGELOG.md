@@ -9,11 +9,12 @@
 - Fourteen backdrops for the workbench, seven dark and seven light, a switch for light, dark or system appearance, and a setting that turns transparency off.
 - A search box on Ctrl/⌘ K for actions, templates, icons and styles in English or Chinese, and a list of keyboard shortcuts on `?`.
 - A PRISMA form that checks the counts while you type and says which sum does not add up.
+- Clinical tables open as they come: CDISC `CNSR` columns, the two time columns of GDC and TCGA tables, and replicate columns such as `Rep 1` or `复孔1`. A note says how each was read.
 - Row filters for charts, in the app, with `--filter` and in the MCP tools. They are saved in the chart project. A column summary is shown in the app and with `--describe`.
 - Controls for volcano labels and thresholds and for the number of histogram bins.
 - TIFF export for charts, at the chosen DPI.
 - Figures exported as SVG or PowerPoint keep the printed width set in the export window or with `--width-mm`.
-- The offline mode adds a step after a named one, recolours or deletes objects by name, and reads row filters from a chart request.
+- The offline mode adds a step after a named one, recolours or deletes objects by name, swaps the columns of a chart, and reads row filters from a chart request. It says so when it cannot do something.
 - The canvas can be used from the keyboard: connect objects from the Layers tab and set the redraw region with numbers. Messages are announced to screen readers.
 - Titles and notes above a table's header and footnotes below the table are recognised, left out and reported. The header row can also be set by hand.
 - MCP tools open chart projects and describe the survival, dose-response and forest charts.
@@ -38,6 +39,7 @@
 - The PRISMA template kept only the numbers and lost the names of databases and exclusion reasons.
 - Templates report what they leave out, cut or change, such as connections to an unknown id, unknown types and icons, and panels or steps beyond the limit. An unknown relation type used to become an activation arrow without a word.
 - In the PRISMA template a single number for `identified` works, and `registers` is counted and drawn beside named databases. The offline mode reads databases by name, reasons for exclusion and the two kinds of exclusion from a sentence.
+- Volcano plots report the rows they cannot place, such as those with p = 0.
 - Step numbers in workflow figures are readable in every theme.
 - Settings are saved even when another program is reading the file at that moment.
 - On Windows, `figwright plot` ended in a traceback when its output went to a file or pipe and the caption held a character missing from the system code page, such as "²".

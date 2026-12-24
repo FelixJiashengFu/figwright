@@ -22,6 +22,13 @@ export function filterText(rule) {
 }
 const filters = (text) => text.split('; ').map(filterText).join('；');
 
+/** What a builder left out, such as "'a', 'b', 'c' and 4 more". */
+function named(text) {
+  const more = / and (\d+) more$/.exec(text);
+  const shown = (more ? text.slice(0, more.index) : text).split(/(?<=['"]), (?=['"])/).map((item) => `「${bare(item)}」`);
+  return `${shown.join('、')}${more ? `等 ${shown.length + Number(more[1])} 项` : ''}`;
+}
+
 export const ENGINE_EXACT = {
   // Opening a table (plot.py).
   'The table is empty.': '这个表格是空的。',
@@ -67,6 +74,8 @@ export const ENGINE_EXACT = {
   'Chart PNG resolution must be between 1 and 1200 DPI.': '图表 PNG 的分辨率要在 1 到 1200 dpi 之间。',
   'The chart would exceed 80 megapixels or 16000 pixels on one side. Reduce the DPI or chart dimensions.':
     '这样导出会超过 8000 万像素，或单边超过 16000 像素。请调低分辨率或缩小图的尺寸。',
+  'Statistical brackets are drawn for a single series only; choose one Y column and no group to compare the categories.':
+    '只有一组数据时才能标出显著性。要比较各个类别，请只选一个 Y 列，不选分组。',
   // Filters (plot.py).
   'Filter expression cannot be empty.': '筛选条件不能为空。',
   'Filters must be a list of filter rules.': '筛选条件必须是一组规则。',
@@ -161,6 +170,33 @@ export const ENGINE_EXACT = {
 
 export const ENGINE_RULES = [
   [/^Unknown node kind (.+) was drawn as a plain process box\.$/, (m) => `不认识节点类型「${bare(m[1])}」，已画成普通的步骤框。`],
+  // What the builders could not draw (builders/*.py).
+  [/^Nodes without text were left out: (.+)\.$/, (m) => `有的步骤没有文字，没有画出：${named(m[1])}。`],
+  [/^Unknown node kinds were drawn as plain process boxes: (.+)\.$/, (m) => `不认识这些节点类型，已画成普通的步骤框：${named(m[1])}。`],
+  [/^Unknown direction (.+): the flowchart runs from top to bottom\. Use TB or LR\.$/, (m) => `不认识排列方向「${bare(m[1])}」，流程图已按从上到下排列。可以填 TB（从上到下）或 LR（从左到右）。`],
+  [/^Connections without both ends were left out: (\d+)\./, (m) => `有 ${m[1]} 条连线缺少起点或终点，没有画出。每条连线都要写明起点和终点。`],
+  [/^Connections to an unknown id were left out: (.+)\. Check the ids\.$/, (m) => `这些连线用了不存在的编号，没有画出：${named(m[1])}。请核对编号。`],
+  [/^Connections from a box to itself were left out: (.+)\.$/, (m) => `从一个框连到它自己的线没有画出：${named(m[1])}。`],
+  [/^Only the first connection from one box to another is drawn; left out: (.+)\.$/, (m) => `同样两个框之间、方向相同的连线只画第一条，没有画出：${named(m[1])}。`],
+  [/^Ids used by more than one box: (.+)\. Their connections go to the last of these boxes\.$/, (m) => `有几个框用了同一个编号：${named(m[1])}。它们的连线都接到了其中最后一个框上。`],
+  [/^Unknown icons were replaced: (.+)\.$/, (m) => `不认识这些图标，已换成别的：${named(m[1])}。`],
+  [/^Text over (\d+) characters was cut: (.+)\. Shorten it to show all of it\.$/, (m) => `文字超过 ${m[1]} 个字符，已截短：${named(m[2])}。要完整显示，请写短一些。`],
+  [/^Entities without a name were left out: (.+)\.$/, (m) => `有的分子没有名称，没有画出：${named(m[1])}。`],
+  [/^Unknown entity types were drawn as proteins: (.+)\.$/, (m) => `不认识这些分子类型，已画成蛋白：${named(m[1])}。`],
+  [/^Unknown locations were replaced by the usual one for the type: (.+)\.$/, (m) => `不认识这些位置，已换成该类分子常见的位置：${named(m[1])}。`],
+  [/^Unknown relation types were drawn as activation arrows: (.+)\. Use activate, (.+) or (\w+)\.$/, (m) =>
+    `不认识这些关系类型，已画成激活箭头：${named(m[1])}。可以填 activate、${m[2].split(', ').join('、')} 或 ${m[3]}。`],
+  [/^Panels without a heading or bullets were left out: (.+)\.$/, (m) => `有的分栏既没有标题也没有要点，没有画出：${named(m[1])}。`],
+  [/^An abstract holds (\d+) panels; left out: (.+)\.$/, (m) => `图文摘要最多放 ${m[1]} 个分栏，没有画出：${named(m[2])}。`],
+  [/^A panel holds (\d+) bullets; left out: (.+)\.$/, (m) => `每个分栏最多放 ${m[1]} 条要点，没有画出：${named(m[2])}。`],
+  [/^Sections without a heading, text or figure were left out: (.+)\.$/, (m) => `有的分区没有标题、文字和图，没有画出：${named(m[1])}。`],
+  [/^Only pictures inside the file are drawn, so these figures are empty boxes: (.+)\. Add the pictures in the editor\.$/, (m) =>
+    `只能画出文件里自带的图片，这几张图是空框：${named(m[1])}。请在编辑器里加上图片。`],
+  [/^A poster has 1 to (\d+) columns: (.+) was not used, (\d+) were drawn\.$/, (m) => `海报可以有 1 到 ${m[1]} 栏，「${bare(m[2])}」用不了，已排成 ${m[3]} 栏。`],
+  [/^The sections do not fit on one sheet even at the smallest text size, so the page is (\d+)% taller/, (m) =>
+    `字号缩到最小，一页还是放不下所有分区，所以页面比 A 系列纸张高出 ${m[1]}%。请删减文字，或去掉一张图。`],
+  [/^Steps without a title were left out: (.+)\.$/, (m) => `有的步骤没有标题，没有画出：${named(m[1])}。`],
+  [/^A workflow holds (\d+) steps; left out: (.+)\.$/, (m) => `实验流程最多放 ${m[1]} 步，没有画出：${named(m[2])}。`],
   [/^There is no row (\d+) to use as the header\.$/, (m) => `表格里没有第 ${m[1]} 行，不能当作表头。`],
   [/^row (\d+) was read as the header; (\d+) row\(s\) above it were left out$/, (m) => `把第 ${m[1]} 行当作表头，没有读入它上面的 ${m[2]} 行`],
   [/^(\d+) row\(s\) of footnotes at the end of the table were left out$/, (m) => `没有读入表格末尾的 ${m[1]} 行脚注`],
@@ -177,7 +213,8 @@ export const ENGINE_RULES = [
   [/^Colors must be a list of up to (\d+) #RRGGBB values or nulls\.$/, (m) => `颜色必须是一组 #RRGGBB 色号，最多 ${m[1]} 个。`],
   [/^No nonempty (groups|categories|rows|studies) to plot\.$/, (m) => `没有可以画的${({ groups: '分组', categories: '类别', rows: '行', studies: '研究' })[m[1]]}：选中的列是空的。`],
   [/^This chart supports up to (\d+) (groups|categories|rows)\. Found (\d+)\./, (m) =>
-    `此图最多支持 ${m[1]} ${UNIT[m[2]]}，当前有 ${m[3]}。请先筛选或汇总数据。`],
+    `此图最多支持 ${m[1]} ${UNIT[m[2]]}，当前有 ${m[3]} ${UNIT[m[2]][0]}。请先筛选或汇总数据。`],
+  [/^Rows left out of the volcano plot: (\d+)\./, (m) => `火山图有 ${m[1]} 行没有画出来：p 值要大于 0 且不超过 1，差异倍数要是有限的数。`],
   [/^The chart could not be drawn \(([\s\S]+)\)\.$/, (m) => `图没有画出来（${m[1]}）。`],
   [/^a (.+) chart has no native PowerPoint equivalent: it was placed as a (\d+) dpi picture/, (m, say, name) =>
     `PowerPoint 没有对应「${name('plotKind', m[1])}」的可编辑图表，已放成 ${m[2]} dpi 图片；需要可编辑矢量图时请导出 SVG`],
@@ -186,6 +223,8 @@ export const ENGINE_RULES = [
   // Filters.
   [/^Filtered to ([\d,]+) of ([\d,]+) rows \((.+)\)\.$/, (m) => `已筛选，保留 ${m[1]} / ${m[2]} 行（${filters(m[3])}）。`],
   [/^No rows match the active filters \((.+)\)\. Adjust or clear the filters\.$/, (m) => `没有符合当前筛选条件的数据行（${filters(m[1])}）。请调整或清除筛选。`],
+  [/^A filter uses the column '([\s\S]*?)', which is not in this table\. Choose another column or remove the filter; the columns are: ([\s\S]+)$/, (m) =>
+    `筛选用到了「${m[1]}」这一列，但表里没有。请换一列，或删掉这条筛选。可用的列：${m[2]}`],
   [/^At most (\d+) filters can be applied at once\.$/, (m) => `最多同时用 ${m[1]} 条筛选。`],
   [/^Could not parse filter ([\s\S]+)\. Use col=a,b/, (m) => `看不懂筛选条件「${bare(m[1])}」。可以写成 列=a,b、列!=a,b、列>=10、列=10..50 或 top:20。`],
   [/^Invalid filter JSON \(([\s\S]+)\)\.$/, (m) => `筛选条件不是有效的 JSON（${m[1]}）。`],

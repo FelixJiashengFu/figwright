@@ -342,7 +342,7 @@ def cmd_plot(args: argparse.Namespace) -> int:
     if args.ask:
         from .generate import suggest_plot
 
-        spec, info = suggest_plot(args.ask, plot.describe(df), spec or None)
+        spec, info = suggest_plot(args.ask, plot.describe(df, values=True), spec or None)
         _report(info["notes"])
     if args.filter:
         existing = list(spec.get("filters") or [])

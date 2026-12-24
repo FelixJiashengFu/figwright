@@ -21,7 +21,7 @@ export const BIO_RULES = [
   [/^'(.+)' does not occur in the event column '(.+)'\.$/, (m) => `事件列「${m[2]}」里没有「${m[1]}」这个值。`],
   [/^The event column '(.+)' must hold two states/, (m) => `事件列「${m[1]}」应当只有两种状态，例如 1 和 0，或「死亡」和「存活」。`],
   [/^'(.+)' holds these values: (.+)\. Choose the one that means the event happened/, (m) =>
-    `「${m[1]}」里有这些值：${values(m[2])}。请在「表示事件的值」里选出代表事件发生的那个，其余的都算删失。`],
+    `「${m[1]}」里有这些值：${values(m[2])}。请在「事件取值」里选出代表事件发生的那个，其余的都算删失。`],
   [/^'(.+)' looks like the event column and holds these values: (.+)\. Choose it as the event column/, (m) =>
     `「${m[1]}」像是事件列，里面有这些值：${values(m[2])}。请先把它选为「事件状态」，再选出代表事件发生的值。`],
   [/^'(.+)' cannot be used as the (.+?): (\d+) of its cells are not plain numbers(?:, for example '(.*)')?\. Correct the table/, (m) =>
@@ -40,12 +40,28 @@ export const BIO_RULES = [
   [/^(\d+) row\(s\) without a name in '(.+)' are called after their place in the table$/, (m) => `「${m[2]}」里有 ${m[1]} 行没有名称，用它们在表格里的行次代替`],
   [/^the intervals of '(.+)' are even on a linear scale/, (m) => `「${m[1]}」的置信区间在线性轴上才对称，像是差值；如果不是比值，请关掉对数轴`],
   [/^the intervals of '(.+)' are even on a log scale/, (m) => `「${m[1]}」的置信区间在对数轴上才对称，像是比值；如果是比值（RR、OR、HR），请打开对数轴`],
-  [/^only '?(.+?)'? was fitted; not used: (.+)\. To fit them together/, (m) =>
-    `只拟合了「${m[1]}」，没有用到：${values(m[2].replace(/'/g, ''))}。要一起拟合，请把所有反应值放在一列，化合物放在另一列`],
+  [/^only '?(.+?)'? (?:was|were) fitted; not used: (.+)\. To fit them together/, (m) =>
+    `只拟合了「${values(m[1].replace(/'/g, ''))}」，没有用到：${values(m[2].replace(/'/g, ''))}。要一起拟合，请把所有反应值放在一列，化合物放在另一列`],
+  [/^read as replicates of the same measurement: (.+); if they are not, choose one of them as the response$/, (m) =>
+    `这几列当作同一项测量的重复来拟合：${values(m[1].replace(/'/g, ''))}；如果不是重复，请只选其中一列作为反应`],
+  [/^'(.+)' only gives each dose a name, so it was not used as the compound$/, (m) => `「${m[1]}」只是各个剂量的名称，没有当作化合物`],
+  [/^'(.+)' has only one dose for each of its labels, so no curve can be fitted; put the compound/, (m) =>
+    `「${m[1]}」里每个名称只对应一个剂量，拟合不出曲线。请把化合物单独放在一列；如果所有行都是同一种化合物，就不要选化合物列。`],
+  [/^'(.+)' holds logarithms, going by its name, and a dose-response chart needs the doses themselves\. Convert them back first, with (.+?) for a log10 value\./, (m) =>
+    `从列名看，「${m[1]}」是取过对数的值，而剂量反应图需要原始剂量。请先换算回去（以 10 为底的对数用 ${m[2]}）。如果这一列本来就是原始剂量，请把列名里表示对数的字去掉。`],
   [/^The limits of '(.+)' are equal, so its interval has no width\./, (m) => `「${m[1]}」的上下限相等，区间没有宽度。请给出更多小数位。`],
   [/^Every row is a reference without an interval\.$/, () => '每一行都是没有置信区间的参照组，没有可以画的估计值。'],
   [/^'(.+)' must be true or false\.$/, (m) => `「${m[1]}」只能是 true 或 false。`],
   [/^in '(.+)', (.+) is the event and every other value counts as censored: (.+)$/, (m) => `「${m[1]}」里「${m[2]}」为事件，其余的值都算删失：${values(m[3])}`],
+  [/^in '(.+)', 0 was read as the event and every other number as censored, which is how CDISC defines this column/, (m) =>
+    `「${m[1]}」里的 0 按事件发生读取，其他数字都按删失读取，这是 CDISC 对这一列的定义；如果你的表里 1 表示事件发生，请把「事件取值」改成 1`],
+  [/^the time was put together from two columns: '(.+)' for the rows with the event and '(.+)' for the censored ones$/, (m) =>
+    `时间由两列合成：发生事件的行用「${m[1]}」，删失的行用「${m[2]}」`],
+  [/^all (\d+) row\(s\) without a time (had the event|are censored), so the survival shown is too (?:high|low)(?:; '(.+)' holds times for them: put all times in one column, in the same unit)?$/, (m) =>
+    `缺少时间的 ${m[1]} 行全部${m[2] === 'are censored' ? '是删失，图上的生存率因此偏低' : '发生了事件，图上的生存率因此偏高'}${m[3] ? `；这些行的时间在「${m[3]}」里，请把所有时间换算成同一单位，放在一列` : ''}`],
+  [/^'(.+)' holds a time for just the rows with the event, but they were drawn at their '(.+?)'; if the event happened at/, (m) =>
+    `只有发生事件的行在「${m[1]}」里有时间，但这些行是按「${m[2]}」画的。如果「${m[1]}」才是事件发生的时间，请另做一列：发生事件的填事件时间，其余的填末次随访时间`],
+  [/^'(.+)' holds (\d+) end points, and the rows of all of them were drawn together/, (m) => `「${m[1]}」里有 ${m[2]} 种终点，所有行画在了一起；请筛选出其中一种`],
   [/^in '(.+)', (.+) was read as the event and (.+) as censored$/, (m) => `「${m[1]}」里，${values(m[2])} 按事件读取，${values(m[3])} 按删失读取`],
   [/^columns matched by name: (.+); check that these are the right ones$/, (m) =>
     `这几列是按列名匹配的：${m[1].replace(/([a-z][a-z -]*) = '(.*?)'(?:, (?=[a-z][a-z -]* = ')|$)/g, (_, part, column) => `${PART[part] || part}「${column}」、`).slice(0, -1)}，请核对`],
@@ -54,7 +70,7 @@ export const BIO_RULES = [
   [/^Doses must be zero or more\./, () => '剂量不能是负数。如果这一列已经取过对数，请先换算回原始剂量。'],
   [/^'(.+)' is coded 1 and 2; 2 was read as the event and 1 as censored$/, (m) => `「${m[1]}」用 1 和 2 编码，已按 2 为事件、1 为删失读取`],
   [/^in '(.+)', 1 was read as the event; if 1 means censored there, choose 0 as the event value$/, (m) =>
-    `「${m[1]}」里的 1 按事件发生读取；如果 1 表示删失，请把「表示事件的值」改成 0`],
+    `「${m[1]}」里的 1 按事件发生读取；如果 1 表示删失，请把「事件取值」改成 0`],
   [/^(\d+) row\(s\) without a time, an event status or a group were left out$/, (m) => `有 ${m[1]} 行缺少时间、事件状态或分组，没有计入`],
   [/^(\d+) row\(s\) without an estimate, both limits or a group were left out$/, (m) => `有 ${m[1]} 行缺少估计值、上下限或亚组，没有计入`],
   [/^the log-rank test needs events in groups/, () => '各组没有在同一段随访时间里出现事件，无法做 log-rank 检验'],

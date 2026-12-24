@@ -599,7 +599,6 @@ def poster_content(prompt: str, source: str = "") -> dict:
         names = ["背景", "方法", "结果", "结论", "补充"] if zh else ["Background", "Methods", "Results", "Conclusions", "Notes"]
         sections = [{"heading": names[min(i, len(names) - 1)], "body": p} for i, p in enumerate(paras[:6])]
     for s in sections:
-        s["body"] = s["body"][:1800]
         if re.match(r"^(results?|结果|研究结果)$", s["heading"], re.IGNORECASE):
             s["figure"] = True
     return {"title": title or ("未命名海报" if zh else "Untitled poster"), "authors": authors[:300], "affiliations": affiliations[:300], "sections": sections[:9]}

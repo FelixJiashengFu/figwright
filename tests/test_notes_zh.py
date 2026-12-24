@@ -35,7 +35,7 @@ _INTERNAL = {
 
 
 # Blanks that hold something other than a number or a name.
-_WORDS = {"unit": "groups", "axis": "x", "part": "dose", "column": "'7'", "word": "EC50", "who": " of 7", "example": ", for example '>10'"}
+_WORDS = {"unit": "groups", "axis": "x", "part": "dose", "column": "'7'", "word": "EC50", "who": " of 7", "example": ", for example '>10'", "hint": "; '7' holds times for them: put all times in one column, in the same unit"}
 
 
 def _sample(value: ast.FormattedValue) -> str:
@@ -123,7 +123,7 @@ def _messages(tree: ast.Module) -> list[tuple[int, str, str]]:
                 take(node.value)
         elif isinstance(node, ast.Dict):
             for key, value in zip(node.keys, node.values, strict=True):
-                if isinstance(key, ast.Constant) and key.value == "message":
+                if isinstance(key, ast.Constant) and isinstance(key.value, str) and _SHOWN.search(key.value):  # {"message": "..."}, {"notes": [...]}
                     take(value)
         elif isinstance(node, ast.Return) and isinstance(node.value, ast.Tuple):
             for item in node.value.elts:
@@ -155,6 +155,8 @@ def f(n, bad):
     notes = ["made in a list", f"with a {n} inside"]
     notes.append(f"added {n} later")
     issues.append({"code": "x", "message": f"'{n}' is off."})
+    info["stats"] = {"notes": ["kept in a dict", f"{n} of them"], "test": "not a message"}
+    out = {"notes": notes or ["nothing to say"]}
     pen.note("drawn beside it")
     notes = [f"{c} looks odd" for c in bad][:1]
     if bad:
@@ -165,7 +167,7 @@ def f(n, bad):
 def coding_note(name):
     return f"{name} was read as the event" if name else None
 '''))}
-    assert seen == {"made in a list", "drawn beside it", "{} looks odd", "with a {} inside", "added {} later", "'{}' is off.", "No {} here.", "Nothing here.", "no operations given", "{} was read as the event", "It needs a column. Choose one."}
+    assert seen == {"made in a list", "drawn beside it", "{} looks odd", "with a {} inside", "added {} later", "'{}' is off.", "kept in a dict", "{} of them", "nothing to say", "No {} here.", "Nothing here.", "no operations given", "{} was read as the event", "It needs a column. Choose one."}
 
 
 @pytest.mark.skipif(not NODE, reason="node is not installed")

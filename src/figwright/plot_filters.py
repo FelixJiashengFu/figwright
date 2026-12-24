@@ -102,7 +102,8 @@ def parse_filter_expr(expr: str) -> dict:
     )
 
 
-def normalize_filters(raw_filters: Any, col, numeric: list[str]) -> list[dict]:
+def normalize_filters(raw_filters: Any, col, numeric: list[str], columns: list) -> list[dict]:
+    """Check filter rules against a table. ``col`` finds the column a name stands for, or None."""
     if raw_filters is None:
         return []
     if not isinstance(raw_filters, list):
@@ -116,6 +117,14 @@ def normalize_filters(raw_filters: Any, col, numeric: list[str]) -> list[dict]:
         "between": "range", "bounds": "range", "gte": "min", "lte": "max",
         "top": "top_n", "head": "top_n", "limit": "top_n",
     }
+
+    def known(name: Any) -> str:
+        found = col(name)
+        if found is None:
+            # A rule that is passed over leaves rows in the chart that the user believes are gone.
+            listed = ", ".join(str(c) for c in columns[:30]) + (", ..." if len(columns) > 30 else "")
+            raise PlotError(f"A filter uses the column '{str(name)[:60]}', which is not in this table. Choose another column or remove the filter; the columns are: {listed}")
+        return found
 
     def bound(val: Any, label: str, cname: str) -> float | None:
         if val is None or val == "":
@@ -155,9 +164,7 @@ def normalize_filters(raw_filters: Any, col, numeric: list[str]) -> list[dict]:
             raw_col = item.get("column")
             if raw_col in (None, ""):
                 raise PlotError(f"Filter '{op}' requires a column name.")
-            cname = col(raw_col)
-            if cname is None:
-                continue
+            cname = known(raw_col)
             vals = item.get("values")
             if vals is None and "value" in item:
                 vals = [item["value"]]
@@ -173,9 +180,7 @@ def normalize_filters(raw_filters: Any, col, numeric: list[str]) -> list[dict]:
             raw_col = item.get("column")
             if raw_col in (None, ""):
                 raise PlotError("Filter 'range' requires a column name.")
-            cname = col(raw_col)
-            if cname is None:
-                continue
+            cname = known(raw_col)
             if cname not in numeric:
                 raise PlotError(f"Range filter requires a numeric column, but '{cname}' is text.")
             lo = bound(item.get("min"), "min", cname)
@@ -197,13 +202,9 @@ def normalize_filters(raw_filters: Any, col, numeric: list[str]) -> list[dict]:
                 raise PlotError(f"Filter 'top_n' requires a positive integer n (1–{MAX_ROWS:,}).")
             n_val = int(nf)
             raw_col = item.get("column")
-            cname = col(raw_col) if raw_col not in (None, "") else None
-            if raw_col not in (None, "") and cname is None:
-                continue
+            cname = known(raw_col) if raw_col not in (None, "") else None
             raw_by = item.get("by")
-            by_name = col(raw_by) if raw_by not in (None, "") else None
-            if raw_by not in (None, "") and by_name is None:
-                continue
+            by_name = known(raw_by) if raw_by not in (None, "") else None
             if by_name is not None and by_name not in numeric:
                 raise PlotError(f"Filter 'top_n' sort column '{by_name}' must be numeric.")
             out.append({"op": "top_n", "n": n_val, "column": cname, "by": by_name})

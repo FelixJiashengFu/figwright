@@ -361,13 +361,15 @@ def build_server() -> Any:
         use = {**opened["spec"], **(spec or {})}
         if filters:
             use["filters"] = [*list(use.get("filters") or []), *list(filters)]
+        asked: list[str] = []
         if ask:
-            use, _info = suggest_plot(ask, plot.describe(df), use or None)
+            use, about = suggest_plot(ask, plot.describe(df, values=True), use or None)
+            asked = about["notes"]
         fmt = format.lower().lstrip(".")
         if fmt not in ("svg", "png", "tif", "tiff", "pdf", "pptx"):
             raise ValueError("Charts can be saved as svg, png, tiff, pdf or pptx.")
         data, info = plot.render_plot(df, use, theme or None, "svg" if fmt == "pptx" else fmt, dpi=dpi)
-        info["notes"] = opened["notes"] + (info.get("notes") or [])
+        info["notes"] = opened["notes"] + asked + (info.get("notes") or [])
         if fmt == "pptx":
             from .export_pptx import plot_to_pptx
 

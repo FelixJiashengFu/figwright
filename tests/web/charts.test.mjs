@@ -33,6 +33,8 @@ test('a patient list opens as a survival plot, by follow-up time and never by ag
 });
 
 test('two states that do not say which one is the event are left to the reader', () => {
+  const trial = table(60, ['AVAL', 'number', 40], ['CNSR', 'number', 2, ['0', '1']], ['TRTP', 'text', 2]);
+  assert.equal(startChart(trial).spec.kind, 'survival');
   const unclear = table(60, ['time', 'number', 40], ['status', 'text', 2, ['A', 'B']]);
   assert.deepEqual(startChart(unclear), { spec: {} });
 });
@@ -40,6 +42,10 @@ test('two states that do not say which one is the event are left to the reader',
 test('dose and forest tables open as their own kind', () => {
   assert.equal(startChart(table(30, ['dose', 'number', 8], ['viability', 'number', 29])).spec.kind, 'dose');
   assert.equal(startChart(table(30, ['time_h', 'number', 8], ['conc', 'number', 25])).spec.kind, undefined, 'a blood level over time is no dose');
+  for (const names of [['复孔1', '复孔2', '复孔3'], ['OD1', 'OD2', 'OD3'], ['viability_1', 'viability_2']]) {
+    const replicates = names.map((name) => [name, 'number', 29]);
+    assert.deepEqual(startChart(table(30, ['dose', 'number', 8], ...replicates)).spec, { kind: 'dose', x: 'dose' }, 'the server pools the replicates');
+  }
   assert.deepEqual(startChart(table(9, ['study', 'text', 9], ['or', 'number', 9], ['lower', 'number', 9], ['upper', 'number', 9])).spec,
     { kind: 'forest', y: ['or', 'lower', 'upper'] });
 });

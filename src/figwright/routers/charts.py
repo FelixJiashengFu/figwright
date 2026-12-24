@@ -134,7 +134,7 @@ async def plot_suggest(request: Request) -> dict:
     df = await call(_table, b, tables)
 
     def work(progress: Callable[[str], None]) -> dict:
-        spec, info = generate.suggest_plot(prompt, plot.describe(df), current, progress=progress)
+        spec, info = generate.suggest_plot(prompt, plot.describe(df, values=True), current, progress=progress)
         return {"spec": plot.normalize_spec(spec, df), "info": info}
 
     return {"job": get_jobs(request).start(work)}

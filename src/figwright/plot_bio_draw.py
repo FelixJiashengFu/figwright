@@ -12,9 +12,10 @@ from typing import Any
 
 from . import biostats
 from .biostats import decimals, finite, fixed, number, p_text
-from .plot_bio_columns import MAX_GROUPS, cell_text, coding_note, matched_note, tag
+from .plot_bio_columns import MAX_GROUPS, coding_note, matched_note, tag
 from .plot_bio_layout import Pen, Room, legend_below, legend_inside, text_free
-from .plot_effect_columns import curve_names, dose_notes
+from .plot_bio_time import events, follow_up, time_label, time_notes
+from .plot_effect_columns import curve_names, dose_notes, one_dose_each
 from .plot_filters import PlotError, is_number
 
 
@@ -45,8 +46,8 @@ def _survival(pen: Pen, df) -> None:
     ax, spec, info = pen.ax, pen.spec, pen.info
     x, y, group, coding = spec["x"], spec["y"][0], spec["group"], spec["coding"]
     # The coding was settled on the whole table: a filter may leave rows of one state only.
-    state = cell_text(df[y])
-    sub = df[[c for c in (x, group) if c]].assign(**{"\0event": state.isin(coding["event"])})[state.notna()].dropna()
+    event = events(df, y, coding)
+    sub = df[[c for c in (x, group) if c]].assign(**{x: follow_up(df, x, spec["time_rest"]), "\0event": event}).dropna()
     if sub.empty:
         raise PlotError("No row has a follow-up time and an event status.")
     if (sub[x] < 0).any():
@@ -56,6 +57,8 @@ def _survival(pen: Pen, df) -> None:
         pen.note(how)
     if spec["crowded"]:
         pen.note(f"{tag(spec['crowded'])} has more than the {MAX_GROUPS} groups this chart can show, so all rows were drawn as one curve")
+    for note in time_notes(df, spec, event, [c for c in df.columns if is_number(df[c])]):
+        pen.note(note)
     if len(sub) < len(df):
         pen.note(f"{len(df) - len(sub)} row(s) without a time, an event status or a group were left out")
     arms = [(name, part[x].to_numpy(dtype=float), part["\0event"].to_numpy(dtype=bool)) for name, part in _split(sub, group)]
@@ -85,7 +88,7 @@ def _survival(pen: Pen, df) -> None:
     ax.set_xlim(0, end * 1.03)
     ax.set_ylim(0, 1.04)
     ax.set_yticks([0, 0.25, 0.5, 0.75, 1.0])
-    ax.set_xlabel(spec["xlabel"] or x)
+    ax.set_xlabel(spec["xlabel"] or time_label(pen, x, spec["time_rest"]))
     ax.set_ylabel(spec["ylabel"] or pen.say("Survival probability", "生存率"))
     names = pen.shorten([str(name or everyone) for name, _, _ in arms], 0.3 * pen.across, pen.fs - 1)
     lines = _tests(pen, arms, names, analysis) if spec["stats"] and len(arms) > 1 else []
@@ -202,12 +205,19 @@ def _dose(pen: Pen, df) -> None:
         raise PlotError("A dose-response plot needs at least one dose above zero.")
     for note in dose_notes(df, spec):
         pen.note(note)
+    unfit = bool(group) and spec["fit"] and one_dose_each(sub, x, group)
+    if unfit:
+        message = f"{tag(group)} has only one dose for each of its labels, so no curve can be fitted; put the compound in a column of its own, or choose no compound column if every row is the same compound"
+        if sub[group].nunique() > MAX_GROUPS:
+            raise PlotError(message + ".")
+        pen.note(message)
     log, has_zero = spec["logx"], bool((sub[x] == 0).any())
     # A log axis has no zero, so untreated controls stand one step left of the lowest dose.
     step = max(2.0, min(10.0, float(np.median(positive[1:] / positive[:-1])))) if positive.size > 1 else 3.0
     zero = positive[0] / step if log else 0.0
     parts, unit = _split(sub, group or curve), _unit(spec["xlabel"] or x)
-    colors = pen.colors([name or ys[0] for name, _ in parts])
+    measured = ys[0] if len(ys) == 1 else (curve_names(ys)[0] if not curve else "") or pen.say("Response", "反应")
+    colors = pen.colors([name or measured for name, _ in parts])
     curves, drops, entries = [], [], []
     for i, (name, part) in enumerate(parts):
         dose, resp = part[x].to_numpy(dtype=float), part["\0y"].to_numpy(dtype=float)
@@ -240,8 +250,8 @@ def _dose(pen: Pen, df) -> None:
                 pen.note(f"the data do not determine the {word}{who}: the curve needs doses that reach both plateaus")
             else:
                 pen.note(f"the fitted {word}{who} ({number(fit['ec50'])}) lies outside the tested doses, so it is not marked")
-            curves.append({"name": str(name or ys[0]), "word": word, "trusted": trusted, **{k: finite(fit[k]) for k in ("ec50", "ec50_low", "ec50_high", "hill", "bottom", "top", "r2")}, "n": fit["n"]})
-        elif spec["fit"]:
+            curves.append({"name": str(name or measured), "word": word, "trusted": trusted, **{k: finite(fit[k]) for k in ("ec50", "ec50_low", "ec50_high", "hill", "bottom", "top", "r2")}, "n": fit["n"]})
+        elif spec["fit"] and not unfit:
             pen.note(f"no curve was fitted{' to ' + str(name) if name else ''}: a four-parameter fit needs at least four doses and five varying values")
         if name or short:
             handle = ax.plot([], [], color=colors[i], marker=marker, markersize=5, linewidth=1.8 if fit else 0, linestyle=pen.dash(i))[0]
@@ -249,7 +259,7 @@ def _dose(pen: Pen, df) -> None:
     if spec["logy"]:
         ax.set_yscale("log")
     ax.set_xlabel(spec["xlabel"] or x)
-    ax.set_ylabel(spec["ylabel"] or (ys[0] if len(ys) == 1 else (curve_names(ys)[0] if not curve else "") or pen.say("Response", "反应")))
+    ax.set_ylabel(spec["ylabel"] or measured)
     ticks, names = _dose_axis(ax, positive, zero if has_zero else None) if log else ([], [])
     floor, ceiling = ax.get_ylim()
     for ec50, half, color in drops:

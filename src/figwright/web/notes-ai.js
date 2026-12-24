@@ -128,6 +128,19 @@ export const AI_RULES = [
   [/^added “([\s\S]+)” (before|after) “([\s\S]+)”$/, (m) => `已在「${m[3]}」${m[2] === 'before' ? '前面' : '后面'}加上「${m[1]}」`],
   [/^added a box called “([\s\S]+)”$/, (m) => `已添加「${m[1]}」`],
   [/^not understood: “([\s\S]+)”$/, (m) => `没有看懂：「${m[1]}」`],
+  [/^offline demo: no filter was added, because '([\s\S]+)' may belong to several columns: ([\s\S]+)\. Write the column in front of it, for example '([\s\S]+)'\.$/, (m) =>
+    `离线演示：没有添加筛选，因为「${m[1]}」可能属于好几列：${m[2].split(', ').join('、')}。请在它前面写上列名，例如「${m[3]}」。`],
+  [/^offline demo: no filter was added, because the table has no value called ([\s\S]+)\. Check the spelling/, (m) =>
+    `离线演示：没有添加筛选，因为表里没有「${m[1].split(', ').join('」、「')}」。请核对写法，在它前面写上列名，或在「数据筛选」里直接选。`],
+  [/^offline demo: nothing was done with '([\s\S]+)'\. To draw only these rows, write 'only /, (m) =>
+    `离线演示：没有处理「${m[1]}」。只画这些行，请写「只画 ${m[1]}」；去掉这些行，请写「去掉 ${m[1]}」。`],
+  [/^offline demo: the filter uses '([\s\S]+)' as it was typed\. Not all values of ([\s\S]+) could be checked/, (m) =>
+    `离线演示：筛选直接用了你写的「${m[1]}」。「${m[2]}」这一列的值太多，没有逐个核对，请看看还剩多少行。`],
+  [/^offline demo: rows where ([\s\S]+) is exactly (\S+) were kept too, because a range filter includes its ends\./, (m) =>
+    `离线演示：「${m[1]}」正好等于 ${m[2]} 的行也保留了，因为数值范围包含两端。不想要这些行，请在「数据筛选」里改界限。`],
+  [/^offline demo: this kind of chart has no error bars/, () => '离线演示：这种图没有误差线，所以没有加。要显示误差线，请用柱状图、折线图或剂量反应曲线。'],
+  [/^offline demo: this kind of chart has no significance marks/, () => '离线演示：这种图没有显著性标记，所以没有加。要比较各组，请用柱状图、箱线图或小提琴图。'],
+  [/^offline demo: this kind of chart cannot draw the logarithmic axis/, () => '离线演示：这种图画不出你要的对数轴，所以那个轴没有改。'],
   [/^offline demo: the chart was not changed\. /, () =>
     '离线演示：图表没有改动。要么已经是这样，要么没有看懂这句话。能看懂的有：图表类型、横纵轴和分组用哪一列、标题、误差线、显著性、拟合曲线、对数轴、灰度和色盲友好配色、线宽、字号、以 mm 为单位的尺寸，以及数据筛选。'],
   // Edits. An element's id has no spaces in it, so a model's own summary such as

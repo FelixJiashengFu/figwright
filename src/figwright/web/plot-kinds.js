@@ -63,7 +63,7 @@ export function ownFields(box, { spec, names, numeric, row, select, set, hold, t
     const values = table.filter_options?.[y]?.values || [];
     const read = spec.coding?.event || [];
     if ((values.length > 1 && values.length <= 12) || spec.event_value) {
-      pick('event_value', say('表示事件的值', 'Event value'), [...new Set([...values, spec.event_value].filter(Boolean))],
+      pick('event_value', say('事件取值', 'Event value'), [...new Set([...values, spec.event_value].filter(Boolean))],
         spec.event_value, (v) => ({ event_value: v }),
         read.length ? say(`自动（${read.join('、')}）`, `auto (${read.join(', ')})`) : auto);
     }
