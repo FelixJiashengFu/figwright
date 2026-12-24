@@ -209,7 +209,6 @@ function chooser(mode, field, select) {
 
     const heading = el('div', { class: 'ill-heading' }, [
       el('h2', { text: redraw ? tr('局部重绘风格', 'Redraw styles') : tr('插画风格', 'Illustration styles') }),
-      el('button', { class: 'ghost', text: t('cancel'), onclick: () => close() }),
     ]);
     const guide = el('p', { class: 'note', text: tr(
       '缩略图是本地绘制的风格示意。浏览和编辑不会调用模型。',
@@ -230,6 +229,7 @@ function chooser(mode, field, select) {
     ]);
     const footer = el('div', { class: 'ill-footer' }, [
       el('span', { class: 'note', text: tr('应用后可回到面板继续编辑。', 'Apply to keep editing in the panel.') }),
+      el('button', { class: 'ghost', text: t('cancel'), onclick: () => close() }),
       el('button', { class: 'primary', text: tr('应用', 'Apply'), onclick: () => close({ choice, text: draft.value }) }),
     ]);
     box.append(heading, guide, el('div', { class: 'ill-body' }, [

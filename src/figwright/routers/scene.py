@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import math
 from pathlib import Path
 from typing import Annotated
 
@@ -32,7 +31,7 @@ async def api_autofix(request: Request) -> dict:
 
     def work() -> dict:
         fixed, notes = autofix(scene, snap=b.get("snap") is not False)
-        return {"scene": fixed, "notes": notes, "issues": lint(fixed)}
+        return {"scene": fixed, "notes": notes or ["already tidy, nothing changed"], "issues": lint(fixed)}
 
     return await call(work)
 
@@ -139,12 +138,14 @@ async def api_export(request: Request) -> Response:
 
     def num(key: str) -> float | None:
         v = b.get(key)
-        return float(v) if isinstance(v, (int, float)) and not math.isnan(v) and v > 0 else None
+        return float(v) if isinstance(v, (int, float)) and 0 < v < 1e6 else None
+
+    print_width = num("print_width_mm")  # the width chosen in the status bar, for SVG, PowerPoint and the print page
 
     def work() -> Response:
         if fmt == "svg":
             return _file(
-                render.render_svg(scene, include_notes=include_notes, embed_scene=b.get("embed") is not False),
+                render.render_svg(scene, include_notes=include_notes, embed_scene=b.get("embed") is not False, width_mm=print_width),
                 "image/svg+xml",
                 name,
                 "svg",
@@ -163,6 +164,7 @@ async def api_export(request: Request) -> Response:
                 scene,
                 include_notes=include_notes,
                 disclosure=export_share.disclosure(scene, lang) if b.get("disclosure") is not False else "",
+                width_mm=print_width,
             )
             return _file(
                 data,

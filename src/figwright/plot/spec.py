@@ -6,13 +6,14 @@ import math
 import re
 from typing import Any
 
-from .common import ERRORS, KINDS, MAX_COLS, PALETTES, PlotError
-from .data import is_number
-from .filters import _normalize_filters
+from ..plot_filters import PlotError, is_number, normalize_filters
+from ..table_numbers import text_notes
+from .common import ERRORS, KINDS, MAX_COLS, PALETTES
 
 
-def normalize_spec(spec: Any, df) -> dict:
-    """Validate a spec against the table and fill in defaults."""
+def normalize_spec(spec: Any, df, notes: list[str] | None = None) -> dict:
+    """Validate a spec against the table and fill in defaults. ``notes`` collects why a column that was named is not used."""
+    from .. import plot_bio
     if not isinstance(spec, dict):
         raise PlotError("The chart description must be a JSON object.")
     cols = list(df.columns)
@@ -34,7 +35,7 @@ def normalize_spec(spec: Any, df) -> dict:
         return found
 
     kind = str(spec.get("kind") or spec.get("type") or "bar").lower().strip()
-    kind = {"boxplot": "box", "histogram": "hist", "column": "bar", "donut": "pie", "violinplot": "violin", "point": "scatter", "heat": "heatmap"}.get(kind, kind)
+    kind = {"boxplot": "box", "histogram": "hist", "column": "bar", "donut": "pie", "violinplot": "violin", "point": "scatter", "heat": "heatmap", **plot_bio.ALIASES}.get(kind, kind)
     if kind not in KINDS:
         raise PlotError(f"Unknown chart kind {kind!r}. Available: {', '.join(KINDS)}.")
     ys_raw = spec.get("y")
@@ -58,6 +59,11 @@ def normalize_spec(spec: Any, df) -> dict:
     x = col(spec.get("x"))
     group = col(spec.get("group") or spec.get("hue") or spec.get("color"))
     label = col(spec.get("label"))
+    if notes is not None and kind not in plot_bio.KINDS:
+        named = {"scatter": [x, *ys], "volcano": [x, *ys], "hist": [x, *ys[:1]]}.get(kind, ys)
+        if kind != "hist" or not set(named) & set(numeric):  # a histogram takes the one that holds numbers
+            notes.extend(text_notes(df, [c for c in dict.fromkeys(named) if c in text]))
+    options: dict[str, Any] = {}
 
     if kind in ("bar", "box", "violin", "pie"):
         x = x or (text[0] if text else None)
@@ -109,6 +115,8 @@ def normalize_spec(spec: Any, df) -> dict:
         label = label or (text[0] if text else None)
         if not x or not ys:
             raise PlotError("A volcano plot needs a fold-change column and a p-value column.")
+    else:
+        x, ys, group, options = plot_bio.resolve(kind, spec, df, (x, ys, group), numeric)
     if group in ys or group == x:
         group = None
 
@@ -139,12 +147,12 @@ def normalize_spec(spec: Any, df) -> dict:
     error = str(spec.get("error") or "none").lower() if "error" in spec else ("sem" if kind in ("bar", "line") else "none")
     palette = str(spec.get("palette") or "theme").lower()
     test = str(spec.get("test") or "parametric").lower()
-    filters = _normalize_filters(spec.get("filters"), col, numeric)
+    filters = normalize_filters(spec.get("filters"), col, numeric, cols)
     return {
         "kind": kind,
         "x": x,
         "y": ys,
-        "group": group if kind in ("bar", "box", "violin", "line", "scatter", "hist") else None,
+        "group": group if kind in ("bar", "box", "violin", "line", "scatter", "hist", *plot_bio.KINDS) else None,
         "label": label,
         "title": str(spec.get("title") or "")[:200],
         "xlabel": str(spec.get("xlabel") if spec.get("xlabel") is not None else "")[:120],
@@ -173,4 +181,5 @@ def normalize_spec(spec: Any, df) -> dict:
         "height": num("height", 4.4, 1.5, 20.0),
         "filters": filters,
         "unknown": unknown,
+        **options,
     }

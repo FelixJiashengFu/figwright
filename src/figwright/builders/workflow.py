@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 
-from .common import MARGIN, Canvas, as_list, clean, pick_icon
+from .common import MARGIN, Canvas, as_list, clean, names
 
 CARD_W = 190.0
 ICON = 64.0
@@ -23,18 +23,28 @@ def _per_row(n: int) -> int:
 
 def build_workflow(content: dict, theme: str | None = None) -> dict:
     """Build from ``{"title": ..., "steps": [{"title", "detail", "icon"}]}``."""
-    c = Canvas(theme, "workflow", clean(content.get("title"), 160))
-    steps = []
-    for raw in as_list(content.get("steps"))[:MAX_STEPS]:
+    c = Canvas(theme, "workflow", content.get("title"), 160)
+    steps: list[dict] = []
+    no_title: list[str] = []
+    beyond: list[str] = []
+    for i, raw in enumerate(as_list(content.get("steps"))):
         if not isinstance(raw, dict):
             raw = {"title": raw}
-        title = clean(raw.get("title") or raw.get("name") or raw.get("text"), 80)
-        detail = clean(raw.get("detail") or raw.get("description"), 160)
-        if not title:
+        given = raw.get("title") or raw.get("name") or raw.get("text")
+        if not clean(given):
+            if any(raw.values()):
+                no_title.append(clean(raw.get("detail") or raw.get("description")) or f"#{i + 1}")
             continue
-        steps.append({"title": title, "detail": detail, "icon": pick_icon(raw.get("icon"), f"{title} {detail}")})
+        if len(steps) == MAX_STEPS:
+            beyond.append(given)
+            continue
+        title = c.text(given, 80)
+        detail = c.text(raw.get("detail") or raw.get("description"), 160)
+        steps.append({"title": title, "detail": detail, "icon": c.icon(raw.get("icon"), f"{title} {detail}")})
     if not steps:
         raise ValueError("The workflow has no steps.")
+    c.note(f"Steps without a title were left out: {names(no_title)}.", no_title)
+    c.note(f"A workflow holds {MAX_STEPS} steps; left out: {names(beyond)}.", beyond)
 
     fs = float(c.style["fontSize"])
     fs_detail = 13.0
@@ -61,7 +71,8 @@ def build_workflow(content: dict, theme: str | None = None) -> dict:
         g = f"s{i + 1}"
         c.add("rect", x, y, CARD_W, card_h, id=g, fill=c.bg, stroke=c.strong(k), group=g, role="card")
         c.add("icon", x + (CARD_W - ICON) / 2, y + 18, ICON, ICON, icon=s["icon"], fill=c.soft(k), accent=c.strong(k), group=g)
-        c.add("ellipse", x + 10, y + 10, 28, 28, fill=c.strong(k), stroke="none", text=str(i + 1), color=c.on_strong(k), fontWeight="bold", fontSize=14, group=g, role="step-number")
+        # Accents differ too much in lightness for one number colour, so the accent is the ring around it.
+        c.add("ellipse", x + 10, y + 10, 28, 28, fill=c.soft(k), stroke=c.strong(k), text=str(i + 1), color=c.ink, fontWeight="bold", fontSize=14, group=g, role="step-number")
         ty = y + 18 + ICON + 12
         c.add("text", x + 12, ty, inner, title_h, text=s["title"], fontWeight="bold", valign="top", group=g)
         if s["detail"]:

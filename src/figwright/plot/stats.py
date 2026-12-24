@@ -5,9 +5,8 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from .common import MAX_LINE_GROUPS, PlotError, _colors
-from .data import is_number
-from .filters import apply_filters
+from ..plot_filters import PlotError, apply_filters, is_number
+from .common import MAX_LINE_GROUPS, _colors
 from .spec import normalize_spec
 
 
@@ -32,11 +31,8 @@ def holm(pvalues: list[float]) -> list[float]:
 def group_values(df, x: str, y: str) -> tuple[list[str], list]:
     sub = df[[x, y]].dropna()
     grouped = sub.groupby(sub[x].astype(str), sort=False)[y]
-    names, values = [], []
-    for name, group in grouped:
-        names.append(name)
-        values.append(group.to_numpy(dtype=float))
-    return names, values
+    pairs = [(name, group.to_numpy(dtype=float)) for name, group in grouped]
+    return [name for name, _ in pairs], [values for _, values in pairs]
 
 
 def compare_groups(names: list[str], values: list, test: str = "parametric") -> dict:
@@ -224,13 +220,15 @@ def _pie_totals(df, spec: dict):
     totals = totals[totals > 0]
     if totals.empty:
         raise PlotError("A pie chart needs positive values.")
-    if len(totals) > 10:
+    combined = max(0, len(totals) - 9) if len(totals) > 10 else 0
+    if combined:
         top = totals.sort_values(ascending=False)
         totals = top.iloc[:9].copy()
         other = "other"
         while other in totals.index:
             other += " (combined)"
         totals.loc[other] = float(top.iloc[9:].sum())
+    totals.attrs["combined"] = combined
     return totals
 
 

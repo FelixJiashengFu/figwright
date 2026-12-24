@@ -52,7 +52,7 @@ def test_legacy_white_number_on_light_accent_gets_readable_ink():
     scene = BUILDERS["workflow"]({"steps": ["First", "Second"]}, "ink")
     badge = next(n for n in scene["nodes"] if n.get("text") == "2")
     badge.pop("role")
-    badge["color"] = "#ffffff"
+    badge.update(fill=THEMES["ink"]["strong"][1], stroke="none", color="#ffffff")  # how older versions drew it
     target = retheme(scene, "blueprint")
     changed = next(n for n in target["nodes"] if n.get("text") == "2")
     assert changed["color"] == label_color(changed["fill"]) == "#000000"

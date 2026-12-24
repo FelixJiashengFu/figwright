@@ -7,8 +7,8 @@
 ## 工作台
 
 1. 打开「数据图」，选择「实测示例」或导入自己的表格。Excel 文件先选好工作表。
-2. 选定数据列、主题和图形设置。在表格下方的「数据来源」填入引用、DOI 或来源说明，点击「保存图表工程」。
-3. 下次在「数据图」点击「打开图表工程」，选中下载的 `.fwchart.json`。图表恢复时会使用保存时的主题。需要与当前图稿同步时，在风格选择器中重新选择跟随图稿。
+2. 选定数据列、风格和图表设置。在表格下方的「数据来源」填入引用、DOI 或来源说明，点击「保存图表工程」。
+3. 下次在「数据图」点击「打开图表工程」，选中下载的 `.fwchart.json`。图表恢复时会使用保存时的主题。需要与当前图稿同步时，在风格选择器中点击「跟随图稿风格」。
 
 文件记录当前工作表的值、列名和设置。请另行保留原始工作簿、公式、清洗脚本及统计方法说明。工程与画布项目分别保存，放到画布上的图表仍是静态快照。
 
@@ -42,7 +42,7 @@ does not fetch its source or invoke a model.
   the UTF-8 CSV detects accidental table changes. It cannot authenticate the
   author or verify the other fields.
 - Statistics are recalculated on open. Keep the same software environment
-  and fonts when comparing results. Set PNG DPI and caption language again
+  and fonts when comparing results. Set the image DPI and caption language again
   on export. The rendered chart, workbook formulas, unrelated worksheets,
   canvas layout and API credentials from app settings are excluded.
 - Save with the `.fwchart.json` suffix. Browser copies such as

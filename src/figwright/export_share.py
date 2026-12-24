@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from . import __version__
+from .fonts import WEB_FACE
 from .render import render_png, render_svg, svg_to_png
 from .scene import scene_hash
 
@@ -37,8 +38,8 @@ SIZE_PRESETS = {
 }
 
 _ACTIONS = {
-    "en": {"generate": "Generated from a text description", "refine": "Edited by instruction", "polish": "Layout polished", "repair": "Layout repaired", "critique": "Visually refined", "sketch": "Redrawn from a sketch", "illustrate": "Illustration generated", "redraw": "Region redrawn", "vectorize": "Bitmap traced to vectors", "plot": "Chart drawn from a table", "import": "Imported"},
-    "zh": {"generate": "由文字描述生成", "refine": "按指令修改", "polish": "版面润色", "repair": "版面修复", "critique": "视觉润色", "sketch": "由草图重绘", "illustrate": "生成插画", "redraw": "局部重绘", "vectorize": "位图描摹为矢量", "plot": "由数据表绘制图表", "import": "导入"},
+    "en": {"generate": "Generated from a text description", "refine": "Edited by instruction", "polish": "Layout polished", "repair": "Layout repaired", "critique": "Visually refined", "sketch": "Redrawn from a sketch", "illustrate": "Illustration generated", "redraw": "Region redrawn", "vectorize": "Bitmap traced to vectors", "plot": "Chart drawn from a table", "import": "Imported", "template": "Created from a template"},
+    "zh": {"generate": "由文字描述生成", "refine": "按指令修改", "polish": "版面润色", "repair": "版面修复", "critique": "视觉润色", "sketch": "由草图重绘", "illustrate": "生成插画", "redraw": "局部重绘", "vectorize": "位图描摹为矢量", "plot": "由数据表绘制图表", "import": "导入", "template": "由模板创建"},
 }
 _LOCAL = ("offline", "mock", "local", "")
 
@@ -96,10 +97,10 @@ def provenance_report(scene: dict) -> dict:
     }
 
 
-_PAGE_CSS = """
+_PAGE_CSS = WEB_FACE + """
 :root{color-scheme:light}
 *{box-sizing:border-box}
-body{margin:0;background:#f3f5f8;color:#172338;font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",Arial,sans-serif;-webkit-font-smoothing:antialiased}
+body{margin:0;background:#f3f5f8;color:#172338;font:15px/1.6 "Figwright Kai",-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;-webkit-font-smoothing:antialiased}
 main{max-width:1080px;margin:0 auto;padding:34px 22px 64px}
 h1{font-size:24px;letter-spacing:-.025em;margin:0 0 6px;line-height:1.25}
 .sub{color:#5a657d;font-size:13px;margin-bottom:20px;font-variant-numeric:tabular-nums}
@@ -171,7 +172,9 @@ def _steps_table(scene: dict, lang: str) -> str:
         return f'<p class="note">{html.escape(t["none"])}</p>'
     rows = []
     for e in steps:
-        action = _ACTIONS[lang].get(str(e.get("action")), str(e.get("action") or ""))
+        # Figures placed before templates had their own name were logged as generated, by a "model" called template.
+        logged = "template" if e.get("model") == "template" else str(e.get("action") or "")
+        action = _ACTIONS[lang].get(logged, logged)
         provider, model = str(e.get("provider") or ""), str(e.get("model") or "")
         who = t["local"] if provider.lower() in _LOCAL or model.lower() in _LOCAL else f"{provider} / {model}"
         rows.append(f"<tr><td>{html.escape(str(e.get('at') or ''))}</td><td>{html.escape(action)}</td><td>{html.escape(who)}</td></tr>")
@@ -284,6 +287,24 @@ def raster_scale(scene: dict, dpi: float = 300.0, width_mm: float | None = None,
     return k, pw, ph
 
 
+def flatten(img):
+    """The picture on white without an alpha channel, which many submission systems refuse."""
+    from PIL import Image
+
+    flat = Image.new("RGB", img.size, "white")
+    flat.paste(img, mask=img.getchannel("A") if img.mode == "RGBA" else None)
+    return flat
+
+
+def write_bitmap(img, fmt: str, dpi: float, **options: Any) -> bytes:
+    """PNG or LZW-compressed TIFF with its resolution tag. Shared by figures and charts."""
+    if fmt == "tiff":
+        options["compression"] = "tiff_lzw"
+    buf = io.BytesIO()
+    img.save(buf, fmt.upper(), dpi=(dpi, dpi), **options)
+    return buf.getvalue()
+
+
 def export_raster(scene: dict, fmt: str = "png", dpi: float = 300.0, width_mm: float | None = None, scale: float | None = None, transparent: bool = False, quality: int = 92) -> tuple[bytes, dict]:
     """Render the figure to PNG / JPEG / TIFF / WebP / (bitmap) PDF with the resolution tag set.
 
@@ -305,16 +326,14 @@ def export_raster(scene: dict, fmt: str = "png", dpi: float = 300.0, width_mm: f
     out_dpi = dpi if (width_mm or not scale) else 96.0 * k
     info = {"format": fmt, "width": img.width, "height": img.height, "dpi": round(out_dpi, 1), "mm": [round(img.width / out_dpi * 25.4, 1), round(img.height / out_dpi * 25.4, 1)]}
     if fmt in ("jpeg", "pdf") or not transparent:
-        flat = Image.new("RGB", img.size, "white")
-        flat.paste(img, mask=img.getchannel("A") if img.mode == "RGBA" else None)
-        img = flat
+        img = flatten(img)
     buf = io.BytesIO()
     if fmt == "png":
-        img.save(buf, "PNG", dpi=(out_dpi, out_dpi), optimize=True)
+        buf.write(write_bitmap(img, fmt, out_dpi, optimize=True))
+    elif fmt == "tiff":
+        buf.write(write_bitmap(img, fmt, out_dpi))
     elif fmt == "jpeg":
         img.save(buf, "JPEG", dpi=(out_dpi, out_dpi), quality=int(max(40, min(100, quality))), subsampling=0, optimize=True)
-    elif fmt == "tiff":
-        img.save(buf, "TIFF", dpi=(out_dpi, out_dpi), compression="tiff_lzw")
     elif fmt == "webp":
         img.save(buf, "WEBP", quality=int(max(40, min(100, quality))), method=4)
     else:
@@ -324,11 +343,12 @@ def export_raster(scene: dict, fmt: str = "png", dpi: float = 300.0, width_mm: f
     return buf.getvalue(), info
 
 
-def print_html(scene: dict, lang: str = "en") -> str:
-    """A page that prints the figure as vectors on a sheet of exactly the figure's size."""
+def print_html(scene: dict, lang: str = "en", width_mm: float | None = None) -> str:
+    """A page that prints the figure as vectors on a sheet of exactly the figure's size, or ``width_mm`` wide."""
     html_lang = "zh-CN" if lang == "zh" else "en"
     w, h = float(scene.get("width", 1200)), float(scene.get("height", 800))
-    wmm, hmm = w / 96.0 * 25.4, h / 96.0 * 25.4
+    wmm = width_mm or w / 96.0 * 25.4
+    hmm = wmm * h / w
     svg = render_svg(scene, include_notes=False, embed_scene=False)
     js = "window.addEventListener('load',function(){setTimeout(function(){window.print();},250);});"
     css = f"@page{{size:{wmm:.2f}mm {hmm:.2f}mm;margin:0}}html,body{{margin:0;padding:0;background:#fff}}svg{{display:block;width:{wmm:.2f}mm;height:{hmm:.2f}mm}}"

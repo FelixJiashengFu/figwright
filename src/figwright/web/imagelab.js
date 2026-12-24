@@ -6,6 +6,7 @@ import { EVENTS, emit } from './core/events.js';
 import { state } from './core/state.js';
 import { sayAll } from './notes.js';
 import { getLang, t } from './i18n.js';
+import { narrow, reveal } from './panes.js';
 
 const lab = {
   file: null,      // the current source for repeatable enhancement
@@ -28,10 +29,18 @@ const CONTROLS = [
   { id: 'bg_tolerance', kind: 'range', zh: '去背景容差', en: 'Background tolerance', when: 'remove_bg' },
   { id: 'trim', kind: 'check', zh: '裁掉空白边', en: 'Trim empty margins' },
   { id: 'grayscale', kind: 'check', zh: '转灰度', en: 'Convert to greyscale' },
-  { id: 'upscale', kind: 'range', zh: '放大倍数', en: 'Upscale', min: 1, max: 4, step: 0.5, value: 1 },
-  { id: 'width_mm', kind: 'number', zh: '印刷宽度 mm', en: 'Print width (mm)' },
-  { id: 'dpi', kind: 'number', zh: '分辨率 dpi', en: 'Resolution (dpi)' },
+  { id: 'upscale', kind: 'range', zh: '放大倍数', en: 'Upscale', min: 1, max: 4, step: 0.5, value: 1, unit: '×' },
+  { id: 'width_mm', kind: 'number', zh: '印刷宽度（mm）', en: 'Print width (mm)' },
+  { id: 'dpi', kind: 'number', zh: '分辨率（dpi）', en: 'Resolution (dpi)' },
 ];
+
+/** The number beside each slider, as the clean-up report writes it. */
+function showValues() {
+  for (const c of CONTROLS) {
+    if (c.kind !== 'range') continue;
+    document.getElementById(`lab-${c.id}-v`).textContent = Number(document.getElementById(`lab-${c.id}`).value) + (c.unit || '');
+  }
+}
 
 function readOptions() {
   const out = {};
@@ -202,7 +211,7 @@ async function apply() {
     document.getElementById('lab-info').textContent =
       `${out.info.width} × ${out.info.height} px` + (out.info.mm ? `  ·  ${out.info.mm[0]} × ${out.info.mm[1]} mm @ ${out.info.dpi} dpi` : '');
     document.getElementById('lab-status').textContent = sayAll(out.info.steps).join('  ·  ');
-    for (const n of out.info.notes || []) toast(n);
+    toast(out.info.notes || []);
   } catch (err) { if (revision === lab.revision) fail(err); } finally { busy(null); }
 }
 
@@ -249,7 +258,7 @@ async function redraw() {
     show(out.image);
     document.getElementById('lab-info').textContent = file.name;
     document.getElementById('lab-status').textContent = '';
-    for (const n of out.info.notes || []) toast(n);
+    toast(out.info.notes || []);
   } catch (err) { fail(err); }
 }
 
@@ -292,21 +301,24 @@ export function setupImageLab() {
       localizedLabels.push([text, c.zh, c.en]);
       box.append(el('label', { class: 'check', style: 'display:flex;margin:4px 0' }, [input, text]));
     } else {
-      const row = labeledField(zh() ? c.zh : c.en, input, { labelStyle: 'width:96px' });
+      const extra = c.kind === 'range' ? el('output', { id: `${id}-v`, for: id }) : [];
+      if (c.kind === 'range') input.addEventListener('input', showValues);
+      const row = labeledField(zh() ? c.zh : c.en, input, { extra });
       localizedLabels.push([row.querySelector('label'), c.zh, c.en]);
       box.append(row);
     }
   }
   const fmt = el('select', { id: 'lab-format' });
   options(fmt, ['png', 'jpeg', 'tiff', 'webp'], null, 'png');
-  const fmtRow = labeledField(zh() ? '保存为' : 'Save as', fmt, { labelStyle: 'width:96px' });
+  const fmtRow = labeledField(zh() ? '保存为' : 'Save as', fmt);
   localizedLabels.push([fmtRow.querySelector('label'), '保存为', 'Save as']);
   box.append(fmtRow);
   const cvd = el('select', { id: 'lab-cvd' });
   options(cvd, ['', ...state.meta.cvd_kinds], 'cvd', '');
-  const cvdRow = labeledField(zh() ? '色盲预览' : 'CVD preview', cvd, { labelStyle: 'width:96px' });
-  localizedLabels.push([cvdRow.querySelector('label'), '色盲预览', 'CVD preview']);
+  const cvdRow = labeledField(zh() ? '色觉模拟' : 'Colour vision', cvd);
+  localizedLabels.push([cvdRow.querySelector('label'), '色觉模拟', 'Colour vision']);
   box.append(cvdRow);
+  showValues();
   const vecDetail = document.getElementById('vec-detail');
   options(vecDetail, state.meta.vector_details, 'detail', 'medium');
   window.addEventListener('fw:lang', () => {
@@ -347,6 +359,7 @@ export function setupImageLab() {
       if (!input) continue;
       if (c.kind === 'check') input.checked = false;
       else input.value = c.value ?? (c.kind === 'range' ? 0 : '');
+      input.dispatchEvent(new Event('input', { bubbles: true }));   // moves the coloured part of a slider, and its number
     }
     fmt.value = 'png';
     cvd.value = '';
@@ -434,6 +447,8 @@ export function setupImageLab() {
       drawBox();
     }
     syncRegionInputs();
+    // A region only matters for the redraw, so show what to do with it.
+    if (lab.box && !narrow()) reveal(document.getElementById('redraw-region'));
   });
   view.addEventListener('lostpointercapture', () => {
     if (!start) return;

@@ -1,7 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
-  <rect width="64" height="64" rx="14" fill="#1b2a4a"/>
-  <path d="M17 46V20a3 3 0 0 1 3-3h24" fill="none" stroke="#f3f5fa" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M17 32h17" fill="none" stroke="#f3f5fa" stroke-width="5" stroke-linecap="round"/>
-  <circle cx="44" cy="42" r="8" fill="#e8a33d"/>
-  <path d="M34 32l5 5" fill="none" stroke="#35b3a4" stroke-width="4" stroke-linecap="round"/>
+  <defs>
+    <linearGradient id="t" x1="0" y1="0" x2=".35" y2="1"><stop offset="0" stop-color="#2a4067"/><stop offset=".55" stop-color="#14203a"/><stop offset="1" stop-color="#0a101d"/></linearGradient>
+    <linearGradient id="r" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".38"/><stop offset=".45" stop-color="#fff" stop-opacity=".1"/><stop offset="1" stop-color="#fff" stop-opacity=".06"/></linearGradient>
+    <linearGradient id="s" gradientUnits="userSpaceOnUse" x1="16" y1="50" x2="48" y2="14"><stop offset="0" stop-color="#58b4f4"/><stop offset=".62" stop-color="#c9e8ff"/><stop offset="1" stop-color="#fff"/></linearGradient>
+    <linearGradient id="c" gradientUnits="userSpaceOnUse" x1="20" y1="32" x2="44" y2="44"><stop offset="0" stop-color="#a5dbff"/><stop offset="1" stop-color="#ffc45c"/></linearGradient>
+    <radialGradient id="g"><stop offset="0" stop-color="#ffc45c" stop-opacity=".62"/><stop offset="1" stop-color="#ffc45c" stop-opacity="0"/></radialGradient>
+    <radialGradient id="n" cx=".38" cy=".32" r=".8"><stop offset="0" stop-color="#fff0cf"/><stop offset=".5" stop-color="#ffc45c"/><stop offset="1" stop-color="#ee9a2c"/></radialGradient>
+  </defs>
+  <rect x="1" y="1" width="62" height="62" rx="17" fill="url(#t)"/>
+  <rect x="1.6" y="1.6" width="60.8" height="60.8" rx="16.4" fill="none" stroke="url(#r)" stroke-width="1.2"/>
+  <path d="M19 49.500V28a12 12 0 0 1 12-12h15" fill="none" stroke="url(#s)" stroke-width="5.6" stroke-linecap="round"/>
+  <path d="M19 41.500a8 8 0 0 1 8-8h7.500" fill="none" stroke="url(#s)" stroke-width="5.6" stroke-linecap="round"/>
+  <circle cx="45" cy="33.500" r="12.500" fill="url(#g)"/><circle cx="45" cy="33.500" r="5.800" fill="url(#n)"/>
 </svg>

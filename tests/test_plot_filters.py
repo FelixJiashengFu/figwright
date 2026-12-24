@@ -63,7 +63,7 @@ def test_filter_operators_and_provenance():
     }
     assert any("Filtered to 8 of 60 rows" in n for n in info["notes"])
     assert "Filtered to 8 of 60 rows" in plot.caption(info, "en")
-    assert "已筛选保留 8 / 60 行" in plot.caption(info, "zh")
+    assert "筛选后保留 8 / 60 行（treatment 为 G1、G2、G3、G4；batch 不为 B2）" in plot.caption(info, "zh")
     assert len(info["stats"]["groups"]) == 4
     assert all(g["n"] == 2 for g in info["stats"]["groups"])
 
@@ -251,7 +251,7 @@ def test_server_table_filter_options_and_render_filter_meta():
         assert body["filter"]["kept_rows"] == 6
         assert body["filter"]["total_rows"] == 36
         assert "Filtered to 6 of 36 rows" in body["caption"]["en"]
-        assert "已筛选保留 6 / 36 行" in body["caption"]["zh"]
+        assert "筛选后保留 6 / 36 行" in body["caption"]["zh"]
 
 
 # ------------------------------------------------------------------ Assistant & Offline

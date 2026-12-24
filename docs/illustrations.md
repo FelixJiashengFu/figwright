@@ -2,7 +2,7 @@
 
 ## 先看风格，再决定是否生成
 
-1. 在「画图 → AI 插画」或「图片工坊 → 局部重绘」打开「浏览风格与提示词」。手机上先点「工具」。
+1. 在「画图 → 插画」或「图片工坊 → 局部重绘」打开「浏览风格与提示词」。手机上先点「工具」。
 2. 按图文摘要、结构与装置、生命科学或黑白印刷筛选。点选缩略图后，右侧会显示对应的完整提示词。手机上向下滚动即可查看。
 3. 编辑描述，例如「一片山毛榉叶，突出叶脉纹理和细齿状叶缘」。插画可以用配色按钮把当前图稿主题的前三个强调色写入草稿。切换主题后，之前插入的色号仍会保留，可直接编辑或删除。黑白风格通常无需加色。
 4. 「复制提示词」可把完整文本带到其他工具。「应用」把风格和描述带回面板，按 Esc 或取消会放弃草稿。浏览、复制、应用均不调用模型。
@@ -12,7 +12,7 @@
 
 ## Choosing a treatment
 
-Open **Browse styles & prompts** under AI illustration or Redraw a region. On narrow screens, open Tools first. Filter the local samples by intended use and select a tile. Edit the subject or redraw instruction and inspect the complete prompt. For a new illustration, the palette button appends the first three accent colours of the figure theme as editable text. Those hex codes stay in the draft if you later change themes.
+Open **Browse styles & prompts** under **Draw → Illustrate** or **Image lab → Redraw**. On narrow screens, open Tools first. Filter the local samples by intended use and select a tile. Edit the subject or redraw instruction and inspect the complete prompt. For a new illustration, the palette button appends the first three accent colours of the figure theme as editable text. Those hex codes stay in the draft if you later change themes.
 
 Copy the prompt for use elsewhere, or choose **Apply** to return the edits to the panel. Escape discards the draft. Browsing and applying are local. Starting a draw or redraw job passes the prompt to the configured image provider. Redraw also includes the selected crop. Offline demo mode uses a placeholder. See [provider configuration](providers.md).
 

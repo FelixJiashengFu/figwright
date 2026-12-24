@@ -24,7 +24,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .config import projects_dir
+from .config import patiently, projects_dir
 from .render import render_svg
 from .scene import normalize_scene
 
@@ -73,7 +73,7 @@ def _write(path: Path, data: Any) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(data, fh, ensure_ascii=False, separators=(",", ":"))
-        os.replace(tmp, path)
+        patiently(lambda: os.replace(tmp, path))
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)
@@ -85,7 +85,7 @@ def _write_bytes(path: Path, data: bytes) -> None:
     try:
         with os.fdopen(fd, "wb") as fh:
             fh.write(data)
-        os.replace(tmp, path)
+        patiently(lambda: os.replace(tmp, path))
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)
@@ -182,10 +182,11 @@ def _load_index() -> tuple[dict[str, dict[str, Any]], bool]:
 
 
 def _save_index(index: dict[str, dict[str, Any]]) -> None:
+    """Write ``index.json``. It only saves reading every project again, so a failure must not look like a lost figure."""
     global _INDEX_CACHE
     idx_path = _index_path()
-    _write(idx_path, index)
     try:
+        _write(idx_path, index)
         st = idx_path.stat()
         _INDEX_CACHE = (idx_path, st.st_ino, st.st_mtime_ns, st.st_size, {k: dict(v) for k, v in index.items()})
     except OSError:
@@ -213,14 +214,16 @@ def _etag_matches(if_none_match: str | None, etag: str) -> bool:
     return False
 
 
-def _write_thumb(pid: str, scene: dict, st: os.stat_result) -> dict[str, Any]:
+def _write_thumb(pid: str, scene: dict, st: os.stat_result) -> tuple[bytes, str, dict[str, Any]]:
+    """Draw the thumbnail. The last value goes into the index; it is empty when the file could not be
+    written, and the thumbnail is then drawn again when somebody looks at the list."""
     svg_bytes = render_svg(scene, embed_scene=False).encode("utf-8")
-    _write_bytes(_thumb_path(pid), svg_bytes)
-    return {
-        "thumb_mtime_ns": st.st_mtime_ns,
-        "thumb_size": st.st_size,
-        "thumb_etag": _thumb_etag(svg_bytes),
-    }
+    etag = _thumb_etag(svg_bytes)
+    try:
+        _write_bytes(_thumb_path(pid), svg_bytes)
+    except OSError:
+        return svg_bytes, etag, {}
+    return svg_bytes, etag, {"thumb_mtime_ns": st.st_mtime_ns, "thumb_size": st.st_size, "thumb_etag": etag}
 
 
 def _clean_name(name: Any, scene: dict) -> str:
@@ -331,14 +334,7 @@ def get_thumbnail(pid: str, if_none_match: str | None = None) -> tuple[bytes | N
         doc = _read_project(pid)
         summary = _summary(doc)
         st = path.stat()
-        svg_bytes = render_svg(doc["scene"], embed_scene=False).encode("utf-8")
-        _write_bytes(thumb_path, svg_bytes)
-        etag = _thumb_etag(svg_bytes)
-        thumb_meta = {
-            "thumb_mtime_ns": st.st_mtime_ns,
-            "thumb_size": st.st_size,
-            "thumb_etag": etag,
-        }
+        svg_bytes, etag, thumb_meta = _write_thumb(pid, doc["scene"], st)
         index, _ = _load_index()
         index[pid] = _make_index_entry(summary, st, thumb_meta)
         _save_index(index)
@@ -365,7 +361,7 @@ def create_project(name: Any, scene: dict) -> dict:
         _write(path, doc)
         st = path.stat()
         summary = _summary(doc)
-        thumb_meta = _write_thumb(pid, scene, st)
+        _svg, _etag, thumb_meta = _write_thumb(pid, scene, st)
         index, _ = _load_index()
         index[pid] = _make_index_entry(summary, st, thumb_meta)
         _save_index(index)
@@ -415,7 +411,7 @@ def save_project(pid: str, scene: dict | None = None, name: Any = None, base_rev
                 "thumb_etag": prev["thumb_etag"],
             }
         else:
-            thumb_meta = _write_thumb(pid, doc["scene"], st)
+            _svg, _etag, thumb_meta = _write_thumb(pid, doc["scene"], st)
         index[pid] = _make_index_entry(summary, st, thumb_meta)
         _save_index(index)
     return summary
@@ -426,10 +422,10 @@ def delete_project(pid: str) -> None:
         path = _path(pid)
         if not path.exists():
             raise StoreError("This project no longer exists.", "not_found")
-        path.unlink()
+        patiently(path.unlink)
         for extra in (_path(pid, versions=True), _thumb_path(pid)):
             with contextlib.suppress(FileNotFoundError):
-                extra.unlink()
+                patiently(extra.unlink)
         index, _ = _load_index()
         if pid in index:
             del index[pid]

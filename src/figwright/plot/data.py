@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import datetime as dt
 import io
 import re
 import sys
@@ -10,15 +11,20 @@ import zipfile
 import zlib
 from typing import Any
 
+from ..offline_design import add_design
+from ..plot_filters import MAX_ROWS, PlotError, filter_options, is_number
+from ..plot_footnotes import count_footnotes
+from ..table_header import LOOK, cut_at_spaces, find_header, first_lines, left_out, separator, text_rows
+from ..table_numbers import Signs, one_column, read_numbers
 from .common import (
     _ZIP_CHUNK_BYTES,
     MAX_BYTES,
     MAX_COLS,
-    MAX_ROWS,
     MAX_UNZIPPED_BYTES,
     MAX_ZIP_ENTRIES,
-    PlotError,
 )
+
+_NOT_CLOCK = re.compile(r'"[^"]*"|\\.|\[(?![hms]+\])[^\]]*\]', re.IGNORECASE)  # the parts of a number format that show no time, such as [$-409] and "Uhr"
 
 
 def _limit(name: str, default: int) -> int:
@@ -37,7 +43,7 @@ def _check_xlsx_zip(data: bytes) -> None:
             if len(infos) > max_entries:
                 raise PlotError("The Excel workbook has too many archive entries to read.")
             if sum(max(0, info.file_size) for info in infos) > max_unzipped:
-                raise PlotError("The Excel workbook is too large after decompression. Plot a summary or a subset instead.")
+                raise PlotError("The Excel workbook is too large after decompression. Save the sheet as CSV and open that file, or plot a summary or a subset.")
             remaining = max_unzipped
             for info in infos:
                 if info.is_dir():
@@ -49,7 +55,7 @@ def _check_xlsx_zip(data: bytes) -> None:
                             break
                         remaining -= len(chunk)
                         if remaining < 0:
-                            raise PlotError("The Excel workbook is too large after decompression. Plot a summary or a subset instead.")
+                            raise PlotError("The Excel workbook is too large after decompression. Save the sheet as CSV and open that file, or plot a summary or a subset.")
     except PlotError:
         raise
     except (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError, NotImplementedError, OSError) as exc:
@@ -58,26 +64,68 @@ def _check_xlsx_zip(data: bytes) -> None:
 
 def load_table(filename: str, data: bytes, sheet: str | int | None = None):
     """Read CSV / TSV / Excel / JSON into a DataFrame."""
+    return read_table(filename, data, sheet)[0]
+
+
+def read_table(filename: str, data: bytes, sheet: str | int | None = None, header: int | None = None) -> tuple[Any, dict]:
+    """Read a table and say how: ``(DataFrame, {"header_row": 1-based row or None, "notes": [...]})``.
+
+    ``header`` names the header row; without it, a title above the header is recognised.
+    """
     import pandas as pd
 
     if len(data) > _limit("MAX_BYTES", MAX_BYTES):
         raise PlotError("The table is larger than 20 MB. Plot a summary or a subset instead.")
     name = (filename or "").lower()
+    rows: list[list] = []
+    said: list[str] = []
+    signs = Signs()
+    at: int | None = None  # some formats have no header row
     try:
         if name.endswith((".xlsx", ".xlsm")):
             _check_xlsx_zip(data)
-            df = pd.read_excel(io.BytesIO(data), sheet_name=sheet if sheet not in (None, "") else 0, engine="openpyxl", nrows=MAX_ROWS + 1, keep_default_na=False, na_values=[""])
+            options = {"sheet_name": sheet if sheet not in (None, "") else 0, "keep_default_na": False, "na_values": [""]}
+            with pd.ExcelFile(io.BytesIO(data), engine="openpyxl") as book:
+                top = pd.read_excel(book, header=None, nrows=max(LOOK, header or 0), **options)
+                rows = top.astype(object).where(top.notna(), None).to_numpy(dtype=object).tolist()
+                at = _header_at(rows, header)
+                df = _as_shown(pd.read_excel(book, header=at, nrows=_limit("MAX_ROWS", MAX_ROWS) + 1, **options), book, options["sheet_name"], at, said)
         elif name.endswith(".xls"):
             raise PlotError("Old .xls files are not supported; save the workbook as .xlsx or CSV.")
         elif name.endswith(".json"):
             df = pd.read_json(io.BytesIO(data))
         else:
-            return parse_text_table(decode_text(data))
+            text = decode_text(data)
+            if "\x00" not in text and not text.lstrip().startswith("|"):
+                found = text_rows(text, max(LOOK, header or 0))
+                rows = [row for _start, row in found]
+                at = _header_at(rows, header)
+                text = text[found[at][0]:] if at else text
+            df = parse_text_table(text, signs)
+        df, dropped = _without_footnotes(df, bool(at))
+        df = _clean(df, signs)
     except PlotError:
         raise
     except Exception as exc:
         raise PlotError(f"The table could not be read ({type(exc).__name__}: {str(exc)[:160]}).") from exc
-    return _clean(df)
+    return df, {"header_row": None if at is None else at + 1, "notes": left_out(rows, at or 0, dropped) + said + signs.notes()}
+
+
+def _without_footnotes(df, below_a_title: bool) -> tuple[Any, int]:
+    """Before the columns are read: one line of text at the end would make text of all the numbers above it."""
+    if len(df) > _limit("MAX_ROWS", MAX_ROWS):
+        return df, 0  # _clean refuses it, also when a few of the rows are empty
+    df = df.dropna(how="all")
+    dropped = count_footnotes(df, below_a_title)
+    return (df.iloc[:-dropped].infer_objects() if dropped else df), dropped
+
+
+def _header_at(rows: list[list], header: int | None) -> int:
+    if header is None:
+        return find_header(rows)
+    if not 1 <= header <= len(rows):
+        raise PlotError(f"There is no row {header} to use as the header.")
+    return header - 1
 
 
 def sheet_names(filename: str, data: bytes) -> list[str]:
@@ -124,10 +172,11 @@ def decode_text(data: bytes) -> str:
     return data.decode("latin-1")
 
 
-def parse_text_table(text: str):
-    """Parse pasted text: CSV, TSV, semicolon-separated or a Markdown table."""
+def parse_text_table(text: str, signs: Signs | None = None):
+    """Parse pasted text: CSV, TSV, semicolon-separated or a Markdown table. ``signs`` collects how its commas were read."""
     import pandas as pd
 
+    signs = signs or Signs()
     text = (text or "").strip("\r\n")
     if not text.strip():
         raise PlotError("The table is empty.")
@@ -141,12 +190,16 @@ def parse_text_table(text: str):
         width = len(rows[0])
         if any(len(row) != width for row in rows[1:]):
             raise PlotError("The Markdown table has a row with a different number of cells from its header.")
-        return _clean(pd.DataFrame(rows[1:], columns=rows[0]))
-    # Ignore separators inside quoted fields when finding the header delimiter.
-    head = re.sub(r'"(?:[^"]|"")*"', '""', text).lstrip("\r\n").splitlines()[0]
-    sep = max(("\t", ",", ";"), key=lambda s: head.count(s))
-    if head.count(sep) == 0:
-        sep = r"\s+" if len(head.split()) > 1 else ","
+        return _clean(pd.DataFrame(rows[1:], columns=rows[0]), signs)
+    head = (first_lines(text) or [""])[0]
+    sep = separator(text)
+    if sep not in head:
+        sep = max("\t,;", key=head.count)
+    if sep not in head:  # one column, which a tab leaves in one piece, or spaces between the cells
+        sep = "\t" if one_column(lines[1:]) else r"\s+" if len(head.split()) > 1 and cut_at_spaces(lines) else ","
+    signs.comma = signs.comma or sep == ";"  # a spreadsheet writes semicolons where the comma is the decimal sign
+    signs.free = signs.free or sep in (";", "\t")
+    max_rows = _limit("MAX_ROWS", MAX_ROWS)
     try:
         if sep in ("\t", ",", ";"):
             records = (row for row in csv.reader(io.StringIO(text), delimiter=sep, strict=True) if row)
@@ -154,29 +207,71 @@ def parse_text_table(text: str):
             if width > MAX_COLS:
                 raise PlotError(f"The table exceeds the {MAX_COLS}-column limit.")
             for i, row in enumerate(records, start=1):
-                if i > MAX_ROWS:
-                    raise PlotError(f"The table exceeds the {MAX_ROWS:,}-row limit.")
+                if i > max_rows:
+                    raise PlotError(f"The table exceeds the {max_rows:,}-row limit.")
                 if len(row) > width:
                     raise PlotError(f"Data row {i} has {len(row)} cells but the header has {width}. Check the separator or quote text containing it.")
         # A cleaned CSV must survive another load. Pandas would otherwise
         # merge distinct labels like True and TRUE into the same boolean.
         frame = pd.read_csv(io.StringIO(text), sep=sep, engine="python", index_col=False,
-                            nrows=MAX_ROWS + 1, keep_default_na=False, na_values=[""], dtype=object)
-        return _clean(frame)
+                            nrows=max_rows + 1, keep_default_na=False, na_values=[""], dtype=object)
+        return _clean(frame, signs)
     except PlotError:
         raise
     except Exception as exc:
         raise PlotError(f"The table could not be read ({str(exc)[:160]}).") from exc
 
 
-def _clean(df):
+def _as_shown(df, book, sheet: str | int, at: int, said: list[str]):
+    """Take the time of day off the dates of a workbook that shows only the day: visits at 8:10 and 8:45 are one day there."""
+    import pandas as pd
+
+    cells = book.book.worksheets[sheet] if isinstance(sheet, int) else book.book[sheet]
+    clock: dict[int, bool] = {}
+    for row in cells.iter_rows(min_row=at + 2, max_row=at + 501):
+        for i, cell in enumerate(row):
+            if isinstance(cell.value, dt.date):
+                clock[i] = clock.get(i, False) or bool(re.search("[hs]", _NOT_CLOCK.sub("", cell.number_format or ""), re.IGNORECASE))
+    cut = []
+    for i in (i for i, shown in clock.items() if not shown and i < df.shape[1]):
+        dates = df.iloc[:, i].astype(object)
+        timed = dates.map(lambda v: isinstance(v, dt.datetime) and v is not pd.NaT)
+        if any(v.time() != dt.time() for v in dates[timed]):
+            cut.append(f"'{str(df.columns[i]).strip()}'")
+            df.isetitem(i, dates.map(lambda v: v.date() if isinstance(v, dt.datetime) and v is not pd.NaT else v))
+    if cut:
+        said.append(f"the time of day in {', '.join(cut)} was left out, because the workbook shows only the date; to keep it, give the cells a format with hours")
+    return df
+
+
+def _dates_as_text(column):
+    """The dates in a column of a workbook as text. They keep the time of day when any has one, or hourly readings become one point a day."""
+    import pandas as pd
+
+    cells = column.astype(object).tolist()
+    found = {i: dt.datetime(v.year, v.month, v.day, *((v.hour, v.minute, v.second, v.microsecond) if isinstance(v, dt.datetime) else ()))
+             for i, v in enumerate(cells) if isinstance(v, dt.date) and v is not pd.NaT}
+    if not found:
+        return column
+    half = dt.timedelta(microseconds=500_000)  # 7:59:59.9996 is how a workbook may store 8:00
+    whole = {i: (v + half).replace(microsecond=0) if v.microsecond else v for i, v in found.items()}
+    if len(set(whole.values())) < len(set(found.values())):  # several readings a second
+        texts = {i: f"{v:%Y-%m-%d %H:%M:%S.%f}"[:-3] for i, v in found.items()}
+    else:
+        clock = "" if all(v.time() == dt.time() for v in whole.values()) else " %H:%M:%S" if any(v.second for v in whole.values()) else " %H:%M"
+        texts = {i: v.strftime("%Y-%m-%d" + clock) for i, v in whole.items()}
+    return pd.Series([texts.get(i, None if v is pd.NaT else v) for i, v in enumerate(cells)], index=column.index, dtype=object)
+
+
+def _clean(df, signs: Signs):
     import numpy as np
     import pandas as pd
 
+    max_rows = _limit("MAX_ROWS", MAX_ROWS)
     if df is None or df.empty or df.shape[1] == 0:
         raise PlotError("The table has no data rows.")
-    if df.shape[0] > MAX_ROWS or df.shape[1] > MAX_COLS:
-        raise PlotError(f"The table has {df.shape[0]:,} rows and {df.shape[1]} columns; the limit is {MAX_ROWS:,} rows and {MAX_COLS} columns.")
+    if df.shape[0] > max_rows or df.shape[1] > MAX_COLS:
+        raise PlotError(f"The table has {df.shape[0]:,} rows and {df.shape[1]} columns; the limit is {max_rows:,} rows and {MAX_COLS} columns.")
     df = df.copy()
     names: list[str] = []
     for i, c in enumerate(df.columns):
@@ -193,21 +288,10 @@ def _clean(df):
     for c in df.columns:
         if pd.api.types.is_bool_dtype(df[c]):
             df[c] = df[c].map({True: "yes", False: "no"}).astype(object)
-        elif pd.api.types.is_datetime64_any_dtype(df[c]):
-            df[c] = df[c].dt.strftime("%Y-%m-%d").astype(object)
-        elif not pd.api.types.is_numeric_dtype(df[c]):
-            # Convert only homogeneous numeric text. Keep mixed data and literal labels.
-            present = df[c].notna()
-            as_text = df[c].astype(object).where(present, "").astype(str).str.strip()
-            filled = present & (as_text != "")
-            observed = filled & ~as_text.str.lower().isin({"na", "n/a", "nan", "<na>", "#n/a", "null"})
-            values = as_text.str.removesuffix("%") if observed.any() and as_text[observed].str.endswith("%").all() else as_text
-            thousands = values.str.fullmatch(r"[+-]?\d{1,3}(?:,\d{3})+(?:\.\d+)?")
-            num = pd.to_numeric(values.mask(thousands, values.str.replace(",", "", regex=False)), errors="coerce")
-            if observed.any() and num[observed].notna().all():
-                df[c] = num.where(observed)
-            else:
-                df[c] = as_text.where(filled, None).astype(object)
+        elif not is_number(df[c]) and pd.api.types.infer_dtype(df[c]) != "string":
+            df[c] = _dates_as_text(df[c])
+    read_numbers(df, signs)
+    for c in df.columns:
         if is_number(df[c]):
             df[c] = df[c].replace([np.inf, -np.inf], np.nan)
     df = df.dropna(how="all")
@@ -216,43 +300,26 @@ def _clean(df):
     return df.reset_index(drop=True)
 
 
-def is_number(series) -> bool:
-    import pandas as pd
+def short_number(v: Any, digits: int = 4) -> float:
+    """A number short enough to show. A small one keeps three digits, so that p = 1.6e-7 does not read as 0."""
+    number = float(v)
+    return float(f"{number:.3g}") if 0 < abs(number) < 0.01 else round(number, digits)
 
-    return bool(pd.api.types.is_numeric_dtype(series)) and not bool(pd.api.types.is_bool_dtype(series))
 
+def describe(df, values: bool = False) -> list[dict]:
+    """Column summary for the UI and for the spec-writing model (a few example values, never the whole table).
 
-def describe(df) -> list[dict]:
-    """Column summary for the UI and for the spec-writing model (a few example values, never the whole table)."""
+    ``values`` adds every value of a column that has few of them, and how the columns belong together. That is
+    for the offline text rules, which run on this computer; generate.py sends a model the examples only.
+    """
     out = []
+    known = filter_options(df) if values else {}
     for c in df.columns:
         s = df[c].dropna()
-        examples = [(round(float(v), 4) if is_number(df[c]) else str(v)[:40]) for v in s.head(4).tolist()]
+        examples = [(short_number(v) if is_number(df[c]) else str(v)[:40]) for v in s.drop_duplicates().head(4).tolist()]
         out.append({"name": c, "type": "number" if is_number(df[c]) else "text", "unique": int(s.nunique()), "rows": len(s), "examples": examples})
-    return out
-
-
-def _format_value(v: Any, numeric: bool) -> str:
-    if numeric:
-        fv = float(v)
-        if fv.is_integer():
-            return str(int(fv))
-        return f"{fv:g}"
-    return str(v)
-
-
-def filter_options(df, max_values: int = 100) -> dict[str, dict]:
-    """Per-column filter metadata (distinct values for low/medium cardinality, min/max for numeric) for the UI."""
-    out: dict[str, dict] = {}
-    for c in df.columns:
-        s = df[c].dropna()
-        num = is_number(df[c])
-        entry: dict[str, Any] = {"type": "number" if num else "text", "unique": int(s.nunique())}
-        if num and len(s):
-            entry["min"] = float(s.min())
-            entry["max"] = float(s.max())
-        if 0 < entry["unique"] <= max_values:
-            raw_vals = s.tolist()
-            entry["values"] = list(dict.fromkeys(_format_value(v, num) for v in raw_vals))
-        out[c] = entry
+        if "values" in known.get(c, {}):
+            out[-1]["values"] = known[c]["values"]
+    if values:
+        add_design(df, out)
     return out

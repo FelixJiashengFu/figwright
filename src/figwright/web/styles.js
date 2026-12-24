@@ -115,7 +115,7 @@ export function chooseStyle(current, chart = false, plot = null) {
       } });
     const vision = el('select', { id: 'style-vision', 'aria-label': t('field.cvd') },
       ['', 'gray', ...state.meta.cvd_kinds].map(value => el('option', {
-        value, text: value === 'gray' ? (zh ? '灰度打印' : 'Grayscale') : name('cvd', value),
+        value, text: value === 'gray' ? (zh ? '灰度打印' : 'Greyscale') : name('cvd', value),
       })));
     const filter = el('div', { class: 'proof-filter', 'aria-hidden': 'true' });
     vision.onchange = () => {
@@ -134,13 +134,13 @@ export function chooseStyle(current, chart = false, plot = null) {
     const exportBtn = el('button', { id: 'style-download', onclick: downloadPins });
     const pinList = el('div', { class: 'pinned-styles' });
     const heading = el('div', { class: 'style-heading' }, [
-      el('h2', { class: 'grow', text: t(chart ? 'styles.plot' : 'field.theme') }), cancel, apply,
+      el('h2', { class: 'grow', text: t(chart ? 'styles.plot' : 'field.theme') }),
     ]);
     const review = el('div', { class: 'proof-review' }, [
       el('div', { class: 'proof-controls' }, [caption, vision, compare]), stage, palette,
       el('p', { class: 'note', text: hasWork
         ? t(chart ? 'styles.plotHint' : 'styles.hint')
-        : (zh ? '当前为示例。打开作品后可对照原稿、导出多个风格。' : 'Sample preview. Open your work to compare and export variants.') }),
+        : (zh ? '当前为示例。打开图稿或图表后，可以对照原稿、导出多个风格。' : 'Sample preview. Open your work to compare and export variants.') }),
       el('div', { class: 'proof-actions' }, [pinList, exportBtn]), note,
     ]);
     const search = el('input', { type: 'search', placeholder: zh ? '搜索风格或英文名' : 'Find a style',
@@ -278,9 +278,13 @@ export function chooseStyle(current, chart = false, plot = null) {
       empty.classList.toggle('hidden', hasMatches);
       if (!hasMatches && !wasEmpty) announce(empty.textContent, 'polite');
     };
-    box.append(heading, el('div', { class: 'proof-body' }, [review, catalog]));
+    box.append(heading, el('div', { class: 'proof-body' }, [review, catalog]), el('div', { class: 'actions' }, [cancel, apply]));
     updatePins();
     select(current);
-    requestAnimationFrame(() => gallery.querySelector('[aria-pressed="true"].style-option')?.scrollIntoView({ block: 'nearest' }));
+    requestAnimationFrame(() => {
+      const chosen = catalog.querySelector('[aria-pressed="true"]:not(.style-pin)');
+      chosen?.scrollIntoView({ block: 'nearest' });
+      chosen?.focus({ preventScroll: true });
+    });
   }).finally(() => { clearTimeout(pending); before.clear(); after.clear(); });
 }

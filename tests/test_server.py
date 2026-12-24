@@ -343,7 +343,7 @@ def test_source_endpoint_accepts_valid_docx_and_rejects_forged_docx(client):
     assert r.json()["error"]["message"]
 
 
-def test_plot_table_endpoint_accepts_valid_xlsx_and_rejects_amplified_xlsx(client, tmp_path, table_csv):
+def test_plot_table_endpoint_accepts_valid_xlsx_and_rejects_amplified_xlsx(client, tmp_path, table_csv, monkeypatch):
     import zipfile
 
     import pandas as pd
@@ -353,10 +353,10 @@ def test_plot_table_endpoint_accepts_valid_xlsx_and_rejects_amplified_xlsx(clien
     pd.read_csv(io.StringIO(table_csv)).to_excel(path, index=False)
     out = ok(client.post("/api/plot/table", files={"file": ("book.xlsx", path.read_bytes(), xlsx_mime)}))
     assert out["rows"] == 12
-
+    monkeypatch.setattr("figwright.plot.MAX_UNZIPPED_BYTES", 4 * 1024 * 1024)
     amp_buf = io.BytesIO()
     with zipfile.ZipFile(amp_buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("xl/sharedStrings.xml", b"A" * (45 * 1024 * 1024))
+        zf.writestr("xl/sharedStrings.xml", b"A" * (5 * 1024 * 1024))
     r = client.post("/api/plot/table", files={"file": ("amplified.xlsx", amp_buf.getvalue(), xlsx_mime)})
     assert r.status_code == 400
     assert "too large after decompression" in r.json()["error"]["message"]

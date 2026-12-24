@@ -4,25 +4,22 @@ from __future__ import annotations
 
 import io
 import math
+import re
+import sys
 import threading
 from typing import Any
 
+from ..fonts import CHINESE, thicken_chinese
+from ..plot_filters import PlotError, apply_filters, is_number
+from ..plot_notes import table_notes
 from ..themes import get_theme, label_color
-from .common import MAX_PNG_PIXELS, PlotError, _colors, _override_colors, chart_grid, series_dash
-from .data import is_number
-from .filters import apply_filters
+from .common import MAX_PNG_PIXELS, _colors, _override_colors, chart_grid, series_dash
 from .spec import normalize_spec
 from .stats import _bar_series, _levels, _line_series, _pie_totals, compare_groups, group_values, spread
 
 _LOCK = threading.Lock()
 _READY = False
-_FONTS = [
-    "Arial", "Helvetica", "Liberation Sans", "DejaVu Sans",
-    "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC",
-    "WenQuanYi Zen Hei", "SimHei",
-    # Some Matplotlib/FreeType versions discover only the first face in a TTC.
-    "Noto Sans CJK JP", "Noto Serif CJK SC", "Noto Serif CJK JP",
-]
+_FONTS = ["Arial", "Helvetica", "Liberation Sans", "DejaVu Sans", *CHINESE]
 
 
 def _setup() -> None:
@@ -64,10 +61,8 @@ def _style_axes(ax, theme: dict, spec: dict, fs: float) -> None:
         ax.spines[side].set_linewidth(1.0)
         ax.spines[side].set_color(ink)
     ax.tick_params(direction="out", length=4, width=1.0, colors=ink, labelsize=fs - 1)
-    ax.xaxis.label.set_color(ink)
-    ax.yaxis.label.set_color(ink)
-    ax.xaxis.label.set_size(fs)
-    ax.yaxis.label.set_size(fs)
+    for label in (ax.xaxis.label, ax.yaxis.label):
+        label.set(color=ink, size=fs)
 
 
 def _jitter(n: int, width: float, seed: int):
@@ -104,6 +99,8 @@ def _brackets(ax, positions: dict[str, float], tops: dict[str, float], compariso
 def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
     import numpy as np
 
+    from .. import plot_bio
+
     t = get_theme(theme)
     ink = t["ink"]
     kind = spec["kind"]
@@ -131,6 +128,7 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
         width = 0.72 / k
         positions: dict[str, float] = {}
         tops: dict[str, float] = {}
+        most = 0  # the rows behind one bar
         for si, (lab, ycol, gval) in enumerate(series):
             sub = df if gval is None else df[df[spec["group"]].astype(str) == gval]
             names, values = group_values(sub, x, ycol)
@@ -145,11 +143,13 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
                 if kind == "bar":
                     mean = float(np.mean(v))
                     err = spread(v, spec["error"])
+                    most = max(most, v.size)
                     hatch = ("", "//", "\\", "xx", "--", "||")[(ci if single else si) % 6] if contrast else None
                     ax.bar(pos, mean, width=width * 0.92, color=color, alpha=0.86, edgecolor=ink, hatch=hatch,
                            linewidth=lw or 0.8, label=lab if needs_label else None, zorder=2)
                     if err > 0:
                         ax.errorbar(pos, mean, yerr=err, color=ink, capsize=3, linewidth=lw or 1.0, zorder=4)
+                        info["error"] = spec["error"]
                     hi = mean + err
                 elif kind == "box":
                     bp = ax.boxplot([v], positions=[pos], widths=width * 0.8, patch_artist=True, showfliers=False, zorder=2, manage_ticks=False)
@@ -195,9 +195,9 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
             info["stats"] = res
             _brackets(ax, positions, tops, res["comparisons"], ink, fs)
         elif spec["stats"]:
-            info["stats"] = {"notes": ["Statistical brackets are drawn for a single series only; remove the grouping to compare categories."], "groups": [], "comparisons": [], "omnibus": None, "test": ""}
-        if kind == "bar" and spec["error"]:
-            info["error"] = spec["error"]
+            info["stats"] = {"notes": ["Statistical brackets are drawn for a single series only; choose one Y column and no group to compare the categories."], "groups": [], "comparisons": [], "omnibus": None, "test": ""}
+        if kind == "bar" and most == 1 and spec["error"] in ("sd", "ci95"):  # SEM is there without being asked for
+            info.setdefault("notes", []).append("No error bars, because each bar is a single value.")
 
     elif kind == "line":
         x, ys = spec["x"], spec["y"]
@@ -238,11 +238,8 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
             marker = ("o", "s", "^", "D", "X", "P")[i % 6] if contrast else "o"
             ax.scatter(part[x], part[ycol], s=ms**2 if ms else 26, marker=marker, color=colors[i],
                        alpha=0.8, edgecolors=t["bg"], linewidths=0.5, label=g, zorder=3)
-        visible = sub
-        if spec["logx"]:
-            visible = visible[visible[x] > 0]
-        if spec["logy"]:
-            visible = visible[visible[ycol] > 0]
+        visible = sub[sub[x] > 0] if spec["logx"] else sub
+        visible = visible[visible[ycol] > 0] if spec["logy"] else visible
         if spec["fit"] and len(visible) >= 3 and visible[x].nunique() > 1:
             fit_x = np.log10(visible[x]) if spec["logx"] else visible[x]
             fit_y = np.log10(visible[ycol]) if spec["logy"] else visible[ycol]
@@ -279,7 +276,8 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
             part = sub if g is None else sub[sub[spec["group"]].astype(str) == g]
             ax.hist(part[x].to_numpy(dtype=float), bins=edges_all, color=colors[i], alpha=0.8 if g is None else 0.55, edgecolor=t["bg"], linewidth=lw or 0.6, label=g, zorder=2)
         ax.set_xlabel(xlabel or x)
-        ax.set_ylabel(ylabel or "Count")
+        chinese = any(re.search("[\u3400-\u9fff]", text) for text in [t for t in (spec["title"], xlabel) if t] or [x])
+        ax.set_ylabel(ylabel or ("频数" if chinese else "Count"))
         if spec["group"]:
             ax.legend(frameon=False, fontsize=fs - 1)
 
@@ -329,6 +327,7 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
 
     elif kind == "pie":
         totals = _pie_totals(df, spec)
+        info["slices"] = {"of": spec["y"][0], "by": spec["x"], "combined": totals.attrs["combined"], "other": str(totals.index[-1])}
         colors = series_colors(totals.index)
         _, _, percentages = ax.pie(totals.to_numpy(dtype=float), labels=list(totals.index), colors=colors, autopct=lambda p: f"{p:.1f}%" if p >= 3 else "", startangle=90, counterclock=False, pctdistance=0.78, wedgeprops={"width": 0.45, "edgecolor": t["bg"], "linewidth": lw or 1.5}, textprops={"fontsize": fs - 1, "color": ink})
         for label, fill in zip(percentages, colors, strict=False):
@@ -347,6 +346,7 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
         dropped = int((~ok).sum())
         if dropped:
             info["dropped"] = dropped
+            info.setdefault("notes", []).append(f"Rows left out of the volcano plot: {dropped}. Each needs a p-value above 0 and at most 1, and a finite fold change.")
         p, fc = p[ok], fc[ok]
         logp = -np.log10(p)
         sig = p < spec["p_threshold"]
@@ -371,11 +371,13 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
         ax.set_ylabel(ylabel or f"-log10({pcol})")
         ax.legend(frameon=False, fontsize=small, loc="upper center", ncol=3, bbox_to_anchor=(0.5, 1.12))
         info["counts"] = {"up": int(up.sum()), "down": int(down.sum()), "not_significant": int(ns.sum())}
+    else:
+        plot_bio.draw(ax, df, spec, t, series_colors, info)
 
     if spec["logx"] and kind in ("scatter", "line", "hist"):
         ax.set_xscale("log")
         _log_warning(info, df, [x] if x else [], "x")
-    if spec["logy"] and kind in ("scatter", "line", "bar", "box", "violin", "hist"):
+    if spec["logy"] and kind in ("scatter", "line", "bar", "box", "violin", "hist", "dose"):
         ax.set_yscale("log")
         _log_warning(info, df, list(spec["y"]), "y")
     legend = ax.get_legend()
@@ -410,13 +412,16 @@ def _log_warning(info: dict, df, columns: list[str], axis: str) -> None:
 
 def render_plot(df, spec: dict, theme: str | None = None, fmt: str = "svg", dpi: int = 300) -> tuple[bytes, dict]:
     """Draw the chart. Returns ``(image bytes, info)`` where info carries statistics and notes."""
-    spec = normalize_spec(spec, df)
+    unused: list[str] = []
+    spec = normalize_spec(spec, df, unused)
     filtered_df, filter_meta = apply_filters(df, spec)
-    if fmt not in ("svg", "png", "pdf"):
-        raise PlotError("Charts can be saved as svg, png or pdf.")
-    if fmt == "png":
+    fmt = {"tif": "tiff"}.get(fmt, fmt)
+    if fmt not in ("svg", "png", "tiff", "pdf"):
+        raise PlotError("Charts can be saved as svg, png, tiff or pdf.")
+    bitmap = fmt in ("png", "tiff")
+    if bitmap:
         if not math.isfinite(dpi) or not 1 <= dpi <= 1200:
-            raise PlotError("Chart PNG resolution must be between 1 and 1200 DPI.")
+            raise PlotError("The chart resolution must be between 1 and 1200 DPI.")
         width, height = (spec[key] * dpi for key in ("width", "height"))
         if width * height > MAX_PNG_PIXELS or max(width, height) > 16000:
             raise PlotError("The chart would exceed 80 megapixels or 16000 pixels on one side. Reduce the DPI or chart dimensions.")
@@ -430,21 +435,37 @@ def render_plot(df, spec: dict, theme: str | None = None, fmt: str = "svg", dpi:
         ax = fig.add_subplot(111)
         try:
             info = _draw(fig, ax, filtered_df, spec, theme)
+            if left := table_notes(filtered_df, spec):
+                info.setdefault("notes", []).extend(left)
             fig.tight_layout()
+            if fmt != "svg":
+                pkg = sys.modules.get("figwright.plot")
+                thicken = getattr(pkg, "thicken_chinese", thicken_chinese) if pkg is not None else thicken_chinese
+                thicken(fig)
             buf = io.BytesIO()
-            fig.savefig(buf, format=fmt, dpi=dpi if fmt == "png" else 100, facecolor=fig.get_facecolor(), metadata={"Date": None} if fmt == "svg" else None)
+            options: dict = {"metadata": {"Date": None}} if fmt == "svg" else {"pil_kwargs": {"compress_level": 1}} if bitmap else {}
+            fig.savefig(buf, format="png" if bitmap else fmt, dpi=dpi if bitmap else 100, facecolor=fig.get_facecolor(), **options)
         except PlotError:
             raise
         except Exception as exc:
             raise PlotError(f"The chart could not be drawn ({type(exc).__name__}: {str(exc)[:160]}).") from exc
     info["filter"] = filter_meta
-    if filter_meta["active"]:
+    if filter_meta["kept_rows"] < filter_meta["total_rows"]:
         info.setdefault("notes", []).append(
             f"Filtered to {filter_meta['kept_rows']:,} of {filter_meta['total_rows']:,} rows ({'; '.join(filter_meta['rules'])})."
         )
+    if unused:
+        info.setdefault("notes", []).extend(unused)
     for name in spec.get("unknown") or []:
         info.setdefault("notes", []).append(
-            f"There is no column called '{name}' in this table, so the chart was drawn with another one; the columns are: {', '.join(str(c) for c in df.columns)}"
+            f"There is no column called '{name}' in this table, so the chart was drawn without it or with another one; the columns are: {', '.join(str(c) for c in df.columns)}"
         )
     info["spec"] = spec
+    if bitmap:
+        from PIL import Image
+
+        from ..export_share import flatten, write_bitmap
+
+        with Image.open(buf) as drawn:
+            return write_bitmap(flatten(drawn), fmt, dpi), info
     return buf.getvalue(), info

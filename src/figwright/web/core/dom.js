@@ -1,6 +1,7 @@
 /* Shared DOM, dialog, notification, tab, and icon-select helpers. */
 
 import { getLang, name, t } from '../i18n.js';
+import { iconLabel } from '../icon-names.js';
 import { say } from '../notes.js';
 import { EVENTS, emit } from './events.js';
 import { state } from './state.js';
@@ -40,12 +41,12 @@ export function busy(text, onCancel) {
   if (wasHidden || prev !== text) busyText(text);
 }
 
-export function busyText(text) {
+/** Progress on screen. `spoken` is what a screen reader hears; pass '' for a mere change of the clock. */
+export function busyText(text, spoken = text) {
   if (typeof document === 'undefined') return;
-  const label = say(text) || '';
   const node = document.getElementById('busy-text');
-  if (node) node.textContent = label;
-  if (label) announce(label, 'polite');
+  if (node) node.textContent = say(text) || '';
+  if (spoken) announce(spoken, 'polite');
 }
 
 export function cancelBusy() {
@@ -71,11 +72,20 @@ function dismissToast() {
   box.replaceChildren();
 }
 
+/** The status line at the foot of the drawing page can take several lines; the toast stays above it. */
+function placeToast() {
+  const line = document.getElementById('status')?.getBoundingClientRect?.();
+  document.getElementById('toast')?.style?.setProperty('--above-status', `${line?.height ? Math.round(window.innerHeight - line.top + 10) : 0}px`);
+}
+
 function scheduleToastHide() {
   clearTimeout(toastTimer);
   toastTimer = 0;
   if (toastBad || toastPaused) return;
-  toastTimer = setTimeout(dismissToast, 3200);
+  // Long messages stay longer. A Chinese character takes about as long to read as two letters.
+  const text = document.getElementById('toast')?.textContent || '';
+  const length = [...text].reduce((sum, c) => sum + (c > '\u2e7f' ? 2 : 1), 0);
+  toastTimer = setTimeout(dismissToast, Math.min(12000, Math.max(3200, 1200 + 55 * length)));
 }
 
 function wireToast(box) {
@@ -99,18 +109,19 @@ function wireToast(box) {
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || e.isComposing) return;
     if (!toastBad || box.classList.contains('hidden')) return;
-    const overlay = document.getElementById('overlay');
-    if (overlay && !overlay.classList.contains('hidden')) return;
+    if (document.getElementById('dialog')?.open) return;
     dismissToast();
   });
 }
 
+/** One message, or a list of messages that are shown together, each on a line of its own. */
 export function toast(message, bad = false) {
   if (typeof document === 'undefined') return;
   const box = document.getElementById('toast');
   if (!box) return;
   wireToast(box);
-  const text = say(message);
+  const text = [].concat(message).map(say).join('\n');
+  if (!text) return;
   toastBad = Boolean(bad);
   toastPaused = false;
   clearTimeout(toastTimer);
@@ -134,6 +145,7 @@ export function toast(message, bad = false) {
     box.replaceChildren(msg);
   }
   box.classList.remove('hidden');
+  placeToast();
   announce(text, toastBad ? 'assertive' : 'polite');
   if (!toastBad) scheduleToastHide();
 }
@@ -149,6 +161,7 @@ export function status(text) {
   if (typeof document === 'undefined') return;
   const node = document.getElementById('status');
   if (node) node.textContent = say(text) || '';
+  placeToast();
 }
 
 export function el(tag, props = {}, children = []) {
@@ -162,6 +175,16 @@ export function el(tag, props = {}, children = []) {
   }
   for (const c of [].concat(children)) if (c) node.append(c);
   return node;
+}
+
+/** Markup for one symbol of icons.svg. */
+export function icon(name) {
+  return `<svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#${name}"></use></svg>`;
+}
+
+/** Once a thumbnail has loaded: one taller than wide shows its top part, for the whole would be a sliver. */
+export function markTall({ target }) {
+  target.closest('.thumb').classList.toggle('tall', target.naturalHeight > target.naturalWidth);
 }
 
 let nextControlId = 0;
@@ -236,7 +259,8 @@ export function dialog(build) {
       e.preventDefault();
       close(undefined);
     };
-    const onClose = () => close(undefined);
+    // The dialog before this one reports its closing late, when this one is already open.
+    const onClose = () => { if (!box.open) close(undefined); };
     const onKey = (e) => {
       if (e.key === 'Escape' && !e.isComposing) {
         e.preventDefault();
@@ -281,25 +305,26 @@ export function dialog(build) {
   });
 }
 
-export function confirmBox(message, okLabel) {
+/** Ask before going on. `danger` marks a step that cannot be undone. */
+export function confirmBox(message, okLabel, danger = false) {
   return dialog((box, close) => {
     box.append(el('p', { text: message }));
     box.append(el('div', { class: 'actions' }, [
       el('button', { class: 'ghost', text: t('cancel'), onclick: () => close(false) }),
-      el('button', { class: 'primary', text: okLabel || t('ok'), onclick: () => close(true) }),
+      el('button', { class: danger ? 'primary danger' : 'primary', text: okLabel || t('ok'), onclick: () => close(true) }),
     ]));
   });
 }
 
-export function prompt(message, value) {
+export function prompt(message, value, okLabel = t('ok')) {
   return dialog((box, close) => {
     box.append(el('p', { text: message }));
     const input = el('input', { type: 'text', value: value || '', 'aria-label': message });
-    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') close(input.value.trim()); });
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) close(input.value.trim()); });
     box.append(input);
     box.append(el('div', { class: 'actions' }, [
       el('button', { class: 'ghost', text: t('cancel'), onclick: () => close(undefined) }),
-      el('button', { class: 'primary', text: t('ok'), onclick: () => close(input.value.trim()) }),
+      el('button', { class: 'primary', text: okLabel, onclick: () => close(input.value.trim()) }),
     ]));
   });
 }
@@ -314,6 +339,8 @@ export function saveBlob(blob, filename) {
 }
 
 export function showTab(id) {
+  const from = document.body.dataset.tab;
+  if (from !== id && !toastBad) dismissToast();
   document.body.dataset.tab = id;
   for (const b of document.querySelectorAll('#tabs button')) {
     const active = b.dataset.go === id;
@@ -323,6 +350,11 @@ export function showTab(id) {
   }
   for (const s of document.querySelectorAll('.tab')) s.classList.toggle('on', s.id === `tab-${id}`);
   emit(EVENTS.TAB, id);
+  placeToast();
+  // The button that led to the canvas may sit on the page just hidden. Keep the keyboard in use.
+  if (id !== 'draw' || !from || from === id) return;
+  const at = document.activeElement;
+  if (!at || at === document.body || !at.getClientRects().length) document.getElementById('canvas-wrap')?.focus({ preventScroll: true });
 }
 
 /** Group the icon library by category for a <select>, in the current language. */
@@ -338,9 +370,7 @@ export function fillIconSelect(select, current) {
   for (const [cat, names] of byCat) {
     const label = (cats[cat] && (cats[cat][getLang()] || cats[cat].zh)) || cat;
     const group = el('optgroup', { label });
-    for (const n of names.sort()) {
-      group.append(el('option', { value: n, text: getLang() === 'zh' ? ((meta[n] && meta[n].zh) || n) : n, selected: n === current }));
-    }
+    for (const n of names.sort()) group.append(el('option', { value: n, text: iconLabel(n), selected: n === current }));
     select.append(group);
   }
   if (current) select.value = current;

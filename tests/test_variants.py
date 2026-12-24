@@ -90,4 +90,4 @@ def test_release_example_reproduces_the_observations():
     assert frame.equals(plot.load_table(table.name, table.read_bytes()))
     data = plot.chart_data(frame, project["spec"], project["theme"])
     assert [len(row["values"]) for row in data["series"]] == [12, 12, 10]
-    assert project["spec"]["width"] * 25.4 == pytest.approx(180)
+    assert project["spec"]["width"] * 25.4 == pytest.approx(183)

@@ -1,4 +1,8 @@
-"""Declarative filter parsing, validation, and execution."""
+"""Row filters for charts: reading a rule, checking it against the table, applying it.
+
+A filter is plain data (``{"column": ..., "op": "in", "values": [...]}``), like
+the rest of a chart description, so nothing a model or a file writes is executed.
+"""
 
 from __future__ import annotations
 
@@ -6,8 +10,45 @@ import math
 import re
 from typing import Any
 
-from .common import FILTER_OPS, MAX_FILTERS, MAX_ROWS, PlotError
-from .data import _format_value, is_number
+FILTER_OPS = ("in", "not_in", "range", "top_n")
+MAX_FILTERS = 20
+MAX_ROWS = 200_000
+
+
+class PlotError(ValueError):
+    """The table or the spec cannot be plotted; the message is for the user."""
+
+
+def is_number(series) -> bool:
+    import pandas as pd
+
+    return bool(pd.api.types.is_numeric_dtype(series)) and not bool(pd.api.types.is_bool_dtype(series))
+
+
+def _format_value(v: Any, numeric: bool) -> str:
+    if numeric:
+        fv = float(v)
+        if fv.is_integer():
+            return str(int(fv))
+        return f"{fv:g}"
+    return str(v)
+
+
+def filter_options(df, max_values: int = 100) -> dict[str, dict]:
+    """Per-column filter metadata (distinct values for low/medium cardinality, min/max for numeric) for the UI."""
+    out: dict[str, dict] = {}
+    for c in df.columns:
+        s = df[c].dropna()
+        num = is_number(df[c])
+        entry: dict[str, Any] = {"type": "number" if num else "text", "unique": int(s.nunique())}
+        if num and len(s):
+            entry["min"] = float(s.min())
+            entry["max"] = float(s.max())
+        if 0 < entry["unique"] <= max_values:
+            raw_vals = s.tolist()
+            entry["values"] = list(dict.fromkeys(_format_value(v, num) for v in raw_vals))
+        out[c] = entry
+    return out
 
 
 def parse_filter_expr(expr: str) -> dict:
@@ -61,7 +102,8 @@ def parse_filter_expr(expr: str) -> dict:
     )
 
 
-def _normalize_filters(raw_filters: Any, col, numeric: list[str]) -> list[dict]:
+def normalize_filters(raw_filters: Any, col, numeric: list[str], columns: list) -> list[dict]:
+    """Check filter rules against a table. ``col`` finds the column a name stands for, or None."""
     if raw_filters is None:
         return []
     if not isinstance(raw_filters, list):
@@ -75,6 +117,14 @@ def _normalize_filters(raw_filters: Any, col, numeric: list[str]) -> list[dict]:
         "between": "range", "bounds": "range", "gte": "min", "lte": "max",
         "top": "top_n", "head": "top_n", "limit": "top_n",
     }
+
+    def known(name: Any) -> str:
+        found = col(name)
+        if found is None:
+            # A rule that is passed over leaves rows in the chart that the user believes are gone.
+            listed = ", ".join(str(c) for c in columns[:30]) + (", ..." if len(columns) > 30 else "")
+            raise PlotError(f"A filter uses the column '{str(name)[:60]}', which is not in this table. Choose another column or remove the filter; the columns are: {listed}")
+        return found
 
     def bound(val: Any, label: str, cname: str) -> float | None:
         if val is None or val == "":
@@ -114,9 +164,7 @@ def _normalize_filters(raw_filters: Any, col, numeric: list[str]) -> list[dict]:
             raw_col = item.get("column")
             if raw_col in (None, ""):
                 raise PlotError(f"Filter '{op}' requires a column name.")
-            cname = col(raw_col)
-            if cname is None:
-                continue
+            cname = known(raw_col)
             vals = item.get("values")
             if vals is None and "value" in item:
                 vals = [item["value"]]
@@ -132,9 +180,7 @@ def _normalize_filters(raw_filters: Any, col, numeric: list[str]) -> list[dict]:
             raw_col = item.get("column")
             if raw_col in (None, ""):
                 raise PlotError("Filter 'range' requires a column name.")
-            cname = col(raw_col)
-            if cname is None:
-                continue
+            cname = known(raw_col)
             if cname not in numeric:
                 raise PlotError(f"Range filter requires a numeric column, but '{cname}' is text.")
             lo = bound(item.get("min"), "min", cname)
@@ -156,23 +202,22 @@ def _normalize_filters(raw_filters: Any, col, numeric: list[str]) -> list[dict]:
                 raise PlotError(f"Filter 'top_n' requires a positive integer n (1–{MAX_ROWS:,}).")
             n_val = int(nf)
             raw_col = item.get("column")
-            cname = col(raw_col) if raw_col not in (None, "") else None
-            if raw_col not in (None, "") and cname is None:
-                continue
+            cname = known(raw_col) if raw_col not in (None, "") else None
             raw_by = item.get("by")
-            by_name = col(raw_by) if raw_by not in (None, "") else None
-            if raw_by not in (None, "") and by_name is None:
-                continue
+            by_name = known(raw_by) if raw_by not in (None, "") else None
             if by_name is not None and by_name not in numeric:
                 raise PlotError(f"Filter 'top_n' sort column '{by_name}' must be numeric.")
             out.append({"op": "top_n", "n": n_val, "column": cname, "by": by_name})
     return out
 
 
-def _describe_filter(rule: dict) -> str:
-    op = rule["op"]
+def describe_filter(rule: dict, lang: str = "en") -> str:
+    """A rule in words, for the note under the chart (English) and the caption (either language)."""
+    op, zh = rule["op"], lang == "zh"
     if op in ("in", "not_in"):
         vals = rule["values"]
+        if zh:
+            return f"{rule['column']} {'为' if op == 'in' else '不为'} {'、'.join(vals[:5])}" + (f" 等 {len(vals)} 项" if len(vals) > 5 else "")
         shown = ", ".join(vals[:5]) + (f", … (+{len(vals) - 5})" if len(vals) > 5 else "")
         verb = "in" if op == "in" else "not in"
         return f"{rule['column']} {verb} [{shown}]"
@@ -184,6 +229,8 @@ def _describe_filter(rule: dict) -> str:
             return f"{rule['column']} ≥ {lo:g}"
         return f"{rule['column']} ≤ {hi:g}"
     n, cname, by = rule["n"], rule.get("column"), rule.get("by")
+    if zh:
+        return (f"按 {by} 取" if by else "") + (f"前 {n} 个 {cname}" if cname else f"前 {n} 行")
     target = cname or "rows"
     return f"top {n} {target}" + (f" by {by}" if by else "")
 
@@ -198,7 +245,7 @@ def apply_filters(df, spec: dict) -> tuple[Any, dict]:
         return df, {"total_rows": total, "kept_rows": total, "rules": [], "active": False}
 
     sub = df
-    rules = [_describe_filter(rule) for rule in filters]
+    rules = [describe_filter(rule) for rule in filters]
     for rule in filters:
         op = rule["op"]
         if op in ("in", "not_in"):

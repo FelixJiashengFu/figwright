@@ -4,26 +4,19 @@ from __future__ import annotations
 
 from ..themes import get_theme, label_color
 
-KINDS = ("bar", "line", "scatter", "box", "violin", "hist", "heatmap", "pie", "volcano")
+KINDS = ("bar", "line", "scatter", "box", "violin", "hist", "heatmap", "pie", "volcano", "survival", "dose", "forest")
 ERRORS = ("sd", "sem", "ci95")
 PALETTES = ("theme", "okabe", "viridis", "mono")
-FILTER_OPS = ("in", "not_in", "range", "top_n")
-MAX_FILTERS = 20
 MAX_BYTES = 20 * 1024 * 1024
-MAX_UNZIPPED_BYTES = 40 * 1024 * 1024
+MAX_UNZIPPED_BYTES = 150 * 1024 * 1024
 MAX_ZIP_ENTRIES = 1000
 _ZIP_CHUNK_BYTES = 64 * 1024
-MAX_ROWS = 200_000
 MAX_COLS = 200
 MAX_LINE_GROUPS = 12
 MAX_PNG_PIXELS = 80_000_000
 
 _OKABE = ["#0072b2", "#e69f00", "#009e73", "#cc79a7", "#56b4e9", "#d55e00", "#f0e442", "#000000"]
 _MONO = ["#1f2937", "#6b7280", "#9ca3af", "#374151", "#d1d5db", "#111827"]
-
-
-class PlotError(ValueError):
-    """The table or the spec cannot be plotted; the message is for the user."""
 
 
 def _override_colors(spec: dict, colors: list[str]) -> list[str]:

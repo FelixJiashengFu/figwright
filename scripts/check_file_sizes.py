@@ -13,7 +13,7 @@ MAX_JS_LINES = 750
 # Existing modules grandfathered at their current line counts so they cannot grow further.
 # Splitting these modules is tracked separately; any new file exceeding the default limit fails CI.
 BASELINE_MAX_LINES: dict[str, int] = {
-    "src/figwright/offline.py": 1198,
+    "src/figwright/offline.py": 740,
     "src/figwright/export_pptx.py": 1045,
     "src/figwright/cli.py": 698,
     "src/figwright/scene.py": 696,

@@ -37,7 +37,7 @@ test('notes say and sayAll translate known engine messages in zh and pass throug
     assert.equal(say('The figure has no elements.'), '这张图是空的。');
     assert.equal(
       say('This chart supports up to 12 groups. Found 15.'),
-      '此图最多支持 12 个分组，当前有 15。请先筛选或汇总数据。',
+      '此图最多支持 12 个分组，当前有 15 个。请先筛选或汇总数据。',
     );
     assert.equal(say('Unrecognized engine message'), 'Unrecognized engine message');
     assert.equal(say(null), null);
