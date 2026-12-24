@@ -86,6 +86,91 @@ def test_a_dose_needs_a_response():
     assert start({"Dose": DOSES, "OD1": VIABILITY, "OD2": VIABILITY + 1, "OD3": VIABILITY - 1}) == ("dose", ["Dose", "OD1", "OD2", "OD3"])
 
 
+# ------------------------------------------------------- tables that only look like one of the three
+MIDDLE = np.array([5.0, 1.2, 3.4, 2.2, 8.1])
+
+
+def limits(estimate: str, low: str, high: str) -> dict:
+    return {"Item": list("abcde"), estimate: MIDDLE, low: MIDDLE - 0.4, high: MIDDLE + 0.5}
+
+
+@pytest.mark.parametrize("names", [
+    ("Estimate", "Low", "High"), ("Estimate", "Lower", "Upper"), ("Mean", "LCL", "UCL"), ("Mean", "Lower limit", "Upper limit"), ("Prevalence", "Lower", "Upper"), ("Protein (g)", "Low", "High"), ("Median", "Q5", "Q95"), ("估计", "下限", "上限"), ("均值", "下限", "上限"),
+])
+def test_limits_that_nobody_calls_a_confidence_interval_do_not_make_a_forest_plot(names):
+    assert start(limits(*names)) == (None, []), "a budget and a control chart have limits too"
+    assert plot.normalize_spec({"kind": "forest"}, opened(limits(*names)))["y"] == list(names), "but it can be asked for"
+
+
+@pytest.mark.parametrize("estimate", ["Vitamin B12 (pg/mL)", "G6PD activity", "Albumin/globulin ratio", "Debt ratio", "Price difference (%)"])
+def test_a_ratio_or_a_difference_of_anything_is_no_effect(estimate):
+    for low, high in (("Lower", "Upper"), ("Low", "High")):
+        assert start(limits(estimate, low, high)) == (None, [])
+        assert plot.normalize_spec({"kind": "forest"}, opened(limits(estimate, low, high)))["y"] == [estimate, low, high]
+    assert start(limits(estimate, "95% CI lower", "95% CI upper"))[0] == "forest"
+    assert start({**limits("Cmax ratio", "Lower", "Upper"), "Study": list("fghij")})[0] == "forest", "studies compare groups"
+
+
+def test_a_reference_range_is_no_confidence_interval():
+    for estimate in ("A/G ratio", "Ratio", "OR"):
+        assert start({"Patient": list("abcde"), estimate: MIDDLE, "Lower limit": [1.1] * 5, "Upper limit": [8.5] * 5}) == (None, []), "the same limits for everybody"
+    assert start({"Outcome": ["Death"], "OR": [0.8], "Lower": [0.6], "Upper": [1.1]})[0] == "forest", "one row has nothing to compare"
+
+
+@pytest.mark.parametrize("names", [
+    ("HR", "LCL", "UCL"), ("OR", "Low", "High"), ("SMD", "Lower", "Upper"), ("Mean difference", "Lower", "Upper"), ("Hedges' g", "Lower", "Upper"), ("Estimate", "CI low", "CI high"), ("estimate", "conf.low", "conf.high"), ("Estimate", "2.5 %", "97.5 %"),
+    ("Mean", "95% CI lower", "95% CI upper"), ("效应值", "下限", "上限"), ("估计值", "置信区间下限", "置信区间上限"), ("RR", "95%CI下限", "95%CI上限"), ("MD", "CI start", "CI end"), ("coef", "[0.025", "0.975]"),
+    ("Incidence rate ratio", "Lower", "Upper"), ("Std. Mean Difference", "Lower", "Upper"), ("Ratio", "Low", "High"), ("diff", "lwr", "upr"), ("B", "Lower", "Upper"), ("Between-group difference", "Lower", "Upper"),
+])
+def test_an_effect_or_a_confidence_interval_opens_as_a_forest_plot(names):
+    assert start(limits(*names)) == ("forest", list(names))
+
+
+LEVELS = np.array([0, 0.1, 0.3, 1, 3, 10, 30, 100])
+RISING, FALLING, LINE = 100 * LEVELS / (3 + LEVELS), 100 / (1 + LEVELS / 3), 3 * LEVELS + 0.4
+
+
+@pytest.mark.parametrize("dose", ["Concentration (µM)", "浓度 (µM)", "Dose (µM)"])
+@pytest.mark.parametrize(("name", "readings"), [
+    ("Peak area", LINE), ("峰面积", LINE), ("Uptake", RISING), ("rate", RISING), ("Velocity (µM/min)", RISING), ("V0 (µM/min)", RISING), ("v", RISING), ("反应速率", RISING),
+])
+def test_calibrations_and_kinetics_are_no_dose_response(dose, name, readings):
+    table = {dose: LEVELS, name: readings.round(2)}
+    assert start(table) == (None, [])
+    assert plot.normalize_spec({"kind": "dose"}, opened(table))["y"] == [name]
+
+
+@pytest.mark.parametrize("table", [
+    {"[S] (mM)": LEVELS, "OD405": RISING}, {"S (mM)": LEVELS, "OD405": RISING}, {"[S]0 mM": LEVELS, "Response": RISING}, {"S mM": LEVELS, "Response": RISING}, {"Substrate (mM)": LEVELS, "Activity": RISING}, {"底物浓度 (mM)": LEVELS, "酶活性": RISING}, {"Standard (ng/ml)": LEVELS, "OD450": RISING}, {"标准品浓度 (ng/ml)": LEVELS, "OD450": RISING},
+    {"Concentration (mg/L)": LEVELS, "Signal": LINE}, {"浓度 (mg/L)": LEVELS, "吸光度": LINE},
+], ids=lambda table: " ".join(table))
+def test_substrates_and_standards_are_no_doses(table):
+    assert start(table) == (None, [])
+
+
+@pytest.mark.parametrize(("name", "readings"), [
+    ("Viability (%)", FALLING), ("Inhibition (%)", RISING), ("Inhibition rate (%)", RISING), ("抑制率（%）", RISING), ("Growth rate", FALLING), ("Response", RISING), ("Signal", RISING), ("OD450", FALLING), ("Luminescence", FALLING), ("Percent of control", FALLING),
+    ("Glucose uptake (% of control)", RISING), ("Wound area (%)", FALLING), ("存活率", FALLING), ("细胞活力", FALLING),
+])
+def test_a_response_to_a_dose_still_opens_as_one(name, readings):
+    for dose in ("Concentration (µM)", "Dose (µM)", "浓度 (µM)", "S1P (nM)", "S-ketamine (mg/kg)"):
+        assert start({dose: LEVELS, name: readings.round(2)}) == ("dose", [dose, name])
+
+
+def test_a_table_that_would_lose_most_of_its_rows_opens_as_before():
+    first = [name if i % 8 == 0 else None for name in ("Gefitinib", "Erlotinib") for i in range(8)]
+    dose = {"Dose (nM)": np.tile(LEVELS, 2), "Viability (%)": np.concatenate([FALLING, 100 / (1 + LEVELS / 20)]).round(1)}
+    assert start({"Compound": first, **dose}) == (None, []), "the name stands in the first row of a merged cell"
+    assert start({"Compound": np.repeat(["Gefitinib", "Erlotinib"], 8), **dose}) == ("dose", ["Dose (nM)", "Viability (%)", "Compound"])
+    group = [name if i % 6 == 0 else None for name in ("Control", "Drug") for i in range(6)]
+    mice = {"Days": [12, 14, 15, 17, 18, 20, 18, 22, 25, 30, 35, 40], "Event": [0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0]}
+    assert start({"Group": group, **mice}) == (None, [])
+    assert start({"Group": group, **mice, "Event": [1] * 10 + [0, 0]}) == (None, []), "nor when both names stand beside an event"
+    assert start({"Group": ["Control"] * 6 + ["Drug"] * 6, **mice}) == ("survival", ["Days", "Event", "Group"])
+    many = limits("OR", "Lower", "Upper")
+    assert start({**many, "OR": [1.1, None, None, None, None]}) == (None, [])
+
+
 def test_the_first_chart_is_the_one_the_kind_alone_gives(client):
     table = {"ECOG status": FLAG, "Operation time (min)": RNG.integers(60, 200, N), "Arm": ARM, "OS (months)": MONTHS, "Death": DEAD}
     reply = client.post("/api/plot/table", data={"text": pd.DataFrame(table).to_csv(index=False)}).json()

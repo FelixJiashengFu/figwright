@@ -54,6 +54,14 @@ _PAIRS = (
     rf"(?P<x>{MARK}){_LEVEL}\s*[和与跟]\s*(?P<y>{MARK}){_LEVEL}\s*(?:之间)?(?:的|是?否?有没?有?无?)?\s*(?:关系|相关性?|关联)",
 )
 CATEGORIES = 20  # a column of numbers with more different values than this is no axis of categories
+# "Line chart of temperature by group": what a chart is of is drawn, even where a temperature is usually only a condition.
+_OF = rf"(?<![a-z])(?:charts?|plots?|graphs?|curves?|lines?|bars?)\s+of\s+(?:the\s+)?({MARK})(?=\s*(?:$|[,.;，。；]|(?:by|per|over|across|for|in|with|against|along)(?![a-z])))"
+
+
+def is_setting(column: dict) -> bool:
+    """Whether a column holds what was set, such as a dose, and not what was measured. A measured temperature or level has more than a few values, some of them more often than others."""
+    unique = int(column.get("unique") or 0)
+    return is_condition(column["name"]) and unique <= CATEGORIES and (unique <= 8 or column.get("even", True))
 
 
 def follow_up(name: str) -> bool:
@@ -292,7 +300,8 @@ def columns_for(kind: str, req: Request, columns: list[dict], current: dict, ski
     # A number after "by" is a category too, as in "viability by dose", when it has few enough values for one.
     by = [c for c in _by(req.said, req) if c in mentioned and (c not in numbers or unique[c] <= CATEGORIES or kind in ("line", "scatter"))]
     measured = kind not in BIO and any(not is_condition(c) for c in drawn)  # a chart that shows a measurement keeps it when a dose is only mentioned
-    num = [c for c in mentioned if c in numbers and c not in by and c != skip and (c not in placed or kind in BIO) and (kind in BIO or not _only_given(c, req)) and not (measured and is_condition(c) and unique[c] <= CATEGORIES)]
+    fixed = {c["name"] for c in columns if measured and is_setting(c)} - {c for m in re.finditer(_OF, req.said, re.IGNORECASE) for c in req.columns(m[1])}
+    num = [c for c in mentioned if c in numbers and c not in by and c != skip and (c not in placed or kind in BIO) and (kind in BIO or not _only_given(c, req)) and c not in fixed]
     num = num if kind in BIO else sorted(num, key=is_condition)  # "year on year sales" shows the sales
     cat = [c for c in (*by, *mentioned) if (c in by or c not in numbers) and c != skip and c not in placed]
     cat = list(dict.fromkeys(cat))

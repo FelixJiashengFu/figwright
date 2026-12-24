@@ -18,35 +18,82 @@ labels such as `NA` are preserved when importing delimited files or workbooks.
 Bar, box, violin and line charts draw such a label as a group of its own and say
 so in a note. In the group column of a survival, dose-response or forest plot,
 `NA` and `N/A` count as missing, again with a note. A column may itself be called
-`Na` or `NA`. Text without any separator is one column when its rows do not split
-into as many cells as the heading, as below `Body weight (g)`.
+`Na` or `NA`. Dates in a workbook keep their time of day when any value in the
+column has one.
+
+The separator of a text table is the tab, semicolon or comma that cuts the
+header and the rows below it alike. A gene list or `Boston, MA` therefore needs
+no quotes in a table separated by tabs, and `Zeit, h;Masse, g` above `0,5;1,2` is
+cut at the semicolons. Text without any separator is one column when its rows do
+not split into as many cells as the heading, as below `Body weight (g)`, and so is
+a list of numbers such as `1,234`.
+
 Numeric text is converted only if the nonempty values in the column can be
-read consistently as numbers. A comma after a leading zero (`0,452`) is a decimal
-comma, and it makes the other single commas of the table decimal as well. In a
-file separated by semicolons or tabs a single comma is always read that way,
-unless the table shows that its commas separate thousands: by numbers with
-decimal points, by a number with two commas (`1,234,567`), by a column that has
-`850` beside `1,234`, or by a column of three or more numbers that all end in
-zero (`12,500`, `23,800`, `8,640`). Otherwise `12,500` is 12500. The reading notes name every column in which a comma was read, with an
-example. Check them, because `12,500` can mean either. A column with values such as `12%` and `15%`
-becomes `12` and `15`, in percentage units. Numeric infinities are treated as
-missing. Inspect the column summary after import, especially for identifiers
-that look numeric or group labels with mixed types.
+read consistently as numbers. The minus sign of printed text (`−5.2`) counts as
+a minus.
+
+A cell with only a dash (`-`, `–`, `—`) in a column of numbers can mean three
+things, and a note says how it was read:
+
+- It is empty in a column of measurements.
+- It is 0 if it was copied from the accounting format of a spreadsheet, which
+  writes a zero as ` -   ` beside ` 1,204 `.
+- It is a group of its own, and the column stays text, where the numbers are
+  doses, grades or other levels. They stand in front of a column that was measured,
+  and either come back in several rows or fill the first column in their order.
+  Write 0 for the untreated group if you want a dose-response plot.
+
+A column with values such as `12%` and `15%` becomes `12` and `15`, in percentage
+units. Numeric infinities are treated as missing. Inspect the column summary
+after import, especially for identifiers that look numeric or group labels with
+mixed types.
+
+`12,500` can mean 12500 or 12.5. It is read as 12500, unless the table writes its
+decimals with a comma:
+
+- A number that cannot be anything else shows this: `0,452`, or `12,5` in a table
+  separated by tabs or semicolons. It makes the other single commas of the table
+  decimal as well.
+- A table separated by semicolons is taken to have decimal commas, because
+  spreadsheets write semicolons only where the comma is the decimal sign. The
+  exceptions are a table with decimal points or with a number that has two commas
+  (`1,234,567`), a column that has `850` beside `1,234`, and a column of three or
+  more numbers that all end in zero (`12,500`, `23,800`, `8,640`).
+
+A point is the decimal sign, but `1.234` is read as 1234 if the table writes its
+decimals with a comma. In a table separated by tabs or semicolons it is also 1234
+if whole numbers below 1000 stand in the same column (`850` beside `1.234`) and no
+point in the table has to be a decimal sign, as in `12.5`. If a column of a table
+separated by semicolons holds nothing but numbers like `1.234`, they stay decimals
+and a note asks you to check them.
+
+Text pasted from a spreadsheet is separated by tabs in every language. A column of
+decimals that all have three places and are above 1 (`12,503`, `13,251`) is
+therefore read as thousands there when nothing else in the table has a decimal
+comma. A note names every column in which a comma could mean either, with an
+example. Check it, and write a point if the comma is the decimal sign.
 
 Choose the measurement columns explicitly for reproducible results. The
 application can infer columns from the table when a specification is
 incomplete. A chart without a chosen Y shows the first few numeric columns and
-names the others in a note. It reports unknown column names and the CLI prints the columns the
-chart actually used. The table cap is 20 MiB, 200,000 rows and 200 columns.
+names the others in a note. It reports unknown column names, and a column without
+numbers that was named where numbers are needed, with the first cell that is not
+a number. The CLI prints the columns the chart actually used. The table cap is
+20 MiB, 200,000 rows and 200 columns, and a workbook may unpack to 150 MiB. If it
+is larger, save the sheet as CSV.
 
 A table that you open in the Charts panel starts as a bar chart, unless it is
 plainly made for something else. It opens as a survival plot when it has a
 follow-up time and a column that is recognisably an event of the same end point
-(an ECOG, smoking or receptor status is none), as a forest plot when columns
-named as limits enclose an estimate, and as a dose-response plot when there is a
-response to four or more doses at a single time point. The server decides this
-with the rules that match the columns of these charts, and a note names the
-columns it took.
+(an ECOG, smoking or receptor status is none), as a forest plot when two limits
+enclose an estimate and the headings say that it is a confidence interval or an
+effect (`95% CI`, `置信区间`, `HR`, `OR`, `SMD`, but not `Debt ratio`), and as a dose-response plot when
+there is a response to four or more doses at a single time point. The low and high
+estimates of a budget, control limits (`LCL`, `UCL`), reference ranges, calibration lines and enzyme
+kinetics (`Peak area`, `V0`, `[S]`) open as bars, and so does a table of which more
+than half of the rows would be left out. You can still choose the kind yourself.
+The server decides this with the rules that match the columns of these charts, and
+a note names the columns it took.
 
 ## Common specifications
 
@@ -115,7 +162,10 @@ the table, which is the reference. The median is the first time at which the
 curve is at or below 50%, or the middle of the step when the curve is flat at
 exactly 50%. A group in which nobody was still followed at the first event is
 left out of the log-rank test, and a note names it. Rows without a time, an event status or a group are
-left out, and the count is reported.
+left out, and the count is reported. A column that is empty for (nearly) all
+censored rows, such as the cause of death, is not taken as the group by itself
+when there are three such rows or more. `OS from diagnosis` and `Diagnosis to
+death` are follow-up times. `diag.time` and `Time to diagnosis` are not.
 
 The caption and the notes name the time column, the event column and the value
 that counts as the event. Further notes appear when:
@@ -158,6 +208,13 @@ computed on the log scale. A falling curve is labelled IC50.
   (`Viability_drug1`, `Inhibition HDAC1`). Unnamed columns directly to the right
   of a named response are its replicates, as below a heading merged over three
   wells.
+- Numbers count as compounds only if they are used like codes: most of them have a
+  series of doses of their own, as 1 and 2 under `Treatment`. Missing wells and
+  groups of unequal size do not matter. Columns such as
+  `Drug A` and `Drug B` with a reading at each dose are responses. Choose both as Y
+  to fit them together.
+- Write the compound in every row. If it stands only in the first row of each block,
+  as in merged cells, the other rows are left out, and a message says so.
 - A note names every other column whose entries were each tested at several doses,
   such as a time point (`24h`, `72h`), a serum level or a second cell line. Their
   rows share one curve, so filter the table or choose that column as the compound.
@@ -181,6 +238,10 @@ computed on the log scale. A falling curve is labelled IC50.
 
 - Ratios such as RR, OR and HR belong on a log axis. Column names that look
   like ratios turn it on. Set `logx` yourself for anything else.
+- Limits are found by names such as `Lower` and `Upper`, `CI low` and `CI high`,
+  `CI start` and `CI end`, `LCL` and `UCL`, `L95` and `U95`, `2.5 %` and `97.5 %`, or
+  `[0.025` and `0.975]`. Choose the three columns yourself if yours are called
+  something else.
 - An estimate outside its own limits stops the chart, since it usually means
   that columns were swapped.
 - `fit` adds the DerSimonian–Laird random-effects estimate with Q, I² and τ².
@@ -271,6 +332,9 @@ figwright proofs workflow.svg --themes journal atlas orchid -o figures.zip
   exports include the data beyond the former 4,000-point cutoff.
 - A pie chart rejects negative category totals. Above ten positive categories,
   it combines all but the largest nine into one sector.
+- Error bars are calculated from several rows. A bar that stands for a single row has
+  none, and the caption then does not mention them. A column of SD or SEM values cannot
+  be used for them.
 - Bars and lines show SEM by default, as error bars or as a band around the mean. Use
   `--error none` with observations that already represent published aggregates.
 - Compare independent groups with `--stats` on a single bar, box or violin

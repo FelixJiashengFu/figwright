@@ -13,6 +13,7 @@ whenever the groups are small enough to show them.
 from __future__ import annotations
 
 import csv
+import datetime as dt
 import io
 import math
 import re
@@ -22,6 +23,7 @@ import zlib
 from typing import Any
 
 from .fonts import CHINESE, thicken_chinese
+from .offline_design import add_design
 from .plot_filters import (
     MAX_ROWS,
     PlotError,
@@ -34,15 +36,15 @@ from .plot_filters import (
 )
 from .plot_footnotes import count_footnotes
 from .plot_notes import table_notes
-from .table_header import LOOK, cut_at_spaces, find_header, left_out, text_rows
-from .table_numbers import Signs, read_numbers
+from .table_header import LOOK, cut_at_spaces, find_header, first_lines, left_out, separator, text_rows
+from .table_numbers import Signs, one_column, read_numbers, text_notes
 from .themes import get_theme, label_color
 
 KINDS = ("bar", "line", "scatter", "box", "violin", "hist", "heatmap", "pie", "volcano", "survival", "dose", "forest")
 ERRORS = ("sd", "sem", "ci95")
 PALETTES = ("theme", "okabe", "viridis", "mono")
 MAX_BYTES = 20 * 1024 * 1024
-MAX_UNZIPPED_BYTES = 40 * 1024 * 1024
+MAX_UNZIPPED_BYTES = 150 * 1024 * 1024
 MAX_ZIP_ENTRIES = 1000
 _ZIP_CHUNK_BYTES = 64 * 1024
 MAX_COLS = 200
@@ -91,7 +93,7 @@ def _check_xlsx_zip(data: bytes) -> None:
             if len(infos) > MAX_ZIP_ENTRIES:
                 raise PlotError("The Excel workbook has too many archive entries to read.")
             if sum(max(0, info.file_size) for info in infos) > MAX_UNZIPPED_BYTES:
-                raise PlotError("The Excel workbook is too large after decompression. Plot a summary or a subset instead.")
+                raise PlotError("The Excel workbook is too large after decompression. Save the sheet as CSV and open that file, or plot a summary or a subset.")
             remaining = MAX_UNZIPPED_BYTES
             for info in infos:
                 if info.is_dir():
@@ -103,7 +105,7 @@ def _check_xlsx_zip(data: bytes) -> None:
                             break
                         remaining -= len(chunk)
                         if remaining < 0:
-                            raise PlotError("The Excel workbook is too large after decompression. Plot a summary or a subset instead.")
+                            raise PlotError("The Excel workbook is too large after decompression. Save the sheet as CSV and open that file, or plot a summary or a subset.")
     except PlotError:
         raise
     except (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError, NotImplementedError, OSError) as exc:
@@ -238,12 +240,14 @@ def parse_text_table(text: str, signs: Signs | None = None):
         if any(len(row) != width for row in rows[1:]):
             raise PlotError("The Markdown table has a row with a different number of cells from its header.")
         return _clean(pd.DataFrame(rows[1:], columns=rows[0]), signs)
-    # Ignore separators inside quoted fields when finding the header delimiter.
-    head = re.sub(r'"(?:[^"]|"")*"', '""', text).lstrip("\r\n").splitlines()[0]
-    sep = max(("\t", ",", ";"), key=lambda s: head.count(s))
-    if head.count(sep) == 0:
-        sep = r"\s+" if len(head.split()) > 1 and cut_at_spaces(lines) else ","
-    signs.comma = signs.comma or sep in (";", "\t")
+    head = (first_lines(text) or [""])[0]
+    sep = separator(text)
+    if sep not in head:
+        sep = max("\t,;", key=head.count)
+    if sep not in head:  # one column, which a tab leaves in one piece, or spaces between the cells
+        sep = "\t" if one_column(lines[1:]) else r"\s+" if len(head.split()) > 1 and cut_at_spaces(lines) else ","
+    signs.comma = signs.comma or sep == ";"  # a spreadsheet writes semicolons where the comma is the decimal sign
+    signs.free = signs.free or sep in (";", "\t")
     try:
         if sep in ("\t", ",", ";"):
             records = (row for row in csv.reader(io.StringIO(text), delimiter=sep, strict=True) if row)
@@ -264,6 +268,25 @@ def parse_text_table(text: str, signs: Signs | None = None):
         raise
     except Exception as exc:
         raise PlotError(f"The table could not be read ({str(exc)[:160]}).") from exc
+
+
+def _dates_as_text(column):
+    """The dates in a column of a workbook as text. They keep the time of day when any has one, or hourly readings become one point a day."""
+    import pandas as pd
+
+    cells = column.astype(object).tolist()
+    found = {i: dt.datetime(v.year, v.month, v.day, *((v.hour, v.minute, v.second, v.microsecond) if isinstance(v, dt.datetime) else ()))
+             for i, v in enumerate(cells) if isinstance(v, dt.date) and v is not pd.NaT}
+    if not found:
+        return column
+    half = dt.timedelta(microseconds=500_000)  # 7:59:59.9996 is how a workbook may store 8:00
+    whole = {i: (v + half).replace(microsecond=0) if v.microsecond else v for i, v in found.items()}
+    if len(set(whole.values())) < len(set(found.values())):  # several readings a second
+        texts = {i: f"{v:%Y-%m-%d %H:%M:%S.%f}"[:-3] for i, v in found.items()}
+    else:
+        clock = "" if all(v.time() == dt.time() for v in whole.values()) else " %H:%M:%S" if any(v.second for v in whole.values()) else " %H:%M"
+        texts = {i: v.strftime("%Y-%m-%d" + clock) for i, v in whole.items()}
+    return pd.Series([texts.get(i, None if v is pd.NaT else v) for i, v in enumerate(cells)], index=column.index, dtype=object)
 
 
 def _clean(df, signs: Signs):
@@ -290,8 +313,8 @@ def _clean(df, signs: Signs):
     for c in df.columns:
         if pd.api.types.is_bool_dtype(df[c]):
             df[c] = df[c].map({True: "yes", False: "no"}).astype(object)
-        elif pd.api.types.is_datetime64_any_dtype(df[c]):
-            df[c] = df[c].dt.strftime("%Y-%m-%d").astype(object)
+        elif not is_number(df[c]) and pd.api.types.infer_dtype(df[c]) != "string":
+            df[c] = _dates_as_text(df[c])
     read_numbers(df, signs)
     for c in df.columns:
         if is_number(df[c]):
@@ -311,8 +334,8 @@ def short_number(v: Any, digits: int = 4) -> float:
 def describe(df, values: bool = False) -> list[dict]:
     """Column summary for the UI and for the spec-writing model (a few example values, never the whole table).
 
-    ``values`` adds every value of a column that has few of them. That is for the offline text rules,
-    which run on this computer; generate.py sends a model the examples only.
+    ``values`` adds every value of a column that has few of them, and how the columns belong together. That is
+    for the offline text rules, which run on this computer; generate.py sends a model the examples only.
     """
     out = []
     known = filter_options(df) if values else {}
@@ -322,11 +345,13 @@ def describe(df, values: bool = False) -> list[dict]:
         out.append({"name": c, "type": "number" if is_number(df[c]) else "text", "unique": int(s.nunique()), "rows": len(s), "examples": examples})
         if "values" in known.get(c, {}):
             out[-1]["values"] = known[c]["values"]
+    if values:
+        add_design(df, out)
     return out
 
 
-def normalize_spec(spec: Any, df) -> dict:
-    """Validate a spec against the table and fill in defaults."""
+def normalize_spec(spec: Any, df, notes: list[str] | None = None) -> dict:
+    """Validate a spec against the table and fill in defaults. ``notes`` collects why a column that was named is not used."""
     from . import plot_bio
 
     if not isinstance(spec, dict):
@@ -374,6 +399,10 @@ def normalize_spec(spec: Any, df) -> dict:
     x = col(spec.get("x"))
     group = col(spec.get("group") or spec.get("hue") or spec.get("color"))
     label = col(spec.get("label"))
+    if notes is not None and kind not in plot_bio.KINDS:
+        named = {"scatter": [x, *ys], "volcano": [x, *ys], "hist": [x, *ys[:1]]}.get(kind, ys)
+        if kind != "hist" or not set(named) & set(numeric):  # a histogram takes the one that holds numbers
+            notes.extend(text_notes(df, [c for c in dict.fromkeys(named) if c in text]))
     options: dict[str, Any] = {}
     if kind in ("bar", "box", "violin", "pie"):
         x = x or (text[0] if text else None)
@@ -919,6 +948,7 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
         width = 0.72 / k
         positions: dict[str, float] = {}
         tops: dict[str, float] = {}
+        most = 0  # the rows behind one bar
         for si, (lab, ycol, gval) in enumerate(series):
             sub = df if gval is None else df[df[spec["group"]].astype(str) == gval]
             names, values = group_values(sub, x, ycol)
@@ -933,11 +963,13 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
                 if kind == "bar":
                     mean = float(np.mean(v))
                     err = spread(v, spec["error"])
+                    most = max(most, v.size)
                     hatch = ("", "//", "\\", "xx", "--", "||")[(ci if single else si) % 6] if contrast else None
                     ax.bar(pos, mean, width=width * 0.92, color=color, alpha=0.86, edgecolor=ink, hatch=hatch,
                            linewidth=lw or 0.8, label=lab if needs_label else None, zorder=2)
                     if err > 0:
                         ax.errorbar(pos, mean, yerr=err, color=ink, capsize=3, linewidth=lw or 1.0, zorder=4)
+                        info["error"] = spec["error"]
                     hi = mean + err
                 elif kind == "box":
                     bp = ax.boxplot([v], positions=[pos], widths=width * 0.8, patch_artist=True, showfliers=False, zorder=2, manage_ticks=False)
@@ -984,8 +1016,8 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
             _brackets(ax, positions, tops, res["comparisons"], ink, fs)
         elif spec["stats"]:
             info["stats"] = {"notes": ["Statistical brackets are drawn for a single series only; choose one Y column and no group to compare the categories."], "groups": [], "comparisons": [], "omnibus": None, "test": ""}
-        if kind == "bar" and spec["error"]:
-            info["error"] = spec["error"]
+        if kind == "bar" and most == 1 and spec["error"] in ("sd", "ci95"):  # SEM is there without being asked for
+            info.setdefault("notes", []).append("No error bars, because each bar is a single value.")
 
     elif kind == "line":
         x, ys = spec["x"], spec["y"]
@@ -1200,7 +1232,8 @@ def _log_warning(info: dict, df, columns: list[str], axis: str) -> None:
 
 def render_plot(df, spec: dict, theme: str | None = None, fmt: str = "svg", dpi: int = 300) -> tuple[bytes, dict]:
     """Draw the chart. Returns ``(image bytes, info)`` where info carries statistics and notes."""
-    spec = normalize_spec(spec, df)
+    unused: list[str] = []
+    spec = normalize_spec(spec, df, unused)
     filtered_df, filter_meta = apply_filters(df, spec)
     fmt = {"tif": "tiff"}.get(fmt, fmt)
     if fmt not in ("svg", "png", "tiff", "pdf"):
@@ -1239,6 +1272,8 @@ def render_plot(df, spec: dict, theme: str | None = None, fmt: str = "svg", dpi:
         info.setdefault("notes", []).append(
             f"Filtered to {filter_meta['kept_rows']:,} of {filter_meta['total_rows']:,} rows ({'; '.join(filter_meta['rules'])})."
         )
+    if unused:
+        info.setdefault("notes", []).extend(unused)
     for name in spec.get("unknown") or []:
         info.setdefault("notes", []).append(
             f"There is no column called '{name}' in this table, so the chart was drawn without it or with another one; the columns are: {', '.join(str(c) for c in df.columns)}"

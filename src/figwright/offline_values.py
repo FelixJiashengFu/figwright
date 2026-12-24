@@ -241,7 +241,8 @@ class Reader:
     def ends(self, pos: int) -> bool:
         """Whether a value may stop here: "a" in "without a legend" is no value."""
         after = self.match(r"\s*(?:的\s*|['’]s\s+)?", pos).end()  # "Control 的体重", "男性体重", "第14天的各组"
-        return bool(self.match(_END, pos) or self.match(rf"\s*的\s*(?:[各每随]|{_DROP_AFTER}|(?:柱|条形|箱|折线|小提琴|散点|直方|热|饼)[状形线]?图)", pos)) or after in self.spans
+        compared = r"\s*(?:之间|组间)?\s*的?\s*(?:比较|对比|差异|差别|区别)(?=\s*(?:$|[,，。;；\n图柱箱]))"  # "A 与 B 的比较"
+        return bool(self.match(_END, pos) or self.match(compared, pos) or self.match(rf"\s*的\s*(?:[各每随]|{_DROP_AFTER}|(?:柱|条形|箱|折线|小提琴|散点|直方|热|饼)[状形线]?图)", pos)) or after in self.spans
 
     def holders(self, written: str) -> dict[int, list[str]]:
         """Which columns hold a value, and the value as each writes it. The same letters win over the same word in other letters."""
@@ -265,13 +266,16 @@ class Reader:
             return hit
         if m:
             end = self.match(NOUNS, m.end()).end()
+            both = self.match(rf"\s*(?:这|共)?[两二三四五六七八九十]\s*[个种]?{NOUNS}", end)
+            if counted := bool(both) and (self.ends(both.end()) or bool(self.match(r"\s*的", both.end()))):
+                end = both.end()  # "A和B两组", 甲和乙两个品种, 甲和乙两组的显著性
             if other := self.known.search(self.text, m.end(), end):
-                end = other.start()
+                end, counted = other.start(), False
             holders = self.holders(m.group())
             after = self.spans.get(self.skip(end))
             if after and after[1] in holders:  # "the Control and High treatments"
                 return Item(m.group(), after[1], holders), after[0]
-            if self.ends(end) or self.known.match(self.text, self.skip(end)):  # "male smokers"
+            if counted or self.ends(end) or self.known.match(self.text, self.skip(end)):  # "male smokers"
                 return Item(m.group(), column if column in holders else None, holders), end
         return None
 

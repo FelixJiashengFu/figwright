@@ -18,6 +18,10 @@ export const BIO_RULES = [
   [/^A survival plot needs .+ No column is named like an event status/, () => '生存曲线需要一列事件状态（1 为发生，0 为删失），但没有哪一列的列名像事件状态，请自己选一列。'],
   [/^A survival plot needs a follow-up time column/, () => '生存曲线需要一列随访时间和一列事件状态（1 为发生，0 为删失）。'],
   [/^A dose-response plot needs a numeric dose column/, () => '剂量反应图需要一列数值型剂量和一列数值型反应。'],
+  [/^A dose-response plot needs at least one dose above zero, but the (\d+) row\(s\) with such a dose and a response have no entry in '(.+)'; if its cells were merged/, (m) =>
+    `剂量反应图至少需要一个大于 0 的剂量。表里有 ${m[1]} 行剂量大于 0 并且有反应值，但「${m[2]}」是空的，没有计入；如果这一列原来是合并单元格，请在每一行都填上内容。`],
+  [/^A dose-response plot needs a response beside the doses above zero, and none of these (\d+) row\(s\) has one/, (m) =>
+    `剂量反应图需要大于 0 的剂量有对应的反应值，但这 ${m[1]} 行都没有填反应值。`],
   [/^A dose-response plot needs at least one dose above zero/, () => '剂量反应图至少需要一个大于 0 的剂量。'],
   [/^A forest plot needs three numeric columns/, () => '森林图需要三列数值：估计值，以及置信区间的下限和上限。'],
   [/^'(.+)' and '(.+)' name different confidence levels\. Choose two limits/, (m) => `「${m[1]}」和「${m[2]}」的置信水平不同。请选同一个区间的下限和上限。`],
@@ -36,6 +40,9 @@ export const BIO_RULES = [
   [/^'(.+)' looks like averages, so the limits of an EC50 leave out/, (m) =>
     `「${m[1]}」像是平均值，EC50 的置信区间因此不含重复之间的差异；有单次测量值时请改用单次测量值`],
   [/^'(.+)' has more than the (\d+) groups this chart can show/, (m) => `「${m[1]}」超过了这种图能显示的 ${m[2]} 个分组，所有行画成了一条曲线`],
+  [/^'(.+)' is empty for \(nearly\) all censored rows, so all rows were drawn as one curve; if its cells were merged/, (m) =>
+    `「${m[1]}」在（几乎）所有删失的行里都是空的，因此没有用作分组，所有行画成了一条曲线；如果这一列原来是合并单元格，请在每一行都填上内容`],
+  [/^most rows have no entry in '(.+)'; if its cells were merged/, (m) => `「${m[1]}」在大部分行里是空的；如果这一列原来是合并单元格，请在每一行都填上内容`],
   [/^(\d+) row\(s\) without a dose, a response or a compound were left out$/, (m) => `有 ${m[1]} 行缺少剂量、反应或化合物，没有计入`],
   [/^left out of the log-rank test, because nobody in it was still followed at the first event: (.+)$/, (m) =>
     `没有计入 log-rank 检验（第一次事件发生时，组里已没有仍在随访的人）：${values(m[1].replace(/'/g, ''))}`],

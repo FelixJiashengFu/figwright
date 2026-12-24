@@ -19,6 +19,8 @@ from .plot_effect_columns import curve_names, dose_notes, headings, one_dose_eac
 from .plot_filters import PlotError, is_number
 from .plot_units import refuse_mixed_units
 
+_MERGED = "if its cells were merged over several rows, write the entry in each row"
+
 
 def draw(ax, df, spec: dict, theme: dict, colors, info: dict) -> None:
     from .plot_forest import draw_forest
@@ -34,6 +36,8 @@ def draw(ax, df, spec: dict, theme: dict, colors, info: dict) -> None:
         if len(unnamed):
             pen.note(f"{len(unnamed)} row(s) with {tag(unnamed.iloc[0])} in {tag(group)} were read as having no entry there; if it is the name of a group, write it in full")
             df = df.assign(**{group: named})
+        if 2 * int(named.isna().sum()) > len(df):
+            pen.note(f"most rows have no entry in {tag(group)}; {_MERGED}")
     {"survival": _survival, "dose": _dose, "forest": draw_forest}[spec["kind"]](pen, df)
 
 
@@ -66,6 +70,8 @@ def _survival(pen: Pen, df) -> None:
     pen.note(coding_note(y, coding, spec["event_value"]))
     if spec["crowded"]:
         pen.note(f"{tag(spec['crowded'])} has more than the {MAX_GROUPS} groups this chart can show, so all rows were drawn as one curve")
+    if spec.get("sparse"):
+        pen.note(f"{tag(spec['sparse'])} is empty for (nearly) all censored rows, so all rows were drawn as one curve; {_MERGED}")
     for note in time_notes(df, spec, event, [c for c in df.columns if is_number(df[c])]):
         pen.note(note)
     if len(sub) < len(df):
@@ -198,6 +204,17 @@ def _unit(name: str) -> str:
     return found[1] if found and not re.search("log|ln|对数", found[1], re.IGNORECASE) else ""
 
 
+def _no_dose(df, x: str, ys: list[str], group: str | None) -> str:
+    """Why no dose above zero is left. Those that the table has were left out for what is missing beside them."""
+    dosed = df[df[x] > 0]
+    measured = int(dosed[ys].notna().any(axis=1).sum())
+    if measured:
+        return f"A dose-response plot needs at least one dose above zero, but the {measured} row(s) with such a dose and a response have no entry in {tag(group)}; {_MERGED}."
+    if len(dosed):
+        return f"A dose-response plot needs a response beside the doses above zero, and none of these {len(dosed)} row(s) has one."
+    return "A dose-response plot needs at least one dose above zero."
+
+
 def _dose(pen: Pen, df) -> None:
     import numpy as np
 
@@ -215,7 +232,7 @@ def _dose(pen: Pen, df) -> None:
         raise PlotError("Doses must be zero or more. Log-transformed doses should be converted back first.")
     positive = np.unique(sub[x][sub[x] > 0].to_numpy(dtype=float))
     if not positive.size:
-        raise PlotError("A dose-response plot needs at least one dose above zero.")
+        raise PlotError(_no_dose(df, x, ys, group))
     refuse_mixed_units(df[~unusable], "dose")
     for note in dose_notes(df, spec):
         pen.note(note)

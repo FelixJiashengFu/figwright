@@ -94,6 +94,7 @@ def test_studies_are_not_taken_for_totals():
 @pytest.mark.parametrize(("low", "high", "level"), [
     ("90% CI lower", "90% CI upper", 90), ("CI90 low", "CI90 high", 90), ("Lower (99%)", "Upper (99%)", 99), ("90%置信区间下限", "90%置信区间上限", 90), ("L95", "U95", 95), ("LCL", "UCL", 95), ("2.5 %", "97.5 %", 95),
     ("5 %", "95 %", 90), ("0.5%", "99.5%", 99), ("lower_0.95", "upper_0.95", 95), ("lower.0.9", "upper.0.9", 90), ("90% CI lower", "upper", 90), ("Ki67 lower", "Ki67 upper", 95), ("Month 60 lower", "Month 60 upper", 95),
+    ("[0.025", "0.975]", 95), ("[0.05", "0.95]", 90), ("0.005", "0.995", 99), ("l-90% CI", "u-90% CI", 90), ("X5..", "X95..", 90), ("Q2.5", "Q97.5", 95), ("[95% conf.", "interval]", 95),
 ])
 def test_the_names_of_the_limits_say_their_level(low, high, level):
     assert confidence(low, high) == level
@@ -110,6 +111,29 @@ def test_limits_of_another_level_are_named_and_pooled_as_what_they_are(level, lo
     english, chinese = (str(plot.caption(info, lang)) for lang in ("en", "zh"))
     assert f"lines {level}% CIs" in english and f"({level}% CI " in english and f"横线为 {level}% CI" in chinese and f"（{level}% CI " in chinese
     assert "95%" not in english + chinese
+
+
+OTHERS = {"Year": [2010, 2012, 2013, 2015, 2017, 2019, 2021], "Weight": [14.0, 15.1, 13.2, 14.4, 14.6, 14.9, 13.8], "SE": ERRORS, "z": np.log(RATIOS) / ERRORS}
+
+
+@pytest.mark.parametrize(("estimate", "low", "high"), [
+    ("Mean", "CI start", "CI end"), ("Effect Estimate", "CI Start", "CI End"), ("HR", "L95", "U95"), ("coef", "[0.025", "0.975]"), ("OR", "0.025", "0.975"), ("OR", "CI from", "CI to"), ("Estimate", "l-95% CI", "u-95% CI"),
+    ("Estimate", "Q2.5", "Q97.5"), ("estimate", "X2.5..", "X97.5.."), ("b", "LLCI", "ULCI"), ("RR", "lwr", "upr"), ("Haz. ratio", "[95% conf.", "interval]"), ("OR", "CI_min", "CI_max"),
+])
+def test_the_usual_headings_of_limits_are_found_among_other_numbers(estimate, low, high):
+    lower, upper = limits(RATIOS, ERRORS)
+    table = pd.DataFrame({"Subgroup": None, "Study": NAMES, **OTHERS, estimate: RATIOS, low: lower, high: upper})
+    info = plot.render_plot(plot.load_table("t.csv", table.to_csv(index=False).encode()), {"kind": "forest"})[1]
+    assert (info["spec"]["x"], info["spec"]["y"], info["analysis"]["level"]) == ("Study", [estimate, low, high], 95)
+
+
+def test_the_names_come_from_the_column_that_tells_the_rows_apart():
+    lower, upper = limits(RATIOS, ERRORS)
+    numbers = {"OR": RATIOS, "Lower": lower, "Upper": upper}
+    for table, name in (({"Subgroup": ["A"] * 4 + ["B"] * 3, "Study": NAMES}, "Study"), ({"Trial": ["ABC-1"] * 7, "Subgroup": NAMES}, "Subgroup"), ({"Study": NAMES, "Subgroup": NAMES}, "Study"),
+                        ({"Trial registration": [f"NCT{i}" for i in range(7)], "Study": [NAMES[0], *NAMES[:6]], "Study notes": list("abcdefg")}, "Study"), ({"作者": [NAMES[0], *NAMES[:6]], "研究类型": list("abcdefg")}, "作者"),
+                        ({"Study name": [NAMES[0], *NAMES[:6]], "Study notes": list("abcdefg")}, "Study name"), ({"Author": ["Smith"] * 3 + ["Lee"] * 4, "Trial": NAMES}, "Trial")):
+        assert plot.normalize_spec({"kind": "forest"}, pd.DataFrame({**table, **numbers}))["x"] == name
 
 
 def test_limits_of_two_levels_are_not_mixed():

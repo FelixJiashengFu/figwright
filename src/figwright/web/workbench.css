@@ -98,7 +98,7 @@ button.primary.danger:hover:not(:disabled) { background: color-mix(in srgb, var(
 #lab-controls .prop label:not(.check) { flex-basis: 88px; width: 88px; }
 .prop output { min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
 .plot-choices { border-color: var(--line); }
-.caption-dock:not(:has(span:not(:empty))) { display: none; }
+.caption-dock:not(:has(span:not(:empty), .issues:not(:empty))) { display: none; }
 .status-line {
   position: absolute; z-index: 5; bottom: calc(var(--edge) + var(--dock) + 8px); margin: 0 auto; width: max-content;
   left: calc(var(--fl) + var(--rail-room, 0px)); right: var(--fr); max-width: min(560px, calc(100% - var(--fl) - var(--rail-room, 0px) - var(--fr)));

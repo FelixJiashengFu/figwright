@@ -149,7 +149,7 @@ def test_a_long_rest_stays_short():
 @pytest.mark.parametrize(("table", "spec", "sentence"), [
     ("lab", None, "Please show me a bar chart of the viability for each treatment with SD error bars, thanks"),
     ("lab", None, "请帮我画一张柱状图，比较不同treatment的viability，误差线用标准差"),
-    ("lab", LAB, "把柱状图改成箱线图，加上显著性标记"),
+    ("lab", LAB, "把柱状图改成箱线图，加上显著性标记"), ("lab", None, "用柱状图表示各treatment的viability"), ("lab", None, "viability按treatment，用图表展示"),
     ("lab", LAB, "could you turn it into a violin plot and hide the points?"),
     ("clinic", CLINIC, "make the y axis logarithmic and use a colour blind friendly palette"),
     ("clinic", CLINIC, "80 mm wide, font size 8, 95% CI"),

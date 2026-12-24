@@ -188,13 +188,15 @@ def _just_a_number(df, name: str, heading: str, by: list[str]) -> bool:
 
 
 def _other_than_the_dose(df, name: str, x: str | None, heading: str) -> bool:
-    """Not the dose again, nor a number for each group, nor the same number in every row."""
+    """Not the dose again, nor a number for each compound, nor the same number in every row."""
     if df[name].nunique() < 2:
         return False
     if _responds(heading):
         return True
-    if says(_DOSE_WORD, heading) or COMPOUNDS.fullmatch(heading.strip().lower()):
+    if says(_DOSE_WORD, heading):
         return False
+    if COMPOUNDS.fullmatch(heading.strip().lower()) and (not x or df[name][df[x] != 0].nunique() < 2 or _numbers_compounds(df, x, name)):
+        return False  # 'Treated' may hold readings, but also 0 for the vehicle and 1 for every dose
     return not (x and (says(_DOSES, heading) or _says_logarithm(heading)) and _is_the_dose_again(df, name, x))
 
 
@@ -348,6 +350,7 @@ def _compound(df, x: str | None, taken: list[str]) -> tuple[str | None, list[str
     numeric = [c for c in df.columns if is_number(df[c])]
     # '10 µM' is a dose or a response, but '5-FU' and '12b' under 'Drug' are compounds. 'Cell viability' names no cells.
     amounts = [c for c in df.columns if (_responds(c) or says(_READINGS, c) if c in numeric else reads_like_numbers(df[c]) and (_responds(c) or says(_DOSES, c) or not says(COMPOUNDS, c)))]
+    amounts += [c for c in numeric if x and c != x and says(COMPOUNDS, c) and not _numbers_compounds(df, x, c)]  # the readings of 'Drug A'
     labels: list[str] = []
     rows = [c for c in df.columns if c not in numeric and numbers_repeats(df, c) and not side_of_a_plate(c)]  # and those of a plate, if each has a dose of its own
     while True:
@@ -364,17 +367,61 @@ def _crossed(df, x: str, c: str) -> bool:
     """Whether several labels of a column each have a series of doses.
 
     Of numbers, and of text such as '24h' and '10% FBS', it takes more: they could be readings that happen to
-    repeat. Several of them must each stand beside half of the doses or more, and together fill most of the rows.
+    repeat. Of numbers, most must have a series, and either the doses start again wherever the label changes, or
+    the labels fill most of the grid of labels and doses. A few lost wells, or groups of unequal size, change neither.
     """
     rows = df[[c, x]].dropna()
     if rows.empty:
         return False
-    each = rows.groupby(c, sort=False)[x]
-    doses = each.nunique()
-    if not is_number(df[c]) and not reads_like_numbers(df[c]):
-        return bool((doses > 1).sum() > 1)
-    series = doses >= max(2, rows[x].nunique() / 2)
-    return bool(series.sum() > 1 and 3 * each.size()[series].sum() >= 2 * len(rows))
+    if not is_number(df[c]):
+        return bool((rows.groupby(c, sort=False)[x].nunique() > 1).sum() > 1) and (not reads_like_numbers(df[c]) or 2 * rows[c].nunique() <= len(rows))
+    dosed = rows[rows[x] != 0]
+    if not _have_series(dosed, x, c):
+        return False
+    if _start_again(rows[c], rows[x]) or _start_again(dosed[c], dosed[x]):
+        return True
+    return dosed.groupby([c, x], sort=False).ngroups >= 0.75 * dosed[c].nunique() * dosed[x].nunique()
+
+
+def _have_series(dosed, x: str, c: str) -> bool:
+    """Whether most labels, and more than one, stand beside at least three doses, or beside two if there are no more than three."""
+    if 2 * dosed[c].nunique() > len(dosed):
+        return False
+    doses = dosed.groupby(c, sort=False)[x].nunique()
+    return bool((doses >= (3 if dosed[x].nunique() > 3 else 2)).sum() > max(1, len(doses) / 2))
+
+
+def _start_again(labels, doses) -> bool:
+    import numpy as np
+
+    changes, step = labels.ne(labels.shift()).iloc[1:], np.sign(doses.diff().iloc[1:])
+    onward = np.sign(step[~changes].sum())
+    return bool(onward and (step[changes] == -onward).mean() > 0.9)
+
+
+def _evenly(dosed, x: str, c: str) -> bool:
+    """Whether every label has about as many rows at each dose as the others. Readings fall as they like, so theirs differ by more."""
+    rows = dosed.groupby([c, x]).size().unstack(fill_value=0).to_numpy(dtype=float)
+    expected = rows.sum(axis=1, keepdims=True) * rows.sum(axis=0) / rows.sum()
+    return bool(((rows - expected) ** 2 / expected).sum() < 0.3 * (rows.shape[0] - 1) * (rows.shape[1] - 1))
+
+
+def _numbers_compounds(df, x: str, c: str) -> bool:
+    """Whether numbers stand for compounds, as 1 and 2 under 'Drug' do: each has a series of doses, or one dose in several rows.
+
+    The readings of a drug that does nothing repeat as well. So numbers other than 0, 1, 2 need a table in which
+    everything else that was measured is called a response, or about as many rows for each number at every dose.
+    """
+    rows = df[[c, x]][df[x] != 0].dropna()
+    labels = sorted(rows[c].unique())
+    if one_dose_each(rows, x, c):
+        return 2 * len(labels) <= len(rows)
+    if not _have_series(rows, x, c):
+        return False
+    counted = labels[0] in (0, 1) and labels == [labels[0] + i for i in range(len(labels))]
+    called = (bool(_responds(o) or says(_READINGS, o)) for o in df.columns if o not in (x, c) and is_number(df[o]) and _measured(o))
+    first = next(called, None)  # None if nothing else was measured: then these are the readings
+    return first is not None and (counted or (first and all(called)) or (_crossed(df, x, c) and _evenly(rows, x, c)))
 
 
 def _mixed(df, spec: dict, labels: list[str]) -> list[str]:

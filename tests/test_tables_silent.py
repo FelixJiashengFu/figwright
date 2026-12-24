@@ -47,18 +47,28 @@ def test_a_heading_with_spaces_over_one_column_is_one_name():
 
 @pytest.mark.parametrize(("text", "values", "said"), [
     ("Gruppe;OD450\nA;0,452\nA;0,431\nB;0,213", [0.452, 0.431, 0.213], "'OD450' was read as the decimal sign: 0,452 is 0.452"),
-    ("group\tweight\nA\t21,345\nA\t20,981\nB\t22,100", [21.345, 20.981, 22.1], "'weight' was read as the decimal sign: 21,345 is 21.345"),
+    ("group;weight\nA;21,345\nA;20,981\nB;22,100", [21.345, 20.981, 22.1], "'weight' was read as the decimal sign: 21,345 is 21.345"),
+    ("group\tcells\nA\t21,345\nA\t20,981\nB\t22,100", [21345, 20981, 22100], "'cells' was read as a thousands separator: 21,345 is 21345"),
     ('group,OD\nA,"0,452"\nA,"0,431"\nB,"1,213"', [0.452, 0.431, 1.213], "'OD' was read as the decimal sign"),
     ('group,cells\nA,"12,500"\nA,"13,250"\nB,"9,800"', [12500, 13250, 9800], "'cells' was read as a thousands separator: 12,500 is 12500"),
-    ("group\tcells\nA\t1,212,500\nA\t13,250\nB\t900", [1212500, 13250, 900], "'cells' was read as a thousands separator"),
+    ("Cells\n1,234\n5,678\n850", None, "'Cells' was read as a thousands separator: 1,234 is 1234"),
 ])
 def test_how_a_comma_was_read_is_said(text, values, said):
     df, notes = read(text)
-    assert df.iloc[:, 1].tolist() == pytest.approx(values)
+    assert df.iloc[:, -1].tolist() == pytest.approx(values or [1234, 5678, 850])
     assert said in notes
     again, how = plot.read_table("table.csv", plot.table_csv(df).encode())
     pd.testing.assert_frame_equal(again, df)
     assert how["notes"] == []
+
+
+@pytest.mark.parametrize(("text", "values"), [
+    ("group\tcells\nA\t1,212,500\nA\t13,250\nB\t900", [1212500, 13250, 900]),
+    ('group,price\nA,"1,234.50"\nA,"13,250.00"\nB,900', [1234.5, 13250, 900]),
+])
+def test_a_comma_that_can_only_separate_thousands_needs_no_note(text, values):
+    df, notes = read(text)
+    assert df.iloc[:, 1].tolist() == values and notes == ""
 
 
 def test_the_whole_table_writes_decimals_in_one_way():
@@ -75,6 +85,8 @@ def test_the_whole_table_writes_decimals_in_one_way():
     ("City\tPopulation\tCases\nA\t1,234,567\t12,345\nB\t2,345,678\t23,456\nC\t987,654\t3,210", [12345, 23456, 3210]),  # two commas in one number, in another column
     ("Group\tCells\nWT\t850\nWT\t999\nWT\t1,234\nKO\t2,050\nKO\t1,785\nKO\t940", [850, 999, 1234, 2050, 1785, 940]),  # nobody writes 850 beside 1,234 for 1.234
     ("科室\t费用\n内科\t12,500\n外科\t23,800\n儿科\t8,640", [12500, 23800, 8640]),  # three places and always a zero at the end
+    ("City\tPopulation\nA\t1,234\nB\t5,678\nC\t12,345", [1234, 5678, 12345]),  # nothing but the tab, which every spreadsheet writes
+    ("City\tSites\tPopulation\nA\t5\t12,501\nB\t15\t1,203", [12501, 1203]),
 ])
 def test_thousands_pasted_from_a_spreadsheet_are_recognised(text, values):
     df, notes = read(text, "pasted.txt")
@@ -85,6 +97,20 @@ def test_thousands_pasted_from_a_spreadsheet_are_recognised(text, values):
 def test_decimal_commas_pasted_from_a_spreadsheet_stay_decimal():
     assert read("g\tweight\tp\nA\t12,500\t0,031\nB\t13,250\t0,2\nC\t9,800\t1", "pasted.txt")[0]["weight"].tolist() == [12.5, 13.25, 9.8]
     assert read("g\tweight\nA\t12,5\nB\t13\nC\t9,125", "pasted.txt")[0]["weight"].tolist() == [12.5, 13, 9.125]
+    assert read("g\tdose\tweight\nA\t12,5\t21,345\nB\t13\t20,981", "pasted.txt")[0]["weight"].tolist() == [21.345, 20.981], "12,5 speaks for the whole table"
+    assert read("g\tdose\tcells\nA\t12,5 mg\t21,345\nB\t13 mg\t20,981", "pasted.txt")[0]["cells"].tolist() == [21345, 20981], "but not from a column of text"
+
+
+def test_counts_and_measurements_pasted_from_a_spreadsheet():
+    """What Excel puts on the clipboard: 1,234 for a count in English, 12,5 for a measurement in German."""
+    for _ in range(150):
+        n = int(RNG.integers(2, 12))
+        counts = [int(v) for v in 10 ** RNG.uniform(3, 6, n)]
+        rows = "\n".join(f"s{i}\t{v:,}\t{i}" for i, v in enumerate(counts))
+        assert read(f"Sample\tReads\tLane\n{rows}")[0]["Reads"].tolist() == counts
+        weights = [12.5, *(round(float(v), 2) for v in RNG.uniform(1, 90, n))]
+        rows = "\n".join(f"s{i}\t{v:g}".replace(".", ",") for i, v in enumerate(weights))
+        assert read(f"Probe\tGewicht\n{rows}")[0]["Gewicht"].tolist() == weights
 
 
 # ------------------------------------------------------------------ survival

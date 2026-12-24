@@ -23,7 +23,7 @@ _WORDS = """
     no not without only except dont don't
     show showing shown plot plotted plotting draw drawn drawing make making create generate give display render present visualise visualize see look want need needs like prefer
     marked summarise summarize summary describe illustrate overview falls rises declines varies develops evolves
-    please pls thanks thank hi hello ok okay yes now try use used using keep put set get got go change changed switch turn convert transform replace swap add include including
+    everything run please pls thanks thank hi hello ok okay yes now try use used using keep put set get got go change changed switch turn convert transform replace swap add include including
     remove drop hide delete exclude omit leave take off away out rid undo cancel disable stop clear reset revert check view compare compares compared comparing comparison differ differs difference differences different same separate separately
     chart charts plot plots graph graphs figure figures diagram image picture data dataset table column columns variable variables row rows
     value values level levels measurement measurements measured result results reading readings
@@ -36,8 +36,8 @@ _HARMLESS = frozenset(_WORDS.split())
 _HARMLESS_ZH = "[的了吧呢吗啊呀把将被给让以按和与跟及或并而且但再还也都就只仅请帮我你您想要能是为在从一到于中里内上下之其该这那此个张幅条种两三四各每列值人看画做作改换来去不没有]|取(?!代)|用(?![药量])|对(?!照)|时(?!间)|组(?!织)|图(?!例)|表(?!达)|加(?!权)|成"
 _HARMLESS_WORDS_ZH = (
     "表示|代表|是多少|谢谢|多谢|麻烦|劳驾|辛苦|帮忙|按照|根据|以及|或者|并且|但是|然后|同时|帮我|我们|想要|需要|希望|可以|能不能|能否|是否|对于|之间|其中|这个|这张|那个|一下|一个|一张|一幅|各组|每组|各个|每个|组间|组别|分组|不同|所有|全部|分别|一起|放在一起"
-    "|画出|绘制|生成|创建|给出|显示|展示|呈现|看看|看一?下|查看|观察|比较|对比|相比|进行|改成|改为|改用|换成|换为|变成|变为|转成|设为|设成|设置|调整|使用|采用|选择|加上|添加|增加|去掉|去除|删除|删掉|移除|隐藏|取消|撤销|撤掉|撤去|关掉|关闭|停用|拿掉|不要|不用|没有|保留|保持|不变|作为"
-    "|分开|以外|之外|除外|外(?=的)|与否|[横纵xy]?坐标轴?|[横纵xy]?轴|图表|图形|图片|图像|表格|数据|数值|成绩|分数|得分|变量|结果|情况|状况|水平|指标|差异|区别|差别|变化|增长|上升|下降|衰减|影响|分析|分布|含量|区分|类别|条件|样本|样品|患者|病人|动物|小鼠|大鼠|细胞|受试者|学生|如何|怎么样?|怎样|什么|多个|几个"
+    "|画出|绘制|生成|创建|给出|显示|展示|呈现|统计|看看|看一?下|查看|观察|比较|对比|相比|进行|改成|改为|改用|换成|换为|变成|变为|转成|设为|设成|设置|调整|使用|采用|选择|加上|添加|增加|叠加|(?<![堆重层])叠上?|去掉|去除|删除|删掉|移除|隐藏|取消|撤销|撤掉|撤去|关掉|关闭|停用|拿掉|不要|不用|没有|保留|保持|不变|作为"
+    "|分开|以外|之外|除外|外(?=的)|与否|[横纵xy]?坐标轴?|[横纵xy]?轴|图表(?!示)|图形|图片|图像|表格|数据|数值|成绩|分数|得分|变量|结果|情况|状况|水平|指标|差异|区别|差别|变化|增长|上升|下降|衰减|影响|分析|分布|含量|区分|类别|条件|样本|样品|患者|病人|动物|小鼠|大鼠|细胞|受试者|学生|如何|怎么样?|怎样|什么|多个|几个"
 )
 # These mean nothing without what follows, and with it they choose rows: "over 60", "after surgery", "until day 7".
 _CONDITION = r"(?:(?:over|above|under|below|beyond|older|younger|higher|lower|more|less|greater|fewer|than|before|after|until|till|since|from|between|within|up\s+to|at\s+least|at\s+most|at|on|top|first|last|bottom)\s+)+(?:the\s+)?"

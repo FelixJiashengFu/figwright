@@ -12,10 +12,13 @@ import csv
 import datetime as dt
 import io
 import re
+from collections import Counter
 from typing import Any
 
 LOOK = 30  # rows searched for the header
 _MISSING = {"", "na", "n/a", "nan", "<na>", "#n/a", "null", "nat"}
+_NO_NAME = _MISSING - {"", "nat"}  # NAT is normal tissue next to a tumour
+_QUOTED = re.compile(r'(?<![^\t,;\r\n])"(?:[^"]|"")*(?:"|\Z)')
 _DATE = re.compile(r"\d{2,4}[-/.年]\d{1,2}([-/.月]\d{1,2}日?)?(\s+[\d:]+)?")
 
 
@@ -32,7 +35,7 @@ def _is_data(value: Any) -> bool:
     """A number or a date: something a header cell is not."""
     if isinstance(value, (int, float, dt.date, dt.time)):
         return True
-    text = str(value).strip()
+    text = str(value).strip().replace("\u2212", "-")
     if _DATE.fullmatch(text):
         return True
     try:
@@ -42,6 +45,17 @@ def _is_data(value: Any) -> bool:
     return True
 
 
+def _is_missing(value: Any) -> bool:
+    """A word for a missing value. 'Na' may be the name of a column."""
+    text = str(value).strip()
+    return text != "Na" and text.lower() in _NO_NAME
+
+
+def _heads_numbers(row: list, below: list) -> bool:
+    """Whether a row with 'Null' (a genotype) or 'NA' (noradrenaline) in it is a header: another of its names stands above a number."""
+    return any(_written(name) and not _is_missing(name) and _written(v) and _is_data(v) for name, v in zip(row, below, strict=False))
+
+
 def find_header(rows: list[list]) -> int:
     """Index of the header among the first ``rows`` of a table; the first row with anything in it unless that is a title."""
     cells = [[v for v in row if _written(v)] for row in rows]
@@ -49,18 +63,50 @@ def find_header(rows: list[list]) -> int:
     width = max((len(row) for row in cells), default=0)
     if width < 2 or 2 * len(cells[first]) > width:
         return first
+    if len(cells[first]) == width - 1 and not _written(rows[first][0]):
+        return first  # ',value' stands above names that have no heading of their own
     # The first row that fills the width has to be names, with numbers or dates below it.
     at = next(i for i, row in enumerate(cells) if 5 * len(row) >= 4 * width)
     names = [str(v).strip() for v in cells[at]]
     if any(_is_data(v) for v in cells[at]) or len(set(names)) < len(names):
         return first
+    if any(_is_missing(v) for v in cells[at]) and not _heads_numbers(rows[at], next((row for row in rows[at + 1:] if any(map(_written, row))), [])):
+        return first
     return at if any(_is_data(v) for row in cells[at + 1:] for v in row) else first
+
+
+def first_lines(text: str) -> list[str]:
+    """The first lines of a text table that hold anything, without what stands in quotes."""
+    sample = "".join(line for line, _ in zip(io.StringIO(text.lstrip("\r\n")), range(LOOK), strict=False))
+    return [line for line in _QUOTED.sub('""', sample).splitlines() if line.strip()]
+
+
+def separator(text: str) -> str:
+    """What cuts a text table into cells: a tab, a semicolon or a comma.
+
+    It cuts the header and the rows below it alike. A list of genes, 'Boston, MA' and a title hold
+    commas too, but not one in every line, and the header next to them has none. 'Zeit, h;Masse, g'
+    above '0,5;1,2' does have one in every line, and then the semicolons cut, unless they stand in a name like 'Sample; batch'.
+    """
+    lines = first_lines(text)
+    semicolons = "; " not in next((line for line in lines if ";" in line), "; ")
+    tabs = 2 * sum("\t" in line.strip() for line in lines) >= max(len(lines), 1)  # one at the end of every line cuts nothing
+
+    def fit(sep: str) -> tuple:
+        widths = [line.count(sep) + 1 for line in lines]
+        together = longest = top = 0
+        for width in widths:  # a row may lack its last cells, but none is wider than the header
+            together, top = (together + 1, top) if 1 < width <= top else (int(width > 1), width)
+            longest = max(longest, together)
+        cells, alike = next(iter(Counter(w for w in widths if w > 1).most_common(1)), (0, 0))
+        return tabs and sep == "\t", longest, semicolons and sep == ";", alike, cells  # nobody types a tab into a cell
+
+    return max("\t,;", key=fit)
 
 
 def text_rows(text: str, limit: int) -> list[tuple[int, list[str]]]:
     """The first rows of a text table, each with the position in ``text`` where it begins."""
-    sample = re.sub(r'"(?:[^"]|"")*"', "", "".join(line for line, _ in zip(io.StringIO(text), range(LOOK), strict=False)))
-    sep = max(("\t", ",", ";"), key=sample.count)
+    sep = separator(text)
     at = 0
 
     def lines():

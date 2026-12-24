@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 
 import { FakeElement, event, openPage, serve, wait } from './dom-shim.mjs';
 import { exampleFor, exportDialog, firstLang, printVector } from '../../src/figwright/web/boot.js';
+import { showCaption } from '../../src/figwright/web/chart-caption.js';
 import { placeChart } from '../../src/figwright/web/chart-picture.js';
 import { runJob } from '../../src/figwright/web/core/api.js';
 import { confirmBox, markTall, prompt, toast } from '../../src/figwright/web/core/dom.js';
@@ -11,6 +12,7 @@ import { state } from '../../src/figwright/web/core/state.js';
 import { routeFile, setupDrops } from '../../src/figwright/web/drops.js';
 import { setLang, STRINGS } from '../../src/figwright/web/i18n.js';
 import { commitField, openPalette, setupPalette } from '../../src/figwright/web/palette.js';
+import { notesOf } from '../../src/figwright/web/plot-stats.js';
 import { legibility } from '../../src/figwright/web/print-size.js';
 import { refresh, saveProject } from '../../src/figwright/web/projects.js';
 import { letteringNote, showAtPrintSize } from '../../src/figwright/web/rulers.js';
@@ -62,6 +64,16 @@ test('all notes of one action are shown together', () => {
   assert.ok(!page.toast.classList.contains('hidden'));
   toast([]);
   assert.match(page.toast.textContent, /ash/, 'an action without notes leaves the last message alone');
+});
+
+test('the caption says how many notes there are on the table and the chart', () => {
+  const page = start('span#plot-caption', 'button#plot-caption-more', 'button#plot-caption-copy', 'button#plot-caption-notes');
+  const notes = notesOf({ notes: ['4 rows were left out'], stats: { notes: ['n is small'] } }, ['Row 2 was read as the header']);
+  assert.equal(notes.length, 3);
+  showCaption('Mean ± SEM.', notes.length);
+  assert.equal(page['plot-caption-notes'].textContent, '3 notes');
+  showCaption('Mean ± SEM.', notesOf({ notes: [], stats: null }).length);
+  assert.equal(page['plot-caption-notes'].textContent, '', 'nothing to say, no button');
 });
 
 test('the steps of a job are shown in words', async () => {

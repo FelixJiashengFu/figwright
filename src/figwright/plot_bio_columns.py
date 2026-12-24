@@ -297,16 +297,20 @@ def _coding(df, y: str, wanted: Any, named: bool) -> tuple[dict, str | None]:
 _SURVIVAL_NEEDS = "A survival plot needs a follow-up time column and an event column (1 = event, 0 = censored)."
 _LENGTHS = "months?|mos?|weeks?|wks?|days?|years?|yrs?"
 _TIME_NAMES = (
-    re.compile(rf"^(?:(?:os|pfs|pfi|dfs|dfi|rfs|efs|dss|css|ttp|mfs|dmfs|(?:overall |(?:progression|disease|relapse|recurrence|event)[ -]free )?survival|follow ?-?up|fu|event) ?)?(?:time|{_LENGTHS}|duration)?$|^(?:fu|surv)time$"
+    re.compile(rf"^(?:(?:os|pfs|pfi|dfs|dfi|rfs|efs|dss|css|ttp|mfs|dmfs|(?:overall |(?:progression|disease|relapse|recurrence|event)[ -]free )?survival|follow ?-?up|fu|event) ?)?(?:time|{_LENGTHS}|duration)?$|^(?:fu|surv|s)time$"
                r"|(?:生存|随访|观察|缓解|无进展|无病)(?:时间|期)|^时间"),
     words(r"aval|tte|time to event|time (?:from|since) randomi\w*|follow ?-?up|fup|surviv\w*|os|pfs|pfi|dfs|dfi|rfs|efs|dss|css|ttp|mfs|dmfs", "随访|生存"),
     words(r"time|duration|ttr", "时间|病程"),
     words(rf"{_LENGTHS}|hours?|hrs?|t", "月|周|天|日|年|小时"),
 )
 _UNIT_IN_BRACKETS = re.compile(rf"\s*[(（\[]\s*(?:in )?(?:{_LENGTHS}|[dhmwy]|个?月|周|天|日|年|小时)\s*[)）\]]\s*$", re.IGNORECASE)
+# 'OS from initial diagnosis', 'Diagnosis to death', 'OS_dx' and '确诊后生存时间' are follow-up times. 'diag.time', 'Time to diagnosis' and '诊断时间' are not.
+_DIAGNOSIS = r"(?<![a-z])(?:diag|dx)(?!to)[a-z]*"
+_ONLY_A_DIAGNOSIS = (rf"^(?!.*(?<![a-z])(?:surviv\w*|os)(?![a-z])|.*(?<![a-z])(?:from|since|after|post)(?![a-z])(?:(?!(?<![a-z])to(?![a-z])).)*{_DIAGNOSIS}"
+                     rf"|.*{_DIAGNOSIS}[\W_]*(?:to|and|until)(?![a-z])).*{_DIAGNOSIS}")
 NOT_TIME = words(
-    r"age|aged|birth|born|dob|date|id|no|year|point|pack|dose|start|entry|enrol\w*|admission|operati\w* time|surg\w* time|\w*thrombin|bleeding|stay|visits?|scores?",
-    "年龄|岁|出生|日期|年份|编号|序号|住院|入院|入组|手术时间|诊断|确诊|凝血|出血|剂量|吸烟",
+    rf"age|aged|birth|born|dob|date|id|no|year|point|pack|dose|start|entry|enrol\w*|admission|{_ONLY_A_DIAGNOSIS}|operati\w* time|surg\w* time|\w*thrombin|bleeding|stay|visits?|scores?",
+    "年龄|岁|出生|日期|年份|编号|序号|住院|入院|入组|手术时间|凝血|出血|剂量|吸烟|^(?!.*(?:生存|随访|死亡)).*(?:诊断|确诊)",
 )
 _NOT_A_DURATION = re.compile(r"\d{2,4}[-/.年]\d{1,2}[-/.月]\d{1,4}")
 
@@ -399,10 +403,24 @@ def survival_columns(df, x: str | None, ys: list[str], group: str | None, open_g
     if x and x not in numeric:
         raise not_numbers(df, x, "follow-up time")
     x = x or _time_column(df, numeric, (y, group), y, coding["event"])
-    crowded = None
-    if open_group:
-        group, crowded = group_column(df, numeric, (x, y), *_ARMS)
-    return x, y, group, {"event_value": event_value, "coding": coding, "crowded": crowded}
+    crowded, passed = None, []
+    while open_group:
+        group, crowded = group_column(df, numeric, (x, y, *passed), *_ARMS)
+        if not group or not _only_with_event(df, group, y, coding):
+            break
+        passed.append(group)
+    sparse = None if group or crowded else next((c for c in passed if any(says(p, c) for p in _ARMS)), None)
+    return x, y, group, {"event_value": event_value, "coding": coding, "crowded": crowded, **({"sparse": sparse} if sparse else {})}
+
+
+def _only_with_event(df, c: str, y: str, coding: dict) -> bool:
+    """Whether a column is empty for (nearly) all censored rows, as the site of a relapse is. Its curves would leave out everybody who is well.
+
+    It takes three such rows: in one or two the entry may have been forgotten.
+    """
+    censored = cell_text(df[y]).isin(coding["censored"])
+    entries = without_na(df[c])[censored]
+    return int(censored.sum()) > 2 and float((entries.notna() & entries.astype(str).str.contains(r"\w")).mean()) < 0.1  # '-' and '/' are no entries
 
 # --------------------------------------------------------------------------- the groups
 _ARMS = (
@@ -411,7 +429,7 @@ _ARMS = (
 )
 _SEX = words("sex|gender", "性别")
 _NOT_GROUP = words(r"date|time|duration|cycles?|dose|respon\w*|age|rep\w*|plate|well|batch|experiment|run|cause|prior|previous|access",
-                    "日期|时间|周期|剂量|疗效|次数|年龄|重[复複]|平行|板|孔|批次|住院号|原因|既往")
+                    "日期|时间|周期|剂量|疗效|次数|年龄|重[复複]|平行|板|孔|批次|住院号|原因|死因|既往")
 # 'Graft loss' with yes and no came after the treatment, so its curves would compare the outcome with itself.
 _HAPPENED = words(r"loss|lost|fail\w*|reject\w*|complicat\w*|discontinu\w*|withdr\w*", "丢失|失败|失功|排斥|并发症|停药")
 _NAME = words("id|name", "编号|姓名")  # of a patient, unless it is 'Compound name'
@@ -425,7 +443,8 @@ def without_na(series):
 def group_column(df, numeric: list[str], skip: tuple, *names: re.Pattern) -> tuple[str | None, str | None]:
     """``(group, crowded)``: the column that splits the rows, or the one that would if it had fewer groups.
 
-    ``names`` are the words that such a column has in its name, the clearest first.
+    ``names`` are the words that such a column has in its name, the clearest first. A number has to stand
+    in two rows or more on average: 1 and 2 are treatments, but the drug levels of the patients are measured.
     """
     found = []
     for order, c in enumerate(df.columns):
@@ -439,7 +458,7 @@ def group_column(df, numeric: list[str], skip: tuple, *names: re.Pattern) -> tup
         levels = without_na(df[c]).nunique()
         if levels > MAX_GROUPS and fits is not None and c not in numeric and 2 * levels <= len(df):
             found.append((fits - 0.5, order, c, True))
-        elif 2 <= levels <= MAX_GROUPS and levels < (len(df) if fits is not None else len(df) / 2):
+        elif 2 <= levels <= MAX_GROUPS and (2 * levels <= len(df) if c in numeric else levels < (len(df) if fits is not None else len(df) / 2)):
             found.append((len(names) + says(_SEX, c) if fits is None else fits, order, c, False))
     *_, best, crowded = min(found) if found else (None, False)
     return (None, best) if crowded else (best, None)

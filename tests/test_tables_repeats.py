@@ -27,6 +27,99 @@ def drawn(columns, kind: str = "dose", **spec) -> tuple[dict, str]:
     return info, " | ".join(info["notes"])
 
 
+# ------------------------------------------------------------- readings and codes under the name of a compound
+CONC = [0, 0.01, 0.1, 1, 10, 100]
+READINGS = {"whole numbers": ([100, 99, 92, 61, 22, 5], [100, 100, 97, 88, 55, 14]), "decimals": ([100.2, 99.4, 92.3, 61.1, 22.2, 5.1], [100.1, 100.1, 97.2, 88.4, 55.0, 14.9])}
+
+
+@pytest.mark.parametrize("kind", READINGS)
+@pytest.mark.parametrize("names", [("Drug A", "Drug B"), ("Compound 1", "Compound 2"), ("药物A", "药物B"), ("WT cells", "KO cells"), ("HeLa cells", "A549 cells"), ("Control", "Treated"), ("处理组", "对照组"), ("Inhibitor A", "Inhibitor B"), ("Cisplatin", "Taxol")])
+def test_the_readings_of_a_drug_are_not_the_names_of_compounds(names, kind):
+    """Drug B has 100 twice, so it could pass for a column of labels."""
+    table = {"Concentration (µM)": CONC, **dict(zip(names, READINGS[kind], strict=True))}
+    info, notes = drawn(table)
+    assert (info["spec"]["y"], info["spec"]["group"]) == ([names[0]], None) and f"not used: '{names[1]}'" in notes
+    both = drawn(table, y=list(names))[0]
+    assert [c["ec50"] for c in both["analysis"]["curves"]] == [pytest.approx(1.7, abs=0.1), pytest.approx(15, abs=1)]
+    assert both["spec"]["group"] is None and drawn(table, y=[names[1]])[0]["spec"]["group"] is None
+    assert plot_start.start(opened(table)) is None
+
+
+@pytest.mark.parametrize("name", ["Drug A", "Drug", "Compound 1", "药物A", "WT cells", "Treated"])
+def test_a_single_column_under_the_name_of_a_drug_is_its_response(name):
+    table = {"Dose (µM)": CONC, name: [100, 100, 92, 61, 22, 5]}
+    info, _notes = drawn(table)
+    assert (info["spec"]["y"], info["spec"]["group"]) == ([name], None)
+    assert plot_start.start(opened(table)) == {"kind": "dose", "columns": ["Dose (µM)", name]}
+
+
+def test_a_drug_that_does_nothing_is_no_column_of_codes():
+    """Whole readings from 98 to 101 repeat at almost every dose."""
+    rng = np.random.default_rng(4)
+    for reps in (1, 2, 3):
+        dose = np.repeat(LEVELS, reps)
+        for _ in range(20):
+            table = {"Dose (µM)": dose, "Drug A": np.round(100 / (1 + dose) + rng.normal(0, 1, dose.size)), "Drug B": rng.integers(98, 102, dose.size)}
+            assert plot.normalize_spec({"kind": "dose"}, opened(table))["group"] is None
+            ratio = np.round(100 - 100 * table["Drug B"] / 101, 1)
+            assert plot.normalize_spec({"kind": "dose"}, opened({**table, "Inhibition (%)": ratio}))["group"] is None, "a response beside both of them"
+
+
+@pytest.mark.parametrize("name", ["Treatment", "Drug", "Group", "化合物", "Cell line"])
+def test_numbers_that_each_have_a_series_of_doses_are_codes(name):
+    blocks = {**TWICE, name: np.repeat([1, 2], HALF)}
+    assert drawn(blocks)[0]["spec"]["group"] == name
+    order = np.argsort(DOSES, kind="stable")  # dose by dose, with both compounds at each
+    assert drawn({column: np.asarray(values)[order] for column, values in blocks.items()})[0]["spec"]["group"] == name
+    assert plot_start.start(opened(blocks)) == {"kind": "dose", "columns": ["Dose (µM)", "Viability (%)", name]}
+    apart = {"Dose (µM)": np.r_[LEVELS[:4], LEVELS[3:]], name: [1] * 4 + [2] * 5, "Viability (%)": np.arange(90, 0, -10)}
+    assert drawn(apart)[0]["spec"]["group"] == name, "each compound has doses of its own"
+    vehicle = {"Dose (µM)": [0, 0, *DOSES[:HALF]], "Viability (%)": [100, 99, *VIABILITY[:HALF]], "Treated": [0, 0] + [1] * HALF}
+    assert drawn(vehicle)[0]["spec"]["group"] is None, "1 for every dose tells nothing apart"
+    scores = {"Dose (µM)": np.repeat(LEVELS, 3), "Treated": np.tile([0, 1, 2], LEVELS.size)}
+    assert drawn(scores)[0]["spec"]["y"] == ["Treated"], "nothing else was measured"
+
+
+def uneven(name, labels, animals=(5, 9), response="Viability (%)", doses=(0, *LEVELS), order="dose", halves=(3.0, 0.4, 20.0)) -> dict:
+    """Several groups with a dose series each, and a different number of rows at every dose."""
+    rng = np.random.default_rng(len(name))
+    rows = [(d, label, round(100 / (1 + d / half) + rng.normal(0, 1), 2)) for d in doses for label, half in zip(labels, halves, strict=False) for _ in range(rng.integers(*animals))]
+    if order == "random":
+        rng.shuffle(rows := np.array(rows, dtype=object))
+    return dict(zip(("Dose (µM)", name, response), (list(column) for column in zip(*rows, strict=True)), strict=True))
+
+
+@pytest.mark.parametrize("order", ["dose", "random"])
+@pytest.mark.parametrize(("name", "labels"), [("Treatment", (0, 1)), ("Group", (1, 2, 3)), ("Compound", (101, 102)), ("Strain", (129, 57)), ("Compound ID", (2041, 2077, 2090)), ("组别", (0, 1))])
+def test_codes_do_not_need_the_same_number_of_wells_at_every_dose(name, labels, order):
+    for animals in ((5, 9), (2, 4)):
+        table = uneven(name, labels, animals, order=order)
+        info = drawn(table)[0]
+        assert info["spec"]["group"] == name and [c["n"] for c in info["analysis"]["curves"]] == [table[name].count(label) for label in dict.fromkeys(sorted(table[name], key=table[name].index))]
+        assert plot_start.start(opened(table)) == {"kind": "dose", "columns": ["Dose (µM)", "Viability (%)", name]}
+    if labels[0] in (0, 1):
+        assert drawn(uneven(name, labels, response="Tumour weight (g)", doses=(0, 10, 30), order=order))[0]["spec"]["group"] == name, "two doses and a response without a telling name"
+
+
+@pytest.mark.parametrize("order", ["dose", "random"])
+@pytest.mark.parametrize(("name", "labels"), [("Exposure", ("24h", "72h")), ("Incubation", ("24 h", "48 h", "72 h")), ("作用时间", ("24h", "48h")), ("Glucose", ("5 mM", "25 mM")), ("O2", ("1%", "21%")), ("Exposure (h)", (24, 72)), ("Clone", ("786-O", "769-P"))])
+def test_a_pooled_condition_is_named_when_wells_are_missing(name, labels, order):
+    for animals in ((5, 9), (2, 4)):
+        info, notes = drawn(uneven(name, labels, animals, order=order))
+        assert info["spec"]["group"] is None and f"rows that differ in '{name}' were fitted together in one curve" in notes
+    short = {"Dose (µM)": [1, 1, 10, 10, 100], name: [*labels[:2], *labels[:2], labels[0]], "Viability (%)": [90, 80, 60, 50, 20]}
+    assert f"rows that differ in '{name}' were" in drawn(short)[1], "one well of six is missing"
+
+
+@pytest.mark.parametrize("order", ["dose", "random"])
+def test_a_second_cell_line_with_a_number_in_its_name_is_named(order):
+    for labels in (("786-O", "769-P"), ("4T1", "67NR"), (1, 2)):
+        one, two = (uneven("Cell line", labels, (2, 4), order=order, halves=halves) for halves in ((3.0, 0.4), (30.0, 4.0)))
+        table = {"Drug": ["Paclitaxel"] * len(one["Dose (µM)"]) + ["Cisplatin"] * len(two["Dose (µM)"]), **{c: one[c] + two[c] for c in one}}
+        info, notes = drawn(table)
+        assert info["spec"]["group"] == "Drug" and "rows that differ in 'Cell line' were fitted together in one curve" in notes
+
+
 # ---------------------------------------------------------------- conditions and repeats
 @pytest.mark.parametrize(("name", "labels"), [
     ("实验分组", ("常氧", "缺氧")), ("实验条件", ("24小时", "72小时")), ("Experiment", ("normoxia", "hypoxia")), ("Experiment", ("24 h", "72 h")), ("Experiment condition", ("normoxia", "hypoxia")), ("Cells per well", (2000, 20000)),
@@ -69,6 +162,12 @@ def test_a_condition_in_percent_is_not_the_response():
     assert info["spec"]["y"] == ["Viability (%)"] and "rows that differ in 'Serum (%)' were fitted together" in notes
     info, _notes = drawn({"Dose (µM)": DOSES[:HALF], "Confluence (%)": RNG.integers(60, 95, HALF), "Viability": VIABILITY[:HALF]})
     assert info["spec"]["y"] == ["Viability"]
+    for name, levels in (("Serum (%)", (0, 10)), ("O2 (%)", (1, 21)), ("DMSO (%)", (0.1, 0.5))):
+        for response in ("OD450", "Luminescence", "Tumour weight (g)"):
+            table = uneven(name, levels, (2, 4), response)
+            info, notes = drawn(table)
+            assert info["spec"]["y"] == [response] and f"rows that differ in '{name}' were fitted together" in notes
+            assert plot_start.start(opened(table)) in (None, {"kind": "dose", "columns": ["Dose (µM)", response]})
 
 
 @pytest.mark.parametrize("name", ["Viability, high glucose (%)", "Viability, low glucose (%)", "OD450 KO low passage", "Viability, error-prone line (%)", "Viability day 3 (%)", "Plate 1 HeLa", "Signal upper chamber", "血小板计数"])

@@ -10,7 +10,8 @@
 - A search box on Ctrl/⌘ K for actions, templates, icons and styles in English or Chinese, and a list of keyboard shortcuts on `?`.
 - A PRISMA form that checks the counts while you type and says which sum does not add up.
 - Clinical tables open as they come: CDISC `CNSR` columns, the two time columns of GDC and TCGA tables, and replicate columns such as `Rep 1` or `复孔1`. A note says how each was read.
-- Notes say what a chart left out or put together: rows below merged group cells, columns that were not shown, time points that share one curve, rows that outnumber the patients, and how commas in numbers were read. The caption of a survival plot names its time column, its event column and the event value.
+- Notes say what a chart left out or put together: rows below merged group cells, columns that were not shown, time points that share one curve, rows that outnumber the patients, and how commas, points and lone dashes in numbers were read. The caption of a survival plot names its time column, its event column and the event value.
+- How a table was read is said beside its preview, and a button beside the caption opens all notes on a chart.
 - Row filters for charts, in the app, with `--filter` and in the MCP tools. They are saved in the chart project. A column summary is shown in the app and with `--describe`.
 - Controls for volcano labels and thresholds and for the number of histogram bins.
 - TIFF export for charts, at the chosen DPI.
@@ -41,7 +42,11 @@
 - Templates report what they leave out, cut or change, such as connections to an unknown id, unknown types and icons, and panels or steps beyond the limit. An unknown relation type used to become an activation arrow without a word.
 - In the PRISMA template a single number for `identified` works, and `registers` is counted and drawn beside named databases. The offline mode reads databases by name, reasons for exclusion and the two kinds of exclusion from a sentence.
 - When an action has several notes, all of them are shown. Each used to replace the one before.
-- Decimal commas are recognised. `0,452` used to be read as 452.
+- Decimal commas are recognised. `0,452` used to be read as 452. In text pasted from a spreadsheet, `1,234` stays 1234 unless another cell shows that the comma is the decimal sign.
+- Date-times in Excel workbooks keep the time of day. Hourly readings used to become one point a day.
+- One column of numbers such as `1,234` opens as one column. A printed minus sign and a lone dash among numbers are understood.
+- The caption of a bar chart mentions SEM, SD or a confidence interval only if error bars are drawn.
+- In the offline mode, bars that become a line over time keep one line per treatment. SD or SEM next to "error bars" is the kind of error bar, even if a column has that name.
 - "Fold change above 2" in an offline volcano request is drawn as |log2FC| ≥ 1.
 - Very small numbers, such as p = 1.6e-7, are no longer shown as 0 in the table preview and the column summary.
 - Saving no longer reports an error when another program, such as a virus scanner, briefly holds a file of the project list.
@@ -56,7 +61,7 @@
 - Imported SVG files are cleaned with an XML parser instead of text patterns.
 - Pictures that a provider returns as a link are fetched only over HTTPS and only from public addresses. Redirects are checked too.
 - Moving a provider to another server address removes its saved key.
-- Excel files that unpack to more than 40 MB are refused, and the DOCX limit counts the bytes actually unpacked.
+- Excel files that unpack to more than 150 MB are refused, and the DOCX limit counts the bytes actually unpacked.
 
 ## 0.3.0 · 2026-12-11
 

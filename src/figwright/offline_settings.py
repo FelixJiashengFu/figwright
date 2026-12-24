@@ -7,11 +7,12 @@ words nobody used can be named at the end (:mod:`figwright.offline_rest`).
 from __future__ import annotations
 
 import math
+import re
 from typing import Any
 
 from .offline_filters import TOP_LABELS
 from .offline_kinds import TOPICS, TREND_LINE, word
-from .offline_sentence import AXIS, LINEAR, LOG, MARK, Request, has, refused
+from .offline_sentence import _FIRST, AXIS, LINEAR, LOG, MARK, Request, has, refused
 
 _USES = {
     "stats": ("bar", "box", "violin", "survival"),
@@ -22,7 +23,9 @@ _USES = {
     "logy": ("scatter", "line", "bar", "box", "violin", "hist", "dose"),
 }
 _STATS = (
-    r"t[- ]?test|t\s*检验|anova|方差分析|significan\w*|statistic\w*|显著性?|p ?值|(?<!of )(?<![a-z])p[\s_-]*values?|mann|wilcoxon|kruskal|tukey|检验|组间比较|两两比较|统计(?![图表])|(?<![a-z])stats?(?![a-z])"
+    r"t[- ]?test|t\s*检验|anova|方差分析|significan\w*|statistic\w*|统计学?上?的?(?:检验|差异|显著性?|意义|分析|比较)|显著性?|p ?值|(?<!of )(?<![a-z])p[\s_-]*values?|mann|wilcoxon|kruskal|tukey|检验|组间比较|两两比较|(?<![a-z])stats?(?![a-z])"
+    # 统计 by itself means to summarise, as in 统计各组体重 and 对体重进行统计. "加统计" adds a test, and "不做统计" is about one.
+    r"|(?:(?<=[加标带要])|(?<=加上|添加|增加|显示|标出|标注|标上|带上|取消|去掉|去除|删除|删掉|关闭|关掉|撤销|隐藏|[不别]做)|(?<=[不别]进行|[不别][要用]做)|(?<=[不别][要用]进行|不需要做))统计(?:结果|信息|标记|标注)?(?=\s*(?:$|[,，。;；并和及]))"
     r"|post[- ]?hoc|星号|星标|brackets?|compare (?:the )?groups?|group comparisons?"
 )
 _POINTS = r"(?:individual\s*)?(?:data\s*)?(?:points?|dots?|markers?)(?![a-z])|散点|数据点"
@@ -33,8 +36,57 @@ _ERRORS = {
     "sem": word(r"sem|s\.e\.m\.|standard errors?") + "|标准误",
 }
 
+# The same kinds as a column or a sentence may call them: "SE", "CI", "weight_sd".
+_KINDS = {
+    "SEM": r"s\.?e\.?(?:m\.?)?|std[\s_.-]*err(?:or)?s?|standard\s+errors?(?:\s+of\s+the\s+mean)?|标准误差?",
+    "SD": r"s\.?d\.?|std(?:\.|[\s_.-]*dev(?:iation)?s?)?|stdev|standard\s+deviations?|标准偏?差",
+    "95% CI": r"(?:95\s*%?\s*)?(?:ci|confidence\s+(?:interval|limit)s?)(?:\s*95)?|(?:95\s*%\s*)?置信区间",
+}
+_BARS = r"(?:error\s*-?\s*bars?|误差[棒线条]|±|\+/-)"
+_BEHIND_BARS = (
+    r"(?:\s*(?:[:：=(（]|[,，](?=\s*\S+\s*(?:$|[,，。;；\n]))|(?:should|must|to|be|is|are|as|with|of|using|use|by|from|shows?|showing|displays?|represent(?:s|ing)?|based\s+on|the|an?|type|kind|set)(?![a-z])"
+    r"|改成|改为|改用|换成|换为|换用|设为|设成|设置为|使用|采用|显示|表示|代表|来自|选用|选择|类型|[的用是为取选成到以按]))*\s*"
+)
+_BEFORE_BARS = r"(?:\s*(?:(?:as|for|the|columns?|values?)(?![a-z])|作为|当作|用作|用来|绘制|显示|[的做作为当来画成列值]))*\s*"
+
 
 # --------------------------------------------------------------- which settings
+def error_kind(name: str) -> str | None:
+    """The kind of error bars a column is named after: "SD" for "SD", "weight_sd" and 标准差."""
+    plain = str(name).replace("_", " ")
+    return next((kind for kind, words in _KINDS.items() if has(rf"(?<![a-z0-9])(?:{words})(?![a-z0-9])", plain)), None)
+
+
+def name_error_bars(req: Request, current: dict) -> None:
+    """Write out the kind of error bars: "SD" next to "error bars" is one, even if a column has that name. Of "from SEM to SD" only the new one stays."""
+    if current.get("kind") == "forest" or has(rf"(?<![a-z])forest|森林图|{TOPICS['forest']}", req.said):
+        return  # there the columns of an interval are what is drawn
+    columns = {chr(_FIRST + i): kind for i, name in enumerate(req.names) if (kind := error_kind(name))}
+    written = rf"(?<![a-z0-9])(?:{'|'.join(_KINDS.values())})(?![a-z0-9])"
+    either = rf"(?:[{''.join(columns)}]|{written})" if columns else written
+
+    def kind(said: str) -> str:
+        return f" {columns.get(said) or error_kind(said)} "
+
+    def new(m: re.Match) -> str:
+        old, new = (m[part] or m[f"{part}2"] or m[f"{part}3"] for part in ("old", "new"))
+        if {old, new} <= set(columns) and not has(_BARS, m.string):
+            return m.group()  # one column takes the place of another
+        return f"{' error bars ' if has(_BARS, m.group()) else ''}{kind(new)}"
+
+    text = req.marked
+    clauses = re.split(r"([;；。\n])", text)
+    turned = rf"(?:from\s+|[从由])?(?:the\s+)?(?P<old>{either})(?:\s*的?\s*{_BARS})?\s*(?:(?:in)?to(?![a-z])|改成|改为|改用|替?换成|替?换为|换用|变成|变为|→|->|到)\s*(?:the\s+|an?\s+)?(?P<new>{either})"
+    swapped = rf"(?<![a-z])(?:replace|swap|substitute|exchange)\s+(?:the\s+)?(?P<old2>{either})(?:\s*{_BARS})?\s+(?:with|by|for)\s+(?P<new2>{either})"
+    swapped += rf"|[用以拿]\s*(?P<new3>{either})\s*(?:的?\s*{_BARS})?\s*来?\s*(?:代替|替代|取代|替换|替掉|换掉)\s*(?P<old3>{either})"  # 用标准误代替标准差
+    for i, clause in enumerate(clauses):
+        clause = re.sub(rf"{swapped}|{turned}", new, clause, flags=re.IGNORECASE)
+        clause = re.sub(rf"({_BARS}{_BEHIND_BARS})({either})", lambda m: m[1] + kind(m[2]), clause, flags=re.IGNORECASE)
+        clauses[i] = re.sub(rf"({either})(?={_BEFORE_BARS}{_BARS})", lambda m: kind(m[1]), clause, flags=re.IGNORECASE)
+    if (changed := "".join(clauses)) != text:
+        req.settle(changed)
+
+
 def _scales(kind: str, req: Request) -> dict[str, bool]:
     out: dict[str, bool] = {}
     for clause in req.clauses:
@@ -64,6 +116,20 @@ def error_bars(req: Request, now: str | None) -> tuple[bool, str | None]:
             return True, name
     shown = req.wants("|".join([_ERROR_BAR, *_ERRORS.values()]))
     return shown is not None, (now or "sem") if shown else None
+
+
+def no_error_bars(req: Request, spec: dict, columns: list[dict]) -> list[str]:
+    """Why error bars that were asked for are not there: every bar or point is a single row, and the column with their lengths cannot be used."""
+    x = next((c for c in columns if c["name"] == spec.get("x")), None)
+    if not x or spec.get("kind") not in ("bar", "line") or not 0 < int(x.get("rows") or 0) <= int(x.get("unique") or 0):
+        return []
+    asked = {"sd": "SD", "sem": "SEM", "ci95": "95% CI"}.get(str(spec.get("error")))
+    plain = not any(has(words, req.said) for words in _ERRORS.values())  # "add error bars" asks for any kind
+    column = next((c["name"] for c in columns if (kind := error_kind(c["name"])) and (plain or kind == asked) and c.get("type") == "number" and spec.get("y") != [c["name"]]), None)
+    notes = [f"offline demo: error bars are calculated from several rows and cannot be taken from a column, so '{column}' was not used for them."] if column else []
+    if spec["kind"] == "line" or asked == "SEM":  # bars with another kind say so themselves, because nobody gets that kind unasked
+        notes.append(f"offline demo: no error bars, because each {'point' if spec['kind'] == 'line' else 'bar'} is a single value.")
+    return notes
 
 
 def look(req: Request, current: dict) -> dict[str, Any]:
@@ -117,7 +183,7 @@ def wanted(kind: str, req: Request, current: dict) -> dict[str, Any]:
         if asked:
             out["error"] = error
         out["stats"] = req.wants(_STATS)
-        ask = r"(?:(?<![a-z])(?:show|add|with|and|plus|display|overlay|as|include)(?![a-z])|显示|加上?|添加|叠加|画[出上]|标[出上注明]).{0,10}?"
+        ask = r"(?:(?<![a-z])(?:show|add|with|and|plus|display|overlay|as|include)(?![a-z])|显示|加上?|添加|(?<!堆)叠[加上]?|画[出上]|标[出上注明]).{0,10}?"
         if kind in _USES["points"]:
             out["points"] = req.wants(_POINTS, ask)
         if req.wants(r"non-?\s?param\w*|mann(?:[\s-]*whitney)?|wilcoxon|kruskal(?:[\s-]*wallis)?|非参数|秩和"):

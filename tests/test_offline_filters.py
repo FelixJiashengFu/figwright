@@ -70,6 +70,32 @@ def test_rows_are_chosen_by_the_values_of_the_table(table, spec, sentence, rules
     assert changes(table, spec, sentence) == {"filters": rules}
 
 
+@pytest.mark.parametrize(("sentence", "rules"), [
+    ("只看对照组和高剂量组两组", [keep("组别", "对照组", "高剂量组")]), ("只看对照组和高剂量组两个组", [keep("组别", "对照组", "高剂量组")]), ("只看对照组和高剂量组这两组", [keep("组别", "对照组", "高剂量组")]),
+    ("只画对照和高剂量两组", [keep("组别", "对照组", "高剂量组")]), ("只看对照组、低剂量组、高剂量组三组", [keep("组别", "对照组", "低剂量组", "高剂量组")]), ("去掉对照组和高剂量组两组", [drop("组别", "对照组", "高剂量组")]),
+    ("只看对照组与高剂量组的比较", [keep("组别", "对照组", "高剂量组")]), ("只看对照组和高剂量组之间的对比", [keep("组别", "对照组", "高剂量组")]), ("只看对照组和高剂量组两组的体重", [keep("组别", "对照组", "高剂量组")]),
+    ("只看对照组和高剂量组两组的平均体重", [keep("组别", "对照组", "高剂量组")]), ("只看对照组和高剂量组两个组的数据", [keep("组别", "对照组", "高剂量组")]),
+])
+def test_the_number_of_groups_is_no_part_of_the_last_one(sentence, rules):
+    assert changes("mice", WEIGHT, sentence) == {"filters": rules}
+
+
+def test_the_number_of_groups_before_what_is_asked_of_them():
+    for sentence in ("只看对照组和高剂量组两组的显著性", "只看对照组和高剂量组两组的统计学差异", "只看对照组、高剂量组这两组的显著性差异"):
+        assert changes("mice", WEIGHT, sentence) == {"filters": [keep("组别", "对照组", "高剂量组")], "stats": True}
+
+
+def test_the_number_of_groups_after_names_in_letters():
+    assert changes("lab", BARS, "只看 Control 和 High 两组") == changes("lab", BARS, "只看 Control 与 High 的比较") == {"filters": [keep("treatment", "Control", "High")]}
+
+
+@pytest.mark.parametrize(("sentence", "expected"), [
+    ("everything except Low", {"filters": [drop("treatment", "Low")]}), ("run ANOVA", {"stats": True}), ("画 viability 的柱状图，叠加数据点", {"y": ["viability"]}), ("画 viability 的柱状图，叠上散点", {"y": ["viability"]}),
+])
+def test_filler_words_need_no_note(sentence, expected):
+    assert changes("lab", BARS, sentence) == expected
+
+
 @pytest.mark.parametrize(("table", "spec", "sentence", "expected"), [
     ("dose", DOSES, "show only the mean ± SD", {"error": "sd"}),
     ("lab", BARS, "去掉误差线", {"error": None}),

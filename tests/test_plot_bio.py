@@ -8,7 +8,7 @@ import re
 import pandas as pd
 import pytest
 
-from figwright import offline, plot
+from figwright import offline, plot, plot_start
 from figwright.examples import TEMPLATE_FORMS
 from test_biostats import PLACEBO, RYEGRASS, SIX_MP
 
@@ -57,6 +57,71 @@ def test_event_codings_give_the_same_curve(event, censored):
     assert info["analysis"]["logrank"]["chi2"] == pytest.approx(16.793, abs=1e-3)
 
 
+def chosen(table: pd.DataFrame) -> tuple:
+    spec = plot.normalize_spec({"kind": "survival"}, table)
+    return spec["x"], spec["y"][0], spec["group"]
+
+
+@pytest.mark.parametrize("cause", ["死因", "Reason for death", "Site of relapse group", "Salvage treatment"])
+def test_a_column_for_the_dead_only_is_not_the_group(cause):
+    table = survival_table()
+    table[cause] = ["ab"[i % 2] if dead else None for i, dead in enumerate(table["relapse"])]
+    table = table[["weeks", "relapse", cause, "arm"]]
+    assert chosen(table) == ("weeks", "relapse", "arm")
+    assert chosen(table.drop(columns="arm").assign(sex=["F", "M"] * 21)) == ("weeks", "relapse", "sex")
+    assert plot.normalize_spec({"kind": "survival", "group": cause}, table)["group"] == cause, "unless somebody chooses it"
+
+
+def test_a_group_that_only_the_events_have_is_mentioned():
+    table = survival_table()
+    table["arm"] = table["arm"].where(table["relapse"] == 1)
+    _, info = plot.render_plot(table, {"kind": "survival"})
+    assert info["spec"]["group"] is None and [g["n"] for g in info["analysis"]["groups"]] == [42]
+    assert "'arm' is empty for (nearly) all censored rows, so all rows were drawn as one curve; if its cells were merged" in " | ".join(info["notes"])
+
+
+@pytest.mark.parametrize("name", ["diag.time", "diag_time", "DiagTime", "dx_time"])
+def test_the_time_since_the_diagnosis_is_not_the_follow_up(name):
+    table = survival_table()[["relapse", "arm", "weeks"]]
+    table.insert(0, name, range(1, 43))
+    assert chosen(table.rename(columns={"weeks": "stime"})) == ("stime", "relapse", "arm")
+    assert chosen(table.rename(columns={"weeks": "Months from diagnosis"})) == ("Months from diagnosis", "relapse", "arm")
+
+
+@pytest.mark.parametrize("name", [
+    "Overall survival from initial diagnosis (months)", "OS since first diagnosis (months)", "Time from initial diagnosis (months)", "Survival from the diagnosis (months)", "Survival post-diagnosis (months)", "Diagnosis-to-death interval (days)",
+    "Time between diagnosis and death (days)", "OS_dx", "DxToDeath_days", "Time_from_initial_dx", "确诊后生存时间（月）", "确诊至死亡时间（天）", "诊断后随访时间",
+])
+def test_a_time_that_runs_from_the_diagnosis_is_the_follow_up(name):
+    table = survival_table().rename(columns={"weeks": name, "relapse": "Death"})
+    assert chosen(table) == (name, "Death", "arm")
+    if "OS" in name or "survival" in name.lower():
+        table.insert(0, "PFS (months)", (table[name] / 2 + 0.1).round(1))
+        assert chosen(table) == (name, "Death", "arm"), "and not the time of another end point"
+        assert plot_start.start(table) == {"kind": "survival", "columns": [name, "Death", "arm"]}
+
+
+@pytest.mark.parametrize("name", ["Time to diagnosis (months)", "Time from first symptom to diagnosis (months)", "Diagnosis time", "Interval diagnosis-treatment (months)", "诊断时间（月）", "确诊时间"])
+def test_a_time_that_ends_with_the_diagnosis_is_not(name):
+    table = survival_table()[["relapse", "arm", "weeks"]].rename(columns={"weeks": name})
+    with pytest.raises(plot.PlotError, match="No numeric column is named like a follow-up time"):
+        chosen(table)
+
+
+def test_one_animal_without_a_group_does_not_hide_the_groups():
+    table = pd.DataFrame({"Mouse": range(1, 13), "Group": ["Vehicle"] * 6 + ["Drug"] * 5 + [None], "Day": [10, 12, 14, 15, 17, 20, 21, 24, 26, 30, 33, 40], "Death": [1] * 11 + [0]})
+    assert plot_start.start(table) == {"kind": "survival", "columns": ["Day", "Death", "Group"]}
+    _, info = plot.render_plot(table, {"kind": "survival"})
+    assert [g["median"] for g in info["analysis"]["groups"]] == [14.5, 26] and "1 row(s) without a time, an event status or a group were left out" in info["notes"]
+
+
+def test_an_arm_in_numbers_has_several_patients_in_each():
+    table = survival_table()
+    assert chosen(table.assign(arm=[1] * 21 + [2] * 21))[2] == "arm"
+    few = table.iloc[:9].assign(arm=[1.2, 3.4, 1.2, 2.2, 5.1, 4.4, 3.4, 2.0, 1.9]).rename(columns={"arm": "drug"})
+    assert chosen(few)[2] is None, "levels of a drug that were measured"
+
+
 def test_the_event_value_can_be_chosen():
     table = survival_table()
     table["censored"] = 1 - table.pop("relapse")
@@ -102,6 +167,19 @@ def test_an_undetermined_ec50_is_not_printed():
 def test_dose_response_needs_real_doses():
     with pytest.raises(plot.PlotError, match="Log-transformed"):
         plot.render_plot(pd.DataFrame({"dose": [-2, -1, 0, 1, 2], "y": [1, 2, 3, 4, 5]}), {"kind": "dose"})
+
+
+def test_rows_below_a_merged_compound_are_named_as_the_reason():
+    doses, falling = [0, 1, 10, 100, 1000, 10000], [100, 97, 80, 45, 12, 4]
+    table = pd.DataFrame({"Compound": ["Gefitinib", *[None] * 5, "Erlotinib", *[None] * 5], "Dose (nM)": doses * 2, "Viability (%)": falling * 2})
+    with pytest.raises(plot.PlotError, match=re.escape("at least one dose above zero, but the 10 row(s) with such a dose and a response have no entry in 'Compound'; if its cells were merged over several rows, write the entry in each row.")):
+        plot.render_plot(table, {"kind": "dose"})
+    _, info = plot.render_plot(table[table["Dose (nM)"] > 0].assign(Compound=["Gefitinib", *[None] * 4, "Erlotinib", *[None] * 4]), {"kind": "dose"})
+    assert any(n.startswith("most rows have no entry in 'Compound'; if its cells were merged") for n in info["notes"])
+    with pytest.raises(plot.PlotError, match=re.escape("a response beside the doses above zero, and none of these 10 row(s) has one")):
+        plot.render_plot(table.assign(Compound="Gefitinib", **{"Viability (%)": [100, *[None] * 5] * 2}), {"kind": "dose", "x": "Dose (nM)", "y": ["Viability (%)"]})
+    with pytest.raises(plot.PlotError, match=r"needs at least one dose above zero\.$"):
+        plot.render_plot(table.assign(Compound="Gefitinib", **{"Dose (nM)": 0}), {"kind": "dose", "x": "Dose (nM)", "y": ["Viability (%)"]})
 
 
 # -------------------------------------------------------------------------- forest

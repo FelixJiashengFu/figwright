@@ -174,10 +174,10 @@ def test_grouped_by_one_and_split_by_the_other(sentence):
     assert new("lab", sentence) == (("violin", "treatment", ["expression"], "batch", None), [])
 
 
-@pytest.mark.parametrize("sentence", ["control group viability over time", "the Control group viability"])
-def test_the_word_group_before_a_measurement_is_no_group(sentence):
-    (_, _, y, group, _), notes = new("lab", sentence)
-    assert (y, group) == (["viability"], None) and "nothing was done with" in notes[0]
+@pytest.mark.parametrize(("sentence", "expected"), [("control group viability over time", "treatment"), ("the Control group viability", None)])
+def test_the_word_group_before_a_measurement_is_no_group(sentence, expected):
+    (_, _, y, group, _), notes = new("lab", sentence)  # a line over time gets the treatments with or without that word
+    assert (y, group) == (["viability"], expected) and "nothing was done with" in notes[0]
 
 
 def test_a_group_column_that_is_named():

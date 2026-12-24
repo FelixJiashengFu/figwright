@@ -4,21 +4,26 @@ from __future__ import annotations
 
 import re
 
-from .plot_bio_columns import first_named, not_numbers, reads_like_numbers, says, tag, words
+from .plot_bio_columns import _plain, not_numbers, reads_like_numbers, says, tag, words
 from .plot_filters import PlotError
 
 _BOUND = r"(?:(?:hr|or|rr|est|ci|95 ?%? ?ci|ci ?95|95) ?)*(?:{})(?: ?(?:95|ci|cl|bound|limit|\d))*"
-LOWER = words(_BOUND.format("lower|low|lo|lcl|lci|ll|lb|cil"), r"(?<![\d.])2\.5 ?%|下限|下界| l$")
-UPPER = words(_BOUND.format("upper|upp|high|hi|ucl|uci|ul|ub|ciu|cih"), r"97\.5 ?%|上限|上界| u$")
+# 'CI start' in RevMan, 'L95', 'l-95% CI' and 'Q2.5' in brms, 'LLCI' in PROCESS, 'X2.5..' in a data frame of R, '[0.025' in statsmodels, '[95% conf.' and 'interval]' in Stata.
+LOWER = words(_BOUND.format("lower|lwr|low|lo|lcl|lci|llci|ll|lb|cil|ci (?:start|from|min)|l(?=[ -]?9[059](?!\\d))"),
+              r"(?<![\d.])2\.5 ?%|(?<![a-z])(?:q|x|ci[ _]?)(?:0?\.025|2\.5)(?!\d)|^q5$|^\[\d\d% conf|^[\[(]?0?\.0(?:05|25|5)[\])]?$|下限|下界| l$")
+UPPER = words(_BOUND.format("upper|upr|upp|high|hi|ucl|uci|ulci|ul|ub|ciu|cih|ci (?:end|to|max)|u(?=[ -]?9[059](?!\\d))"),
+              r"97\.5 ?%|(?<![a-z])(?:q|x|ci[ _]?)(?:0?\.975|97\.5)(?!\d)|^q95$|^interval\]$|^[\[(]?0?\.9(?:95|75|5)[\])]?$|上限|上界| u$")
 _LOGGED = re.compile(r"(?<![a-z])(?:log|ln)|对数")
 RATIO = words(r"(?:a|adj|m|mv|uv|c|s|i)?(?:or|rr|hr)|smr|odds|hazards?|(?:risk|rate|odds|hazard|response) ratio|relative risk|ratio",
               "比值比|优势比|风险比|危险比|危害比|率比|相对危险|相对风险|比值")
-EFFECT = words(r"est\w*|effect\w*|smd|wmd|md|rd|diff\w*|mean diff\w*|beta|b|coef\w*|hedges g|cohens? d|g", "效应|估计|均数差|均值差|差值|系数")
+_MEASURES = r"effect\w*|smd|wmd|md|rd|diff\w*|mean diff\w*|beta|b(?!\d)|coef\w*|hedges?['’]?s? ?g|cohen['’]?s? ?d|^g(?!\d)", "效应|均数差|均值差|差值|系数"
+MEASURE = words(*_MEASURES)  # an estimate says less: roofs and budgets have one as well. Nor is 'Vitamin B12' a coefficient
+EFFECT = words(rf"est\w*|{_MEASURES[0]}", f"估计|{_MEASURES[1]}")
 _NOT_AN_EFFECT = words(r"id|no|year|n|n\d|total|events?|cases?|weights?|p|p ?-?val\w*|se|sd|follow ?-?up|age", "年份|编号|序号|例数|样本量|权重|标准误|总数|年龄")
-_STUDIES = words(r"stud(?:y|ies)|trials?|authors?|subgroups?|variables?|factors?", "研究|试验|作者|亚组|变量|因素")
+STUDIES = words(r"stud(?:y|ies)|trials?|authors?|subgroups?|variables?|factors?", "研究|试验|作者|亚组|变量|因素")
 
 # '90% CI lower', 'CI90 low', 'L95', 'Upper (90)', '2.5 %' and 'q95' name a level. The 67 in 'Ki67 lower' and the 60 in 'Month 60 lower' do not.
-_PERCENT = re.compile(r"(?<!\d)(?<!\d\.)(\d{1,2}(?:\.\d+)?|0?\.\d+)(?![\d.]|\.\d)")
+_PERCENT = re.compile(r"(?<!\d)(?<!\d\.)(\d{1,2}(?:\.\d+)?|0?\.\d+)(?!\d|\.\d)")
 _LEVEL_AFTER = re.compile(r"[ _.)）\]]*(?:%|pct|per ?cent|ci|cl|conf|cred|置信|可信|(?<=^\d\d)[ _.]?(?:low|upp))")
 _LEVEL_BEFORE = re.compile(r"(?:(?<![a-z])(?:ci|cl|lower|upper|low|high|lo|hi|lcl|ucl|lci|uci|ll|ul|lb|ub|l|u|q|p|x|limit|bound|conf|level)|[限界])[ _.(（\[]*$")
 
@@ -33,7 +38,8 @@ def _percents(name: str) -> set[float]:
     for m in _PERCENT.finditer(plain):
         after = _LEVEL_AFTER.match(plain, m.end())
         before = plain[: m.start()]
-        if _LEVEL_BEFORE.search(before) or (after and not before[-1:].isalpha()):
+        alone = float(m[1]) < 1 and re.fullmatch(r"[\[(]?", before) and re.fullmatch(r"[\])]?", plain[m.end():])  # '[0.025'
+        if alone or _LEVEL_BEFORE.search(before) or (after and not before[-1:].isalpha()):
             share = float(m[1]) < 1 and not (after and after[0].endswith("%"))  # 0.95 is 95%, but 0.5% is half a percent
             found.add(round(float(m[1]) * (100 if share else 1), 4))
     return found
@@ -90,4 +96,8 @@ def forest_columns(df, x: str | None, ys: list[str], numeric: list[str], text: l
             raise not_numbers(df, spoilt, "estimate or a limit")
         raise PlotError("A forest plot needs three numeric columns: the estimate and its lower and upper confidence limits.")
     confidence(*ys[1:])
-    return (x or first_named(text, _STUDIES) or (text[0] if text else None)), ys
+    # RevMan has an empty 'Subgroup' before 'Study', and in the subgroups of one trial the study is always the same.
+    varied = [c for c in text if df[c].nunique() > 1] or text
+    named = [c for c in varied if says(STUDIES, c)]
+    whole = [c for c in named if STUDIES.fullmatch(_plain(c))]  # 'Study notes' and 'Trial registration' say more about a study
+    return x or max(whole, key=lambda c: df[c].nunique(), default=next(iter(named or varied), None)), ys

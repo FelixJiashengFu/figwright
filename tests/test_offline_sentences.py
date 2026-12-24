@@ -201,7 +201,7 @@ def test_a_column_of_survival_times_with_events_is_no_box_plot():
     ("lab", "show viability by treatment with 95% CI", ("bar", "treatment", ["viability"], None, "ci95")),
     ("mice", "体重按组别，误差线用标准差", ("bar", "组别", ["体重"], None, "sd")),
     ("mice", "各组体重均值加误差棒", ("bar", "组别", ["体重"], None, "sem")),
-    ("lab", "expression over time with SD", ("line", "time", ["expression"], None, "sd")),
+    ("lab", "expression over time with SD", ("line", "time", ["expression"], "treatment", "sd")),
 ])
 def test_error_bars_choose_a_chart_that_has_them(table, sentence, expected):
     assert new_chart(table, sentence, "error") == expected
@@ -233,6 +233,24 @@ def test_stats_are_switched_on_and_off(sentence, after):
         before, chart, notes = draw(TABLES["lab"], sentence, {**BARS, "stats": start})
         assert bool(chart["stats"]) is after
         assert (before == chart) == bool(notes) == (start is after)
+
+
+@pytest.mark.parametrize("sentence", [
+    "统计各组体重", "按组别统计平均体重，画柱状图", "各组体重统计", "统计一下各组的体重", "统计各组的平均体重",
+    "对各组体重进行统计，画柱状图", "按组别做统计，画体重的柱状图", "对体重进行统计",
+])
+def test_to_summarise_is_no_test(sentence):
+    _, chart, notes = draw(TABLES["mice"], sentence, {**WEIGHT, "y": ["血糖"]})
+    assert (chart["kind"], chart["y"], chart["stats"], notes) == ("bar", ["体重"], False, [])
+
+
+@pytest.mark.parametrize(("sentence", "after"), [
+    ("统计检验", True), ("对各组体重做统计检验", True), ("各组有没有统计学差异", True), ("标出统计学意义", True), ("标出显著性", True), ("做统计分析", True), ("加上统计标记", True), ("组间统计比较", True),
+    ("加统计", True), ("加上统计", True), ("显示统计结果", True), ("进行统计分析", True), ("进行统计检验", True), ("进行统计学分析", True),
+    ("不要统计", False), ("不做统计", False), ("不进行统计", False), ("不进行统计检验", False), ("去掉统计学差异", False),
+])
+def test_a_test_is_asked_for_in_chinese(sentence, after):
+    assert changes("mice", {**WEIGHT, "stats": not after}, sentence) == {"stats": after}
 
 
 @pytest.mark.parametrize("sentence", [
@@ -297,12 +315,12 @@ def test_another_kind_of_chart_keeps_the_measurement_that_is_shown():
 
 
 @pytest.mark.parametrize(("table", "sentence", "expected"), [
-    ("lab", "time course of viability", ("line", "time", ["viability"], None)),
+    ("lab", "time course of viability", ("line", "time", ["viability"], "treatment")),
     ("lab", "time course of expression for each treatment", ("line", "time", ["expression"], "treatment")),
     ("lab", "viability over time by treatment", ("line", "time", ["viability"], "treatment")),
-    ("lab", "time series of viability", ("line", "time", ["viability"], None)),
-    ("lab", "line chart of viability vs time", ("line", "time", ["viability"], None)),
-    ("mice", "体重的时间进程", ("line", "天数", ["体重"], None)),
+    ("lab", "time series of viability", ("line", "time", ["viability"], "treatment")),
+    ("lab", "line chart of viability vs time", ("line", "time", ["viability"], "treatment")),
+    ("mice", "体重的时间进程", ("line", "天数", ["体重"], "组别")),
     ("mice", "各组别体重随时间变化", ("line", "天数", ["体重"], "组别")),
 ])
 def test_a_time_course_is_a_line_along_the_time(table, sentence, expected):

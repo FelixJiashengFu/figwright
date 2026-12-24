@@ -8,11 +8,11 @@ import { chooseStyle, styleButton } from './styles.js';
 import { setupCaption, showCaption } from './chart-caption.js';
 import { chartToCanvas } from './chart-to-canvas.js';
 import { restoreChartProject, setupChartProject } from './chart-project.js';
-import { say } from './notes.js';
+import { say, sayAll } from './notes.js';
 import { defaultFilterRule, filterControls } from './plot-filters.js';
 import { hasOwnFields, kindPatch, ownFields } from './plot-kinds.js';
 import { isIdColumn, kindColumns, startChart, startNote } from './plot-start.js';
-import { chartSummary, drawStats, emptyStats } from './plot-stats.js';
+import { chartSummary, drawStats, emptyStats, notesOf } from './plot-stats.js';
 import { publicationControls } from './plot-print.js';
 import { reveal } from './panes.js';
 import { getLang, name } from './i18n.js';
@@ -57,6 +57,8 @@ function showTable() {
       source ? el('a', { text, href: source, target: '_blank', rel: 'noopener noreferrer' }) : text,
     ]));
   }
+  // How the table was read is said beside it: a comma read the wrong way changes every number.
+  for (const text of sayAll(out.notes)) metaParts.push(el('p', { class: 'note', text }));
   metaHost.replaceChildren(...metaParts);
   const sheetSel = document.getElementById('sheet');
   sheetSel.classList.toggle('hidden', out.sheets.length < 2);
@@ -306,7 +308,7 @@ export async function render() {
     plot.lastError = null;
     chart.innerHTML = out.svg;
     labelChartSvg(out);
-    showCaption(out.caption[getLang()]);
+    showCaption(out.caption[getLang()], notesOf(out, plot.table.notes).length);
     drawSpec();
     drawStats(out, plot.table.notes);
     syncActions(true);
@@ -630,7 +632,7 @@ export function setupPlot() {
     const { shown } = plot;
     if (shown) {
       labelChartSvg(shown);
-      showCaption(shown.caption[getLang()]);
+      showCaption(shown.caption[getLang()], notesOf(shown, plot.table.notes).length);
       drawStats(shown, plot.table.notes);
       return;
     }

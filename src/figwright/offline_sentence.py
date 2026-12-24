@@ -62,7 +62,7 @@ _AWAY = "去掉|去除|剔除|拿掉|隐藏|删掉|删除|移除|关掉|关闭|�
 _NO = (
     r"(?:(?<![a-z])(?:no|not|without|remove|hide|drop|delete|omit|disable|don['’]?t|undo|cancel|revert(?!\s+to)|clear(?=\s+(?:the|all|any)\b)"
     r"|get\s+rid\s+of|(?:turn|switch|take)\s+(?:off|away|out))(?![a-z])(?:\s+(?:show|use|add|draw|plot|include)(?![a-z]))?"
-    rf"|(?:{_AWAY}|不用|不需要|不再|(?<![组性类级区分特差个])别|不(?=[显画加做分]))(?:再)?(?:显示|使用|用|加|画|做)?)"
+    rf"|(?:{_AWAY}|不用|不需要|不再|(?<![组性类级区分特差个])别|不(?=[显画加做分]|进行))(?:再)?(?:显示|使用|用|加|画|做)?)"
 )
 # "log axis off" and "stats: no", but not "log axis and grid off", which leaves the axis alone.
 _OFF = (

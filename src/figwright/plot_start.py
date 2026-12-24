@@ -21,13 +21,15 @@ from .plot_bio_columns import (
     says,
     survival_columns,
     time_rank,
+    without_na,
     words,
 )
-from .plot_bio_time import other_time
+from .plot_bio_time import follow_up, other_time
 from .plot_effect_columns import (
     _DOSE_WORD,
     _DOSES,
     _MEANS,
+    _PERCENT,
     _READINGS,
     _replicates,
     _responds,
@@ -36,15 +38,23 @@ from .plot_effect_columns import (
 )
 from .plot_filters import PlotError, is_number
 from .plot_forest import MAX_STUDIES
-from .plot_forest_columns import EFFECT, LOWER, RATIO, UPPER, forest_columns
+from .plot_forest_columns import EFFECT, LOWER, MEASURE, RATIO, STUDIES, UPPER, forest_columns
 from .plot_units import refuse_mixed_units
 
 _ENOUGH = 300  # columns; only a wider table is cut down to those with a telling name
 _VITAL = words(r"surviv\w*|alive|vital", "存活|生存|健在|在世")
-_BOUNDS = words(r"lower|upper|lcl|ucl|lci|uci|ll|ul|lb|ub|cil|ciu|ci|conf\w*|limits?|bounds?|95", "下限|上限|下界|上界|置信|可信|%")
-_CONFIDENCE = words(r"lcl|ucl|lci|uci|cil|ciu|ci|conf\w*|95", "置信|可信|97[.]5|2[.]5")
+_BOUNDS = words(r"lower|upper|lwr|upr|lcl|ucl|ll|ul|lb|ub|limits?|bounds?", "下限|上限|下界|上界|%")
+_CONFIDENCE = words(r"lci|uci|llci|ulci|cil|ciu|cih|ci|(?:lower|upper) cl|conf\w*|cred\w*|[lu]?95", r"置信|可信|(?<![\d.])(?:97|2)\.5 ?%|^[\[(]?0?\.(?:025|975)[\])]?$")  # a control chart has an LCL and a UCL as well
 _JUST_LOW_OR_HIGH = re.compile(r"(?:(?:[ah]?hr|a?or|a?rr|smd|md|est(?:imate)?|effect) )?(?:low|lo|high|hi|l|u)")
-_CENTRE = words(r"means?|median|rate|proportion|prevalence|incidence", "均值|平均|中位|率|比例")
+# 'Debt ratio' and 'Price difference' have a low and a high too. The word before it has to say that a ratio or a difference compares groups, if no column names studies.
+_OF_ANYTHING = re.compile(r"(?<![a-z/])(?!(?:means?|medians?|risks?|rates?|hazards?|odds|prevalence|incidence|mortality|response|std|standardi[sz]ed|weighted|adjusted|pooled|treatment|group|percent)(?![a-z]))"
+                          r"[a-z/]+ (?:ratios?|diff\w*)(?![a-z])")
+# A calibration line and the kinetics of an enzyme have a concentration too, but no IC50. 'Inhibition rate' and '% uptake' are responses.
+_KINETICS = words(r"peak ?(?:areas?|heights?)|area (?:ratio|counts?)|^areas?$|velocit\w*|v ?(?:[0₀i]|max|obs)|^v(?=$| ?[(\[])|k ?obs",
+                  "峰面积|峰高|(?<!生长)(?<!增殖)(?<!增长)速率|初速|速度")
+_RATES = words("rates?|uptake", "摄取")
+_SUBSTRATE = words(r"substrates?|^\[s\]|^s(?=\s*(?:$|[(（\[,/]|[munpµμ]?m(?:ol)?(?![a-z])))", "底物")  # but not 'S1P' and 'S-ketamine'
+_STANDARD = words(r"standards?(?! dev| err)|calib\w*", "标准(?!差|误|化)|标样|标品|校准")
 _CLOCK = words(r"time(?: ?points?)?|hours?|hrs?|h|days?|weeks?|months?|visit|cycle", "时间|时点|小时|天数|周数|月数|第.天|访视")
 
 
@@ -76,21 +86,35 @@ def _survival(df, numeric: list[str]) -> list[str | None]:
         return []
     if time_rank(x) not in (0, 1) and not end_points(x) & happened:
         return []  # any 'duration' or 'days' could be the length of something else
+    rest = other_time(df, x, y, group, found["coding"], numeric)
+    if found.get("sparse") or not _mostly(df, follow_up(df, x, rest), cell_text(df[y]), group=group):
+        return []
     refuse_mixed_units(df, "survival")
-    return [x, other_time(df, x, y, group, found["coding"], numeric), y, group]
+    return [x, rest, y, group]
+
+
+def _mostly(df, *parts, group: str | None = None) -> bool:
+    """Whether at least half of the rows can be drawn. The compound of a merged cell stands in its first row only, and the others would be left out."""
+    drawn = without_na(df[group]).notna() if group else df.notna().any(axis=1)
+    for part in parts:
+        drawn &= part.notna()
+    return 2 * int(drawn.sum()) >= len(df)
 
 
 def _forest(df, numeric: list[str]) -> list[str]:
     if not any(says(LOWER, c) for c in numeric):
         return []
     estimate, low, high = forest_columns(df, None, [], numeric, [])[1]
-    effect = says(RATIO, estimate) or says(EFFECT, estimate)
-    limits = all(says(_BOUNDS, c) for c in (low, high)) and (effect or says(_CENTRE, estimate) or all(says(_CONFIDENCE, c) for c in (low, high)))
-    if not limits and not (effect and all(_JUST_LOW_OR_HIGH.fullmatch(_plain(c)) for c in (low, high))):
-        return []  # 'Control', 'Low' and 'High' are groups
+    limits = all(says(_BOUNDS, c) or says(_CONFIDENCE, c) or _JUST_LOW_OR_HIGH.fullmatch(_plain(c)) for c in (low, high))
+    effects = [c if any(says(STUDIES, name) for name in df.columns) else _OF_ANYTHING.sub(" ", _plain(c)) for c in (estimate, low, high)]
+    # 'Control', 'Low' and 'High' are groups. The estimate of a budget has a low and a high as well, and the mean of a control chart an LCL and a UCL.
+    if not (limits and (says(MEASURE, effects[0]) or any(says(RATIO, c) for c in effects) or any(says(_CONFIDENCE, c) for c in (low, high)))):
+        return []
     rows = df[[estimate, low, high]].dropna()
+    if rows[low].nunique() == rows[high].nunique() == 1 < rows[estimate].nunique():
+        return []  # one reference range for all the results of a laboratory
     inside = (rows[low] <= rows[estimate]) & (rows[estimate] <= rows[high])
-    return [estimate, low, high] if 0 < len(rows) <= MAX_STUDIES and inside.mean() >= 0.9 else []
+    return [estimate, low, high] if len(rows) <= MAX_STUDIES and _mostly(df, df[estimate], df[low], df[high]) and inside.mean() >= 0.9 else []
 
 
 def _dose(df, numeric: list[str]) -> list[str | None]:
@@ -105,10 +129,21 @@ def _dose(df, numeric: list[str]) -> list[str | None]:
     over = headings(df, x)
     if not (_responds(ys[0]) or says(_READINGS, ys[0]) or says(_MEANS, ys[0]) or _replicates(ys, over) or others == ys):
         return []
-    if not (says(_DOSE_WORD, x) or _set_by_hand(df[x])):
+    if not (says(_DOSE_WORD, x) or _set_by_hand(df[x])) or not _mostly(df, df[x], df[ys].mean(axis=1), group=group):
+        return []
+    called = {over.get(c, c) for c in ys}
+    if says(_SUBSTRATE, x) or any(says(_KINETICS, c) or (says(_RATES, c) and not _responds(c)) for c in called):
+        return []
+    if not says(_DOSE_WORD, x) and (any(says(_STANDARD, c) for c in (x, *called)) or (_straight(df[x], df[ys].mean(axis=1)) and not any(_PERCENT.search(c) for c in called))):
         return []
     refuse_mixed_units(df, "dose")
     return [x, *ys[:3], group]
+
+
+def _straight(dose, response) -> bool:
+    """Whether the readings rise in one line with the concentration, as those of a calibration do. Such a line has no EC50."""
+    means = response.groupby(dose).mean().dropna()
+    return len(means) > 2 and float(means.corr(means.index.to_series())) > 0.9975
 
 
 def _set_by_hand(series) -> bool:

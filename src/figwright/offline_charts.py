@@ -12,12 +12,12 @@ from typing import Any
 
 from .offline_columns import CATEGORIES, _by, columns_for, exchanges, left_out, related
 from .offline_filters import Found, merge_filters, parse_filters
-from .offline_groups import crowded, is_id, is_person, keep_apart, name_groups, other_chart, ranked, unnamed_note
+from .offline_groups import crowded, is_id, keep_apart, line_notes, name_groups, one_line_each, other_chart, ranked, unnamed_note
 from .offline_kinds import BIO, FLAT, is_condition, is_time, kind_of, number_columns, timeless
 from .offline_notes import fold_note, statistic_note
 from .offline_rest import leftovers, rest_notes
 from .offline_sentence import Request, has, read
-from .offline_settings import error_bars, label_column, left_out_notes, look, settings, wanted
+from .offline_settings import error_bars, label_column, left_out_notes, look, name_error_bars, no_error_bars, settings, wanted
 
 
 def _effects(names: list[str]) -> tuple[str | None, str | None]:
@@ -104,7 +104,7 @@ def plot_spec(prompt: str, columns: list[dict]) -> dict:
     return plot_edit(prompt, columns)
 
 
-def _new_kind(current: dict, fresh: dict, columns: list[dict], asked: dict, each: bool) -> dict:
+def _new_kind(current: dict, fresh: dict, columns: list[dict], asked: dict) -> dict:
     """Another kind of chart for the same data: the columns stay where they still make sense."""
     kind, was = fresh["kind"], current.get("kind")
     unique = {c["name"]: int(c.get("unique") or 0) for c in columns}
@@ -140,10 +140,6 @@ def _new_kind(current: dict, fresh: dict, columns: list[dict], asked: dict, each
         out["y"] = [c for c in (*drawn, *pool) if c != out["x"]][:1]
     if kind == "line":
         out["y"] = asked.get("y") or out["y"]
-        before = current.get("x")
-        # Bars over treatments become one line for each treatment, not the mean of them all.
-        if "x" in asked and was in FLAT and not out.get("group") and len(out["y"]) == 1 and before not in (*numbers, out["x"]) and 1 < unique.get(before, 0) <= 12 and (each or not any(c["name"] == before and is_id(c) for c in columns)):
-            out["group"] = before
     return out
 
 
@@ -180,13 +176,15 @@ def _choose(req: Request, swaps: list, columns: list[dict], current: dict, found
         kind = other_chart(req, columns)
     if not current:
         out = _new_spec(req, columns, kind, found)
+        one_line_each(req, out, current, out, found, columns)
         return out | _axis_titles(req, out) | look(req, {}) | req.labels
     was = current.get("kind")
     kind = kind or was
     label = label_column(req)
     alike = kind == was or {kind, was} <= {*FLAT, "line"}  # a column can take the place of another only where places mean the same
     asked = columns_for(kind, req, columns, current, label, swaps if alike else None)
-    out = current | asked if kind == was else _new_kind(current, _new_spec(req, columns, kind), columns, asked, any(map(is_person, req.unnamed)))
+    out = current | asked if kind == was else _new_kind(current, _new_spec(req, columns, kind), columns, asked)
+    one_line_each(req, out, current, asked, found, columns)
     chosen = settings(kind, req, current)
     out.update(chosen | look(req, current))
     if isinstance(out.get("guessed"), dict):  # what the sentence names is no longer a guess
@@ -213,6 +211,7 @@ def plot_edit(prompt: str, columns: list[dict], current: dict | None = None, *, 
     """
     current = current or {}
     req = read(prompt, columns)
+    name_error_bars(req, current)
     name_groups(req, columns, current)
     swaps = exchanges(req, fresh=not current)
     whole = req.marked
@@ -224,7 +223,8 @@ def plot_edit(prompt: str, columns: list[dict], current: dict | None = None, *, 
     out = _choose(req, swaps, columns, current, found)
     new_notes = [*statistic_note(req, out, columns, current), *fold_note(req, out)]
     if out.get("kind"):
-        new_notes += left_out_notes(out["kind"], wanted(out["kind"], req, current))
+        asked = wanted(out["kind"], req, current)
+        new_notes += [*left_out_notes(out["kind"], asked), *(no_error_bars(req, out, columns) if asked.get("error") else [])]
     if not current:  # a value may be in several columns, and the ones on the chart come first
         req.settle(whole)
         found = parse_filters(req, columns, out, thresholds=_CUT_OFFS if volcano else "")
@@ -233,7 +233,7 @@ def plot_edit(prompt: str, columns: list[dict], current: dict | None = None, *, 
     new_notes += [*crowded(req, out, found, columns, current, named), *keep_apart(out, found, columns, current, named)]
     if out.get("kind") not in BIO and not is_time(out.get("x")) and timeless(req, columns):
         new_notes.append("offline demo: nothing is drawn over time, because the table has no column of times, or only one time in it. If there is one under another name, write 'x axis' and its name.")
-    new_notes += [*unnamed_note(req, out, found, columns, current, named), *found.notes]
+    new_notes += [*(unnamed_note(req, out, found, columns, current, named) or line_notes(req, out, columns, current, named, found)), *found.notes]
     if found.rules or found.clear:
         out["filters"] = merge_filters([] if found.clear else current.get("filters") or [], found.rules or [])
     more = [c for c in req.added if current.get("kind") == out.get("kind") and c in (out.get("y") or []) and c not in (current.get("y") or [])]

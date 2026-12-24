@@ -90,6 +90,11 @@ export function emptyStats() {
     ? '画好图后，这里会显示检验结果、各组的数值和提示。' : 'Test results, group values and remarks appear here once a chart is drawn.' }));
 }
 
+/** What there is to know about a chart: how its table was read, what was left out, how the test was chosen. */
+export function notesOf(out, tableNotes = []) {
+  return [...(tableNotes || []), ...(out.notes || []), ...(out.stats?.notes || [])];
+}
+
 /** Fill the statistics panel for one rendered chart. */
 export function drawStats(out, tableNotes = []) {
   const zh = getLang() === 'zh';

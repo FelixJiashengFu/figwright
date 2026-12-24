@@ -301,6 +301,7 @@ label[for=plot-source] { display: block; margin: 10px 0 4px; }
 .table-dims { font-size: .75rem; font-variant-numeric: tabular-nums; color: var(--ink-soft); }
 .table-meta-bar .note { margin: 0; }
 .table-meta-bar a { color: var(--accent); }
+#plot-stats:focus-visible { outline-offset: 6px; border-radius: 6px; }
 .table-summary { margin-top: 8px; }
 .table-summary summary { font-weight: 600; color: var(--ink); }
 .table-summary th:first-child { width: 100%; max-width: 0; }

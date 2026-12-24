@@ -72,6 +72,8 @@ export const AI_EXACT = {
   'offline demo: the region was filled with a procedural placeholder, not an AI redraw. Choose an image model in Settings':
     '离线演示：选中的区域填的是程序生成的占位图，不是 AI 重绘。请在「设置」里选一个出图模型',
   'The offline demo has no language model. Choose a provider in Settings for this feature.': '离线演示没有语言模型。要用这个功能，请在「设置」里选一个接口。',
+  // Bars that were asked for with SD or CI (plot.py).
+  'No error bars, because each bar is a single value.': '没有误差线，因为每根柱子只有一个数值。',
   // Settings (config.py, providers).
   'The API address must start with https:// (or http:// for a server on this computer or local network).': '接口地址要以 https:// 开头；本机或局域网里的服务可以用 http://。',
   'Do not put credentials in the API address; use the key field.': '不要把密钥写在接口地址里，请填到密钥一栏。',
@@ -182,6 +184,16 @@ export const AI_RULES = [
   [/^offline demo: fold change (\S+) was drawn as \|log2FC\| >= (\S+)\.$/, (m) => `离线演示：差异倍数 ${m[1]} 按 |log2FC| ≥ ${m[2]} 来画。`],
   [/^offline demo: this chart shows one measurement, so '([\s\S]+)' took the place of '([\s\S]+)'\./, (m) =>
     `离线演示：这张图只能画一个测量值，所以「${m[1]}」代替了「${m[2]}」。不分组的柱状图或折线图可以同时画两个。`],
+  [/^offline demo: a chart with one line for each group shows one measurement\. Left out: ([\s\S]+)\. To show another one, write 'line chart of ([\s\S]+) by ([\s\S]+) over ([\s\S]+)'\.$/, (m) =>
+    `离线演示：每组画一条线时，只能画一个测量值。没有画的有${named(m[1])}。要换成别的，请写「按 ${m[3]} 画 ${m[2]} 随 ${m[4]} 变化的折线图」。`],
+  [/^offline demo: each line is the mean over all values of '([\s\S]+?)'\.(?: For one line each, write 'line chart of ([\s\S]+) by ([\s\S]+) over ([\s\S]+)'\.)?$/, (m) =>
+    `离线演示：每条线是「${m[1]}」所有取值合在一起的平均值。${m[2] ? `要分开各画一条线，请写「按 ${m[3]} 画 ${m[2]} 随 ${m[4]} 变化的折线图」。` : ''}`],
+  [/^offline demo: each line is the mean over all groups of ([\s\S]+?)\.(?: For one line each, write 'line chart of ([\s\S]+) by ([\s\S]+) over ([\s\S]+)'\.)?$/, (m) =>
+    `离线演示：每条线是${named(m[1])}的所有组合在一起的平均值。${m[2] ? `要分开各画一条线，请写「按 ${m[3]} 画 ${m[2]} 随 ${m[4]} 变化的折线图」。` : ''}`],
+  [/^offline demo: error bars are calculated from several rows and cannot be taken from a column, so '([\s\S]+)' was not used for them\.$/, (m) =>
+    `离线演示：误差线是用多行数据算出来的，不能直接取自某一列，所以没有用「${m[1]}」这一列画误差线。`],
+  [/^offline demo: no error bars, because each (bar|point) is a single value\.$/, (m) =>
+    `离线演示：没有误差线，因为每${m[1] === 'bar' ? '根柱子' : '个点'}只有一个数值。`],
   [/^offline demo: '([\s\S]+)' was not used, because the sentence does not name the column that holds the groups\. Write its name, for example 'by ([\s\S]+)'\.$/, (m) =>
     `离线演示：没有用上「${m[1]}」，因为句子里没有写分组在哪一列。请写出那一列的列名，例如「按 ${m[2]}」。`],
   [/^offline demo: '([\s\S]+)' was not used, because its (\d+) different values are too many for groups\./, (m) =>

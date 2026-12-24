@@ -36,7 +36,8 @@ export const ENGINE_EXACT = {
   'The table contains binary data. Save it as a CSV, TSV, or Excel workbook.': '这不是文本表格。请另存为 CSV、TSV 或 Excel 工作簿。',
   'The table is larger than 20 MB. Plot a summary or a subset instead.': '表格超过 20 MB。请先汇总，或只取一部分数据来画。',
   'The Excel workbook has too many archive entries to read.': '这个 Excel 工作簿内部的文件太多，没有读取。',
-  'The Excel workbook is too large after decompression. Plot a summary or a subset instead.': '这个 Excel 工作簿解压后太大。请先汇总，或只取一部分数据来画。',
+  'The Excel workbook is too large after decompression. Save the sheet as CSV and open that file, or plot a summary or a subset.':
+    '这个 Excel 工作簿解压后太大。请把工作表另存为 CSV 再打开，或先汇总，或只取一部分数据来画。',
   'The Excel workbook could not be read (invalid or corrupted archive).': '读不了这个 Excel 工作簿，文件可能已损坏。',
   'Old .xls files are not supported; save the workbook as .xlsx or CSV.': '不支持旧版 .xls，请另存为 .xlsx 或 CSV。',
   'The Markdown table has a row with a different number of cells from its header.': '这个 Markdown 表格里，有一行的格数和表头不一样。',
@@ -206,6 +207,20 @@ export const ENGINE_RULES = [
     `「${list(m[1])}」里的逗号按千位分隔符读取：${m[2]} 就是 ${m[3]}；如果逗号是小数点，请改成小数点`],
   [/^the point in (.+) was read as a thousands separator, because this table writes decimals with a comma: (.+) is (.+)$/, (m) =>
     `这张表用逗号作小数点，所以「${list(m[1])}」里的点按千位分隔符读取：${m[2]} 就是 ${m[3]}`],
+  [/^the point in (.+) was read as a thousands separator, because the numbers without one are whole and below 1000: (.+) is (.+); if it is the decimal sign/, (m) =>
+    `「${list(m[1])}」里不带点的数都是小于 1000 的整数，所以点按千位分隔符读取：${m[2]} 就是 ${m[3]}；如果点是小数点，请给每个数都写上小数位`],
+  [/^the point in (.+) was read as the decimal sign; if it separates thousands, so that (.+) is (.+), take the points out/, (m) =>
+    `「${list(m[1])}」里的点按小数点读取；如果点是千位分隔符，也就是 ${m[2]} 表示 ${m[3]}，请去掉这些点`],
+  [/^(\d+) cell\(s\) with only a dash in (.+) were read as empty; if a dash stands for zero/, (m) =>
+    `「${list(m[2])}」里有 ${m[1]} 个只写了短横线的格子，按空格子读取；如果短横线表示 0 或未处理，请写成 0`],
+  [/^(\d+) cell\(s\) with only a dash in (.+) were read as 0, which a spreadsheet writes as a dash/, (m) =>
+    `「${list(m[2])}」里有 ${m[1]} 个只写了短横线的格子，按 0 读取，因为电子表格的会计格式把 0 显示成短横线；如果是缺失值，请清空这些格子`],
+  [/^(\d+) cell\(s\) with only a dash in (.+) were kept as a group of their own/, (m) =>
+    `「${list(m[2])}」里有 ${m[1]} 个只写了短横线的格子，单独算作一组（例如未处理组），因为这一列的数看起来是剂量或等级；如果是缺失值，请清空这些格子`],
+  [/^(.+) was not used as a column of numbers, because it is empty; the chart was drawn/, (m) =>
+    `「${bare(m[1])}」这一列是空的，没有当作数值列；图里没有用它，或改用了别的列`],
+  [/^(.+) was not used as a column of numbers, because (.+) is not a number; the chart was drawn/, (m) =>
+    `「${bare(m[1])}」没有当作数值列，因为其中的「${bare(m[2])}」不是数字；图里没有用它，或改用了别的列`],
   // What a chart leaves out of the table (plot_notes.py).
   [/^(\d+) row\(s\) with a value but no entry in '(.+)' were left out; if its cells were merged/, (m) =>
     `有 ${m[1]} 行填了数值，但「${m[2]}」是空的，没有计入；如果这一列有合并的单元格，请在每一行里都写上内容`],

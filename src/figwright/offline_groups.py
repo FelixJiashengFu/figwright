@@ -9,13 +9,15 @@ from __future__ import annotations
 
 import re
 
-from .offline_columns import CATEGORIES, _by, follow_up
+from .offline_columns import CATEGORIES, _by, follow_up, is_setting
+from .offline_filters import merge_filters
 from .offline_kinds import AIMS, BARE, FLAT, PERIOD_WORDS, TOPICS, is_condition, is_time, number_columns
+from .offline_notes import _short
 from .offline_sentence import _FIRST, _UNIT_BEHIND, MARK, Request, has
 from .offline_values import Found
 
 # A name or a number for every patient, animal or sample: no group to compare, and nothing that was measured.
-_ID = r"(?<![a-z])(?:id|ids|no|nr|uuid|barcode|index|name)(?![a-z])|编号|序号|学号|病历号|姓名|名字|鼠号"
+_ID = r"(?<![a-z])(?:id|ids|n[or](?!\d)|uuid|barcode|index|name)(?![a-z])|编号|序号|学号|病历号|姓名|名字|鼠号"
 _WHO = r"(?<![a-z])(?:patient|subject|participant|animal|mouse|rat|volunteer|donor|person|sample|specimen|student)s?(?![a-z])|病人|患者|受试者|动物|小鼠|大鼠|样本|样品|学生"
 # The column of the groups by its name, the plainest names first.
 _COLUMN = (r"^(?:组别?|分组|groups?)$", r"^(?:组别?|分组|处理组?|实验分?组|试验组|group(?:s|_?(?:id|name))?|treatments?|(?:treatment|study)[\s_]?(?:arm|group)|arms?)$")
@@ -37,7 +39,16 @@ _REFUSED = r"(?:不要?|没有?|无|别|取消|撤销|去掉|去除|删除|删�
 _BY_SOMETHING = rf"(?:按照?|以|用|根据|依据)\s*{MARK}\s*(?:来|进行)?$|(?:按照?|根据|依据)[^,，;；。\n画绘看\ue000-\uf8ff]{{1,12}}$"  # 按治疗分组
 _ONE_EACH = rf"(?<![a-z])(?:per|each|every|by)\s+(?:the\s+|individual\s+)*(?:{_PERSON})(?![a-z])(?!\s+(?:{_ONE}|{_SEVERAL}))|每一?[只个位名例]?(?:动物|[小大老]?鼠|病人|患者|受试者|学生|样本|样品)|(?<![a-z])individual(?=\s[^,;.]{{0,24}}(?:curves?|lines?)(?![a-z]))|个体(?=[^,，;；。]{{0,12}}[曲折]线)"
 _EACH_PERIOD = r"(?<![a-z])(?<![mµu]g )(?<!kg )(?:per|each|every)\s+(?P<a>day|week|month|year|hour)(?![a-z])|[每逐]\s*(?P<b>个?月|年|周|天|日|小时)(?![龄给服注])|(?P<c>[年月])度|(?<![a-z])(?P<d>month|year|week|hour|dai)ly(?![a-z])"  # 每年的销售额 is by year
+# "all measurements over time", 所有指标: none of them is taken off the chart.
+_EVERY = (
+    r"(?<![a-z])(?:all|both|every|each|(?:the\s+)?(?:two|three|four))\s+(?:of\s+)?(?:the\s+|these\s+)?(?:measure(?:ment|d\s+value)?s?|variables?|parameters?|outcomes?|readouts?|columns?)(?![a-z])"
+    r"|(?:所有|全部|每个|各个?|[两三四几多]个|[两三四几多]种)的?(?:测量值?|测量结果|指标|变量|参数|数值列|列)"
+)
 _COMPARE = r"(?<![a-z])(?:compar\w*|vs\.?|versus|between|differ\w*)(?![a-z])|对比|比较|相比|差异|差别|区别"
+
+
+MOST_LINES = 12  # the same as MAX_LINE_GROUPS in plot.py
+_REPEATS = r"replicate|(?<![a-z])reps?(?![a-z])|重复|平行"  # these are there to be averaged
 
 
 def is_id(column: dict) -> bool:
@@ -144,6 +155,85 @@ def ranked(out: dict, found: Found, columns: list[dict], current: dict, named: l
         out["x"] = rule["column"]
 
 
+def _together(req: Request, column: str) -> bool:
+    """Whether the sentence wants one line for all groups: "the mean of all groups", "without groups", 不分组."""
+    group = rf"(?:groups?|conditions?|categories|组别?|{chr(_FIRST + req.names.index(column))})(?![a-z])"
+    every = r"(?:(?:the|all|both|different)\s+)"
+    return column in req.away or bool(req.find(
+        rf"(?<![a-z])(?:means?|averages?)\s+(?:of|over|across|for)\s+(?:the\s+)?(?:all|both)\s+(?:of\s+)?(?:the\s+)?{group}"
+        rf"|(?<![a-z])(?:averag|pool|combin|merg)(?:ed|ing)\s+(?:(?:over|across)\s+)?{every}*{group}|(?<![a-z])(?:average|pool|combine|merge)\s+{every}+{group}"
+        rf"|(?<![a-z])(?:all|both)\s+(?:the\s+)?{group}\s+(?:averaged|pooled|combined|merged)(?![a-z])|(?<![a-z])(?:overall|grand)\s+(?:means?|averages?)(?![a-z])"
+        rf"|(?<![a-z])(?:no|without|ignor\w+|regardless\s+of)\s+(?:(?:any|the|separate)\s+)*{group}(?!\s+(?:label|name|[a-z0-9](?![a-z0-9])|\d))|(?<![a-z])ungrouped(?![a-z])"
+        rf"|合并(?:所有|全部|各)?的?{group}|(?:所有|全部){group}(?:的?数据)?(?:一起|放在一起|合在一起)?的?(?:取|求|算|计算)?(?:平均|均值|合并)|总体?的?(?:平均|均值)"
+        rf"|不(?:要|用|再|需要)?(?:(?:按照?|区分|分){group}|分组)"
+    ))
+
+
+def _filters(found: Found, current: dict) -> list[dict]:
+    """The filters after the sentence."""
+    return merge_filters([] if found.clear else current.get("filters") or [], [dict(rule) for rule in found.rules or []])
+
+
+def _alone(column: dict, filters: list[dict]) -> bool:
+    """Whether the filters leave a single group of a column, so that nothing is averaged."""
+    unique = int(column.get("unique") or 0)
+    left = {"in": lambda r: len(r["values"]), "not_in": lambda r: unique - len(r["values"])}
+    return any(r.get("column") == column["name"] and r.get("op") in left and left[r["op"]](r) < 2 for r in filters)
+
+
+def _names(column: dict, along: dict) -> bool:
+    """Whether a column only gives other names to what a line runs along, as "Baseline, Week 4" do for the weeks. Groups that were measured one after the other stay groups, unless each has a single time."""
+    treated = has(rf"{_COLUMN[1]}|cohort|队列", str(column["name"]).strip())
+    return along["name"] in column.get("labels", ()) and (not treated or column.get("unique") == along.get("unique"))
+
+
+def _moved(out: dict, current: dict, info: dict) -> bool:
+    """Whether the bars stood on something else than what the line runs along."""
+    before = info.get(current.get("x")) if current.get("kind") in FLAT else None
+    return bool(before) and out["x"] != before["name"] and not _names(before, info[out["x"]])
+
+
+def _averaged(req: Request, out: dict, columns: list[dict], current: dict) -> list[dict]:
+    """The columns whose groups a line may average: the one the bars stood on, or where they stood on single animals or on the times, and for a new chart, those that hold groups."""
+    info, x = {c["name"]: c for c in columns}, out["x"]
+    if _moved(out, current, info) and (not is_id(info[current["x"]]) or any(map(is_person, req.unnamed))):
+        return [info[current["x"]]]
+    if not (is_condition(x) or info[x].get("type") == "number"):
+        return []  # over names, a line averages no more than bars do
+    return [c for c in (columns[i] for i in _candidates(columns)) if c["name"] != x and not _names(c, info[x]) and not has(_REPEATS, str(c["name"]))]
+
+
+def one_line_each(req: Request, out: dict, current: dict, asked: dict, found: Found, columns: list[dict]) -> None:
+    """Bars over treatments become one line for each treatment, not the mean of them all.
+
+    Such a chart has place for one measurement, so the first one stays, or the one
+    that was named. When all of them were asked for, all of them stay. A new line, and
+    bars that stood on the times already, get the groups only where no measurement has
+    to leave for them; elsewhere :func:`line_notes` says that the line is a mean.
+    """
+    info = {c["name"]: c for c in columns}
+    x, was = out.get("x"), current.get("kind")
+    if out.get("kind") != "line" or x not in info or (was and was not in FLAT):
+        return
+    before, *others = _averaged(req, out, columns, current) or [None]
+    if not before or others:
+        return
+    if out.get("group") in (None, before["name"]) and _together(req, before["name"]):
+        out["group"] = None
+        req.away.add(before["name"])
+        return
+    said = req.columns(req.marked)
+    named, rows = [c for c in asked.get("y") or [] if c in said], int(info[x].get("rows") or 0)
+    if out.get("group") or before.get("type") == "number" or not 1 < int(before.get("unique") or 0) <= MOST_LINES or not ("x" in asked or is_condition(x)):
+        return
+    if len(named) > 1 or (not named and req.find(_EVERY)) or 0 < rows <= int(info[x].get("unique") or 0):
+        return  # nothing is averaged, or the mean was asked for
+    ys = named or [c for c in out.get("y") or [] if c in info and not is_id(info[c]) and not is_time(c) and not is_setting(info[c])] or (out.get("y") or [])[:1]
+    moved, alone = _moved(out, current, info), _alone(before, _filters(found, current))
+    if (moved and (len(ys) == 1 or not alone)) or (not moved and len(ys) == 1 and not alone):  # one group alone takes no measurement off the chart
+        out["group"], out["y"] = before["name"], ys[:1]
+
+
 def _picked(found: Found, columns: list[dict], kind: str) -> list[tuple[str, list[str]]]:
     """The columns of which the sentence picked two groups or more, and these groups."""
     info = {c["name"]: c for c in columns}
@@ -180,8 +270,10 @@ def keep_apart(out: dict, found: Found, columns: list[dict], current: dict, name
     picked = _picked(found if kind != "survival" else Found(loose=found.loose), columns, kind)
     ids = {c["name"] for c in columns if is_id(c)}
     settled = {*named, *(column for column, _ in picked)} - ids
+    along = next((c for c in columns if c["name"] == out.get("x")), None) if kind == "line" else None
+    names = {c["name"] for c in columns if along and _names(c, along)}  # a line runs through "Baseline" and "Week 4"
     for column, values in picked:
-        if column in (out.get("x"), out.get("group"), *ys):
+        if column in (out.get("x"), out.get("group"), *ys) or column in names:
             continue
         if kind in FLAT and out.get("x") not in settled and (not current or kind != current.get("kind") or out.get("x") in ids or (compared and out.get("group"))):
             out["x"] = column
@@ -191,3 +283,35 @@ def keep_apart(out: dict, found: Found, columns: list[dict], current: dict, name
             note = f"offline demo: {', '.join(values)} are drawn together, because the chart has no place left for {column}. To compare them, use {column} for the groups or the x axis."
             return [note]
     return []
+
+
+def line_notes(req: Request, out: dict, columns: list[dict], current: dict, named: list[str], found: Found) -> list[str]:
+    """What a line does not show: the measurements that made room for its groups, or the groups that it averages. A chart that was a line already gets the second note only when the filter for one group goes."""
+    info = {c["name"]: c for c in columns}
+    x, group, ys, was = out.get("x"), out.get("group"), out.get("y") or [], current.get("kind")
+    if out.get("kind") != "line" or x not in info or not ys or (was and was not in (*FLAT, "line")):
+        return []
+    filters = _filters(found, current)
+    if group and not (was == "line" and current.get("group")) and ys[0] not in named:
+        gone = [c for c in current.get("y") or [] if c in info and c not in (ys[0], x, group, *req.away) and not is_id(info[c]) and not is_time(c)]
+        # A dose that stood among the bars was no measurement.
+        if gone := [c for c in gone if not (is_setting(info[c]) and info[c].get("even", True))]:
+            return [f"offline demo: a chart with one line for each group shows one measurement. Left out: {_short(gone)}. To show another one, write 'line chart of {gone[0]} by {group} over {x}'."]
+    if was == "line":
+        averaged = [c for c in columns if _alone(c, current.get("filters") or []) and not is_id(c)]
+    else:
+        averaged = _averaged(req, out, columns, current)
+        averaged = averaged if not group else [c for c in averaged if c["name"] == current.get("x") and group not in named]
+        if len(averaged) > 1 and any(_alone(c, filters) for c in averaged):
+            return []  # one of the groups was chosen, and the others with it
+    averaged = [c for c in averaged if c["name"] not in (x, group, *ys) and int(c.get("unique") or 0) > 1 and not _names(c, info[x]) and not is_time(c["name"]) and not _alone(c, filters)]
+    along = is_condition(x) or info[x].get("type") == "number"  # over names, a line averages no more than bars do
+    if not averaged or not along or int(info[x].get("rows") or 0) <= int(info[x].get("unique") or 0):
+        return []
+    y = next((c for c in ys if c in info and not is_setting(info[c])), ys[0])
+    few = next((c["name"] for c in averaged if int(c["unique"]) <= MOST_LINES), None)
+    if len(averaged) > 1:
+        listed = _short([c["name"] for c in averaged])
+        return [f"offline demo: each line is the mean over all groups of {listed}. For one line each, write 'line chart of {y} by {few} over {x}'." if few else f"offline demo: each line is the mean over all groups of {listed}."]
+    name = averaged[0]["name"]
+    return [f"offline demo: each line is the mean over all values of '{name}'. For one line each, write 'line chart of {y} by {name} over {x}'." if few else f"offline demo: each line is the mean over all values of '{name}'."]
