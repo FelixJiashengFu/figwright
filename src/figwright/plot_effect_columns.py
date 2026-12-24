@@ -416,6 +416,8 @@ def _numbers_compounds(df, x: str, c: str) -> bool:
     labels = sorted(rows[c].unique())
     if one_dose_each(rows, x, c):
         return 2 * len(labels) <= len(rows)
+    if len(labels) > 1 and COMPOUNDS.fullmatch(c.strip().lower()) and 2 * len(labels) <= len(rows) and any(o not in (x, c) and is_number(df[o]) and _measured(o) for o in df.columns):
+        return True
     if not _have_series(rows, x, c):
         return False
     counted = labels[0] in (0, 1) and labels == [labels[0] + i for i in range(len(labels))]

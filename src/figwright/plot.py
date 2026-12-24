@@ -49,6 +49,7 @@ MAX_ZIP_ENTRIES = 1000
 _ZIP_CHUNK_BYTES = 64 * 1024
 MAX_COLS = 200
 MAX_LINE_GROUPS = 12
+_NOT_CLOCK = re.compile(r'"[^"]*"|\\.|\[(?![hms]+\])[^\]]*\]', re.IGNORECASE)  # the parts of a number format that show no time, such as [$-409] and "Uhr"
 MAX_PNG_PIXELS = 80_000_000
 
 _LOCK = threading.Lock()
@@ -138,7 +139,7 @@ def read_table(filename: str, data: bytes, sheet: str | int | None = None, heade
                 top = pd.read_excel(book, header=None, nrows=max(LOOK, header or 0), **options)
                 rows = top.astype(object).where(top.notna(), None).to_numpy(dtype=object).tolist()
                 at = _header_at(rows, header)
-                df = pd.read_excel(book, header=at, nrows=MAX_ROWS + 1, **options)
+                df = _as_shown(pd.read_excel(book, header=at, nrows=MAX_ROWS + 1, **options), book, options["sheet_name"], at)
         elif name.endswith(".xls"):
             raise PlotError("Old .xls files are not supported; save the workbook as .xlsx or CSV.")
         elif name.endswith(".json"):
@@ -268,6 +269,21 @@ def parse_text_table(text: str, signs: Signs | None = None):
         raise
     except Exception as exc:
         raise PlotError(f"The table could not be read ({str(exc)[:160]}).") from exc
+
+
+def _as_shown(df, book, sheet: str | int, at: int):
+    """Take the time of day off the dates of a workbook that shows only the day: visits at 8:10 and 8:45 are one day there."""
+    import pandas as pd
+
+    cells = book.book.worksheets[sheet] if isinstance(sheet, int) else book.book[sheet]
+    clock: dict[int, bool] = {}
+    for row in cells.iter_rows(min_row=at + 2, max_row=at + 501):
+        for i, cell in enumerate(row):
+            if isinstance(cell.value, dt.date):
+                clock[i] = clock.get(i, False) or bool(re.search("[hs]", _NOT_CLOCK.sub("", cell.number_format or ""), re.IGNORECASE))
+    for i in (i for i, shown in clock.items() if not shown and i < df.shape[1]):
+        df.isetitem(i, df.iloc[:, i].astype(object).map(lambda v: v.date() if isinstance(v, dt.datetime) and v is not pd.NaT else v))
+    return df
 
 
 def _dates_as_text(column):

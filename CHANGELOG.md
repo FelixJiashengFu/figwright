@@ -43,7 +43,7 @@
 - In the PRISMA template a single number for `identified` works, and `registers` is counted and drawn beside named databases. The offline mode reads databases by name, reasons for exclusion and the two kinds of exclusion from a sentence.
 - When an action has several notes, all of them are shown. Each used to replace the one before.
 - Decimal commas are recognised. `0,452` used to be read as 452. In text pasted from a spreadsheet, `1,234` stays 1234 unless another cell shows that the comma is the decimal sign.
-- Date-times in Excel workbooks keep the time of day. Hourly readings used to become one point a day.
+- Date-times in Excel workbooks keep the time of day where the workbook shows it. Hourly readings used to become one point a day.
 - One column of numbers such as `1,234` opens as one column. A printed minus sign and a lone dash among numbers are understood.
 - The caption of a bar chart mentions SEM, SD or a confidence interval only if error bars are drawn.
 - In the offline mode, bars that become a line over time keep one line per treatment. SD or SEM next to "error bars" is the kind of error bar, even if a column has that name.

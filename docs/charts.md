@@ -18,8 +18,8 @@ labels such as `NA` are preserved when importing delimited files or workbooks.
 Bar, box, violin and line charts draw such a label as a group of its own and say
 so in a note. In the group column of a survival, dose-response or forest plot,
 `NA` and `N/A` count as missing, again with a note. A column may itself be called
-`Na` or `NA`. Dates in a workbook keep their time of day when any value in the
-column has one.
+`Na` or `NA`. Dates in a workbook keep their time of day if the workbook
+shows it. Where the cells show only the date, readings of one day belong together.
 
 The separator of a text table is the tab, semicolon or comma that cuts the
 header and the rows below it alike. A gene list or `Boston, MA` therefore needs
@@ -62,7 +62,7 @@ decimals with a comma:
 
 A point is the decimal sign, but `1.234` is read as 1234 if the table writes its
 decimals with a comma. In a table separated by tabs or semicolons it is also 1234
-if whole numbers below 1000 stand in the same column (`850` beside `1.234`) and no
+if whole numbers from 100 to 999 stand in the same column (`850` beside `1.234`) and no
 point in the table has to be a decimal sign, as in `12.5`. If a column of a table
 separated by semicolons holds nothing but numbers like `1.234`, they stay decimals
 and a note asks you to check them.

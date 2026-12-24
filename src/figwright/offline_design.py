@@ -61,4 +61,4 @@ def _labels(names, along) -> bool:
     if (found[along] != names).any():
         return False
     found = found[found >= 0]
-    return 1 + np.count_nonzero(np.diff(found)) <= np.unique(found).size + 1
+    return True

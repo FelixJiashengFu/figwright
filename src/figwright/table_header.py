@@ -70,7 +70,7 @@ def find_header(rows: list[list]) -> int:
     names = [str(v).strip() for v in cells[at]]
     if any(_is_data(v) for v in cells[at]) or len(set(names)) < len(names):
         return first
-    if any(_is_missing(v) for v in cells[at]) and not _heads_numbers(rows[at], next((row for row in rows[at + 1:] if any(map(_written, row))), [])):
+    if any(_is_missing(v) for v in cells[at]) and not any(_heads_numbers(rows[at], row) for row in rows[at + 1:at + 4]):
         return first
     return at if any(_is_data(v) for row in cells[at + 1:] for v in row) else first
 
@@ -89,7 +89,8 @@ def separator(text: str) -> str:
     above '0,5;1,2' does have one in every line, and then the semicolons cut, unless they stand in a name like 'Sample; batch'.
     """
     lines = first_lines(text)
-    semicolons = "; " not in next((line for line in lines if ";" in line), "; ")
+    named = next((line for line in lines if ";" in line), "; ")
+    semicolons = "; " not in named and not re.search(r",[^\W\d]", named)
     tabs = 2 * sum("\t" in line.strip() for line in lines) >= max(len(lines), 1)  # one at the end of every line cuts nothing
 
     def fit(sep: str) -> tuple:
@@ -99,7 +100,7 @@ def separator(text: str) -> str:
             together, top = (together + 1, top) if 1 < width <= top else (int(width > 1), width)
             longest = max(longest, together)
         cells, alike = next(iter(Counter(w for w in widths if w > 1).most_common(1)), (0, 0))
-        return tabs and sep == "\t", longest, semicolons and sep == ";", alike, cells  # nobody types a tab into a cell
+        return tabs and sep == "\t", longest + (semicolons and sep == ";"), semicolons and sep == ";", alike, cells  # nobody types a tab into a cell
 
     return max("\t,;", key=fit)
 

@@ -419,6 +419,8 @@ def _only_with_event(df, c: str, y: str, coding: dict) -> bool:
     It takes three such rows: in one or two the entry may have been forgotten.
     """
     censored = cell_text(df[y]).isin(coding["censored"])
+    if not without_na(df[c]).dropna().astype(str).str.contains(r"\w").any():
+        return False  # '+' and '-' are the two groups
     entries = without_na(df[c])[censored]
     return int(censored.sum()) > 2 and float((entries.notna() & entries.astype(str).str.contains(r"\w")).mean()) < 0.1  # '-' and '/' are no entries
 

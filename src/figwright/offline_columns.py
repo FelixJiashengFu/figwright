@@ -79,7 +79,7 @@ def related(req: Request, columns: list[dict], kind: str | None) -> tuple[list[s
         for m in filter(None, (re.compile(pattern, re.IGNORECASE).search(req.said, at) for at in (0, *(m.end() for m in re.finditer(MARK, req.said))))):
             ys, x = req.columns(m["y"]), req.columns(m["x"])[0]
             same = pattern in _PAIRS[-3:] and is_condition(ys[0]) and not is_condition(x)  # "the relation of yield and temperature" has no order
-            if x in numbers and len(ys) == 1 and (ys[0] not in numbers or same):  # "treatment vs viability"
+            if x in numbers and len(ys) == 1 and ((ys[0] not in numbers and not is_time(x)) or same):  # "treatment vs viability"
                 ys, x = [x], ys[0]
             if x in ys or not all(y in numbers for y in ys) or (kind in FLAT and x in numbers and unique[x] > CATEGORIES):
                 continue  # bars of two measurements stand side by side
@@ -133,14 +133,14 @@ def _by(text: str, req: Request) -> list[str]:
         if not has(r"^(?:sort|order|rank|label|annotat|normali[sz]|divid|multipl|weigh|adjust|correct|scal|averag|pool)", m.group("word") or ""):
             req.saw(m.group()[len(m.group("word") or "") :])
             # "compare doses" is about the doses, and "compare viability" is not one chart for each viability.
-            out += req.columns(m.group("c") or m.group("d")) if not m.group("e") else [c for c in req.columns(m.group("e")) if is_condition(c) or (has(r"^\W*(?:between|among)", m.group()) and len(req.columns(m.group("e"))) == 1)]
+            out += req.columns(m.group("c") or m.group("d")) if not m.group("e") else [c for c in req.columns(m.group("e")) if (is_condition(c) and not has(r"^\W*compar", m.group())) or (has(r"^\W*(?:between|among)", m.group()) and len(req.columns(m.group("e"))) == 1)]
     return list(dict.fromkeys(out))
 
 
 # "at the 10 mg/kg dose", "for the highest dose", "last day only": the rows with that dose, not a chart of the doses.
 _GIVEN = (
     r"(?:(?<![a-z])(?:at|for|in|on|up\s+to|until|above|below|after|before|than|under|during|with|without|remov\w*|drop|hide|delete|exclud\w*|only|keep|omit|rid\s+of|leave\s+out)\s+(?:(?:the|an?|this|that)\s+)?(?:[\w./%°-]+\s+){0,2}"
-    r"|(?:去掉|去除|剔除|排除|删掉|删除|不要|不看|[只仅]|在|对)[^\ue000-\uf8ff,，;；。\n]{0,8})$"
+    r"|(?:去掉|去除|剔除|排除|删掉|删除|不要|不看|[只仅]|在|对(?![照比]))[^\ue000-\uf8ff,，;；。\n]{0,8})$"
 )
 
 

@@ -22,6 +22,8 @@ _USES = {
     "logx": ("scatter", "line", "hist", "dose", "forest"),
     "logy": ("scatter", "line", "bar", "box", "violin", "hist", "dose"),
 }
+# "箱线图，做统计" ends with the test it asks for; 对体重进行统计 and 按组别统计 are about the values.
+_STATS_LAST = r"(?<![\ue000-\uf8ff不别])(?<!进行)(?<![不别无][要用做看])统计(?:结果)?(?=[\s。.!！]*$)"
 _STATS = (
     r"t[- ]?test|t\s*检验|anova|方差分析|significan\w*|statistic\w*|统计学?上?的?(?:检验|差异|显著性?|意义|分析|比较)|显著性?|p ?值|(?<!of )(?<![a-z])p[\s_-]*values?|mann|wilcoxon|kruskal|tukey|检验|组间比较|两两比较|(?<![a-z])stats?(?![a-z])"
     # 统计 by itself means to summarise, as in 统计各组体重 and 对体重进行统计. "加统计" adds a test, and "不做统计" is about one.
@@ -183,6 +185,8 @@ def wanted(kind: str, req: Request, current: dict) -> dict[str, Any]:
         if asked:
             out["error"] = error
         out["stats"] = req.wants(_STATS)
+        if out["stats"] is None and req.find(_STATS_LAST):
+            out["stats"] = True
         ask = r"(?:(?<![a-z])(?:show|add|with|and|plus|display|overlay|as|include)(?![a-z])|显示|加上?|添加|(?<!堆)叠[加上]?|画[出上]|标[出上注明]).{0,10}?"
         if kind in _USES["points"]:
             out["points"] = req.wants(_POINTS, ask)
