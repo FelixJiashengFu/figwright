@@ -413,6 +413,9 @@ def survival_columns(df, x: str | None, ys: list[str], group: str | None, open_g
     return x, y, group, {"event_value": event_value, "coding": coding, "crowded": crowded, **({"sparse": sparse} if sparse else {})}
 
 
+_NO_ENTRY = {"/", "\\", "—"}
+
+
 def _only_with_event(df, c: str, y: str, coding: dict) -> bool:
     """Whether a column is empty for (nearly) all censored rows, as the site of a relapse is. Its curves would leave out everybody who is well.
 
@@ -421,7 +424,9 @@ def _only_with_event(df, c: str, y: str, coding: dict) -> bool:
     censored = cell_text(df[y]).isin(coding["censored"])
     entries = without_na(df[c])[censored]
     signs = not without_na(df[c]).dropna().astype(str).str.contains(r"\w").any()  # '+' and '-' are the two groups, but '/' is no entry
-    filled = ~entries.astype(str).str.strip().isin(["/", "\\", "—"]) if signs else entries.astype(str).str.contains(r"\w")
+    if signs and _NO_ENTRY & (labels := set(without_na(df[c]).dropna().astype(str).str.strip())) and not any(re.search("[-−–－×✗✘]", v) for v in labels):
+        return False  # beside '+' alone, '—' and '/' are the other group
+    filled = ~entries.astype(str).str.strip().isin(_NO_ENTRY) if signs else entries.astype(str).str.contains(r"\w")
     return int(censored.sum()) > 2 and float((entries.notna() & filled).mean()) < 0.1
 
 # --------------------------------------------------------------------------- the groups

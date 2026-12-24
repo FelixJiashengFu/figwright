@@ -9,6 +9,7 @@ A dash can be a missing value, a zero or the untreated group, so a note says how
 from __future__ import annotations
 
 import re
+from itertools import pairwise
 
 from .plot_bio_columns import says, tag, time_rank, words
 from .plot_effect_columns import _DOSE_WORD, _DOSES, _DRUGS
@@ -17,6 +18,7 @@ from .plot_filters import is_number
 _MINUS = "\u2212"  # the minus sign of a word processor or a journal, which is no hyphen
 _DASHES = {"-", "\u2013", "\u2014", _MINUS}
 _TREATMENTS = words("treatments?", "处理")
+_CLOCK = words(r"time(?: ?points?)?|hours?|hrs?|h|min(?:utes?)?|days?|weeks?|months?|dates?|visit|cycle|zeit|tage?|stunden?|datum", "时间|时点|小时|分钟|天数|周数|日期|访视")
 _NO_NUMBER = {"na", "n/a", "nan", "<na>", "#n/a", "null", "--"} | _DASHES
 _THOUSANDS = r"[+-]?[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?"
 _MILLIONS = r"[+-]?[1-9]\d{0,2}(?:,\d{3}){2,}(?:\.\d+)?"  # a number has one decimal sign, so two commas separate thousands
@@ -176,8 +178,11 @@ def _are_levels(df, c: str, dash) -> bool:
     if measured > len(often) and 2 * int((each > 1).sum()) > len(each) and (named or (often[-1] > 1 and max(often) <= 2 * min(often))):
         return True
     row = dash[dash | df[c].notna()].tolist()
-    if (at and (not any(says(names, c) for names in (_DOSE_WORD, _DRUGS, _TREATMENTS)) or any(time_rank(o) is not None for o in df.columns[:at]))) or not measured or not (all(row[:often[-1]]) or all(row[-often[-1]:])):
+    course = any(df[o].is_unique and (time_rank(o) is not None or says(_CLOCK, o)) for o in df.columns[:at])  # but '24 h' in every row is no time course
+    if (at and (course or not any(says(names, c) for names in (_DOSE_WORD, _DRUGS, _TREATMENTS)))) or not measured or not (all(row[:often[-1]]) or all(row[-often[-1]:])):
         return False
+    if not any(df.loc[dash, m].notna().any() for m in df.columns[at + 1:] if is_number(df[m])):
+        return False  # the untreated group was measured too, and here the SD is missing with the value
     if named:
         return bool(numbers.is_monotonic_increasing or numbers.is_monotonic_decreasing)
     return len(numbers) > 2 and bool(numbers.is_monotonic_increasing and (numbers % 1 == 0).all())
@@ -186,6 +191,22 @@ def _are_levels(df, c: str, dash) -> bool:
 def _small_beside(cut, rest) -> bool:
     """Whether whole numbers below 1000 stand beside the numbers that were cut into thousands: 850 beside 1,234."""
     return len(cut) > 0 and len(rest) > 0 and bool(rest.str.fullmatch(r"[+-]?\d{1,3}").all())
+
+
+def _is_series(c: str, cut, rest) -> bool:
+    """Whether the points stand in a dilution series (300, 100, 33.333, 11.111) or in means of three counts (150, 45.667), read as decimals."""
+    import pandas as pd
+
+    cells = pd.concat([cut, rest]).sort_index()
+    cells = cells[cells.astype(float) != 0]  # the untreated control may stand at either end
+    decimals, counts = cells.astype(float), cells.str.replace(".", "", regex=False).astype(float)
+    if counts.is_monotonic_increasing or counts.is_monotonic_decreasing:
+        return False
+    in_order = decimals.nunique() > 4 and (decimals.is_monotonic_increasing or decimals.is_monotonic_decreasing)
+    levels = sorted(set(decimals))
+    factors = [b / a for a, b in pairwise(levels)]
+    evenly = len(factors) > 1 and max(factors) < 1.01 * min(factors)  # 600, 75, 9.375, 1.172
+    return bool(in_order or evenly or says(_DOSE_WORD, c) or cut.str.contains(r"\.(?:333|667)$").all())
 
 
 def _hundreds(cut, rest) -> bool:
@@ -236,7 +257,7 @@ def _read_signs(df, plain: dict, commas: dict, signs: Signs) -> None:
         cut = cells[cells.str.contains(".", regex=False)]
         if len(cut) and all_like(cut, _POINTED_THOUSANDS):
             pointed[c] = cut, cells.drop(cut.index)
-    small = signs.free and any(_hundreds(*parts) for parts in pointed.values())
+    small = signs.free and any(_hundreds(*parts) and not _is_series(c, *parts) for c, parts in pointed.items())
     signs.comma = signs.comma or small
     for c, (cut, decimal, thousands, certain) in ways.items():
         if decimal and signs.comma and (certain or not thousands or not signs.point):
@@ -252,5 +273,6 @@ def _read_signs(df, plain: dict, commas: dict, signs: Signs) -> None:
         if signs.columns["decimal"] or small:
             signs.columns["points" if signs.columns["decimal"] else "small"][c] = cut.iloc[0]
             df[c] = pd.to_numeric(plain[c].str.replace(".", "", regex=False)).reindex(df.index)
-        elif signs.free and signs.comma and not len(rest):  # semicolons speak for a decimal comma, but programs write them beside points as well
+        elif signs.free and ((signs.comma and not len(rest)) or any(signs.comma or len(v) == 3 for v in set(rest) - {"1", "100"})):
+            # semicolons speak for a decimal comma, but programs write them beside points as well; 950 beside 845.312 leaves the same doubt
             signs.columns["doubt"][c] = cut.iloc[0]

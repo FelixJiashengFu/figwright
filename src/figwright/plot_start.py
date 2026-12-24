@@ -54,10 +54,12 @@ _KINETICS = words(r"peak ?(?:areas?|heights?)|area (?:ratio|counts?)|^areas?$|ve
                   "峰面积|峰高|(?<!生长)(?<!增殖)(?<!增长)速率|初速|速度")
 _JUST_A_RATE = re.compile(r"(?:(?:initial |reaction |uptake )?rate|uptake|反应速率|摄取量?)")  # a heart rate or an apoptosis rate answers to a dose
 _SHOTS = words(r"(?:first|second|third|fourth|1st|2nd|3rd|4th|booster) doses?|doses (?:administered|delivered|distributed)", "第[一二三四]剂")
-_AMOUNT = re.compile(r"(?<![a-z])(?:(?:[npuµμm]|mc)?(?:g|mol|l|m)|iu|gy|units?)(?![a-z])")
+_AMOUNT = re.compile(r"(?<![a-z])(?:(?:[npuµμm]|mc)?(?:g|mol|l)|[npuµμm]m|iu|gy|units?(?= ?/))(?![a-z])")  # '(M)' and '(m)' are millions of people
 _SUBSTRATE = words(r"substrates?|^\[s\]|^s(?=\s*(?:$|[(（\[,/]|[munpµμ]?m(?:ol)?(?![a-z])))", "底物")  # but not 'S1P' and 'S-ketamine'
 _STANDARD = words(r"standards?(?! dev| err)|calib\w*", "标准(?!差|误|化)|标样|标品|校准")
-_ROW_IS_A_STUDY = re.compile(r"(?:stud(?:y|ies)|trials?|authors?|subgroups?|研究|试验|作者|亚组)(?: ?(?:name|id|\(year\)|and year))?")
+# 'Study or Subgroup', 'First author, year' and '作者（年份）', but not 'Study site' and 'Trial temperature'.
+_ROW_IS_A_STUDY = re.compile(r"(?=.*(?:stud(?:y|ies)|trial|author|subgroup|研究|试验|作者|亚组))(?:stud(?:y|ies)|trials?|authors?|subgroups?|(?:first|lead|included|clinical|patient|name|id|label|reference|year|cohort|population|analysis|level|or|and)(?![a-z])"
+                             r"|研究|试验|作者|亚组|第一|纳入|文献|临床|名称|年份|分析|或|及|[\s,，/&()（）])+")
 _CLOCK = words(r"time(?: ?points?)?|hours?|hrs?|h|days?|weeks?|months?|visit|cycle", "时间|时点|小时|天数|周数|月数|第.天|访视")
 
 

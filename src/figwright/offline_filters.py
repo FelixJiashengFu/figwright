@@ -204,6 +204,7 @@ def _trailing(reader: Reader, add) -> None:
             continue
         items, names, end = reader.values(pos, column)
         if not any(item.known for item in items) or names:
+            done = end if len(items) + len(names) > 20 else done  # a pasted column would be read again from each of its numbers
             continue
         done = end
         gone = reader.match(rf"(?:\s*的)?(?:{LEFT_OUT})", end)
@@ -285,12 +286,16 @@ def _verbs(reader: Reader, out: Found, seen: list[tuple[int, int]], listed) -> N
 
 def _at(reader: Reader, add) -> None:
     """"viability by treatment at 24 h", "sales by product in 2021", 第14天各组体重: the rows of that time or group."""
-    for m in re.finditer(rf"(?<![a-z])(?:in|at|on|for|under|during|within|among|with)\s+(?:(?:the|an?)\s+)?|在|(?=第\s*\d)|(?<![a-z])(?=(?:day|week|month|year|hour)\s+\d)|(?<![a-z\d.第])(?={NUMBER}{UNIT}(?:\s*[和与及、,，]\s*{NUMBER}{UNIT})*\s*(?:组?[时下处的各]|处理|组))", reader.said, re.IGNORECASE):
+    tried = 0  # where a long list ends that was read before
+    for m in re.finditer(rf"(?<![a-z])(?:in|at|on|for|under|during|within|among|with)\s+(?:(?:the|an?)\s+)?|在|(?=第\s*\d)|(?<![a-z])(?=(?:day|week|month|year|hour)\s+\d)|(?<![a-z\d.第])(?={NUMBER}{UNIT}(?:\s*[和与及、,，]\s*{NUMBER}{UNIT}){{0,20}}\s*(?:组?[时下处的各]|处理|组))", reader.said, re.IGNORECASE):
+        if m.start() < tried:
+            continue
         first = reader.clause(m.start())[0]
         before = reader.text[first : m.start()]
         if not reader.live(m.start(), m.end() + 1) or has(f"{NOT_AT}|{LOOKS}", before) or not (hit := reader.value(m.end(), None)):
             continue
         items, names, end = reader.values(m.end())
+        tried = end if len(items) + len(names) > 20 else tried
         # "at 10 uM", "in 2021", "at the 10 mg/kg dose": a number is a condition when one column has it. "From 0 to 24 h" is none.
         numeric = re.match("[^a-z]*\\d|day|week|month|year|hour", hit[0].value, re.IGNORECASE)
         if numeric and (has(SPAN_BEFORE, reader.text[first : m.end()]) or reader.match(SPAN_AFTER, end) or reader.match(rf"(?:{_SIZED}|\s*(?:bins?|points?|labels?|panels?|colou?rs?|wide|high|tall)(?![a-z]))", end)):

@@ -10,6 +10,7 @@ import re
 from typing import NamedTuple
 
 from .plot_bio_columns import NOT_TIME, _plain, first_named, group_column, not_numbers, reads_like_numbers, says, tag, words
+from .plot_controls import NO_DRUG, untreated
 from .plot_filters import PlotError, is_number
 from .plot_repeats import counts_rows, named_repeat, numbers_repeats, only_replicates, side_of_a_plate
 
@@ -275,7 +276,6 @@ _AMOUNT = re.compile(
 _LEVEL = re.compile(
     r"(?<![a-z])(?:(?:very|ultra|super|extra|low(?:er|est|ish)?|mid(?:dle)?|med(?:ium|ian)?|inter(?:mediate)?|mod(?:erate)?|high(?:er|est)?|max(?:imum|imal)?|min(?:imum|imal)?"
     r"|dos(?:e|es|age)|conc(?:entration)?|groups?|grp|levels?)[ _.\-]*)+(?![a-z])|[极很超最较低中高小大第号组]|剂量|浓度|给药|水平|[\W_]+")
-_NO_DRUG = re.compile(r"(?:neg(?:ative)?|vehicle|veh|dmso|pbs|saline|control|ctrl|ctl|blank|untreated|mock|sham|solvent|medium|placebo|溶剂|溶媒|空白|正常|模型|对照|阴性|生理盐水|假手术|未处理| )+")
 _COUNTING = str.maketrans("一二三四五六七八九甲乙丙丁戊己庚辛", "12345678912345678")
 
 
@@ -286,7 +286,7 @@ def _beside_the_dose(labels: list[str]) -> tuple[list[str], list[list[float]]]:
         text = _AMOUNT.sub(" ", label.lower().translate(_COUNTING))
         numbers.append([float(n) for n in _NUMBER.findall(text)])
         left.append(" ".join(word.rstrip("s") for word in _LEVEL.sub(" ", _NUMBER.sub(" ", text)).split()))
-    if left and _NO_DRUG.fullmatch(left[0]):  # a log axis has no zero, so a table may give the vehicle a tiny dose
+    if left and NO_DRUG.fullmatch(left[0]):  # a log axis has no zero, so a table may give the vehicle a tiny dose
         left, numbers = left[1:], numbers[1:]
     if all(re.fullmatch("v?[lmh]d?", name) for name in left):
         left = [""]
@@ -416,8 +416,11 @@ def _numbers_compounds(df, x: str, c: str) -> bool:
     labels = sorted(rows[c].unique())
     if one_dose_each(rows, x, c):
         return 2 * len(labels) <= len(rows)
+    controls = [o for o in df.columns if o != x and is_number(df[o]) and untreated(o)]
+    if c in controls or (controls and _have_series(rows, x, c) and not _evenly(rows, x, c)):
+        return False  # the untreated beside the treated: both are readings
     bare = (COMPOUNDS.fullmatch(_plain(c)) and not re.fullmatch("treated|cells?", _plain(c))) or re.fullmatch("treatment groups?", _plain(c))  # 'Treated' counts the animals
-    if bare and 1 < len(labels) <= len(rows) / 2 and not any(_NO_DRUG.fullmatch(_plain(o)) for o in df.columns) and any(o not in (x, c) and is_number(df[o]) and _measured(o) for o in df.columns):
+    if bare and 1 < len(labels) <= len(rows) / 2 and not controls and any(o not in (x, c) and is_number(df[o]) and _measured(o) for o in df.columns):
         return True
     if not _have_series(rows, x, c):
         return False

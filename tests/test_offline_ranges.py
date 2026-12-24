@@ -179,7 +179,7 @@ def test_leaving_out_stays_the_other_side_of_keeping(sentence, rule):
     assert asked("sales", sentence) == ({"filters": [rule]}, [])
 
 
-@pytest.mark.parametrize("pasted", ["12.5\n" * 3000, "1 " * 5000, " " * 20000, "\n" * 20000, "only " * 2000, "1," * 5000])
+@pytest.mark.parametrize("pasted", ["12.5\n" * 3000, "1 " * 5000, " " * 20000, "\n" * 20000, "only " * 2000, "1," * 5000, "1、" * 3000, "10 mg/kg, " * 1500, "第1天" * 1500])
 def test_a_pasted_column_does_not_hold_up_the_program(pasted):
     start = time.perf_counter()
     asked("clinic", pasted)

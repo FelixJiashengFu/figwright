@@ -74,7 +74,14 @@ function askTabs() {
     const line = new globalThis.BroadcastChannel(LOCK);
     line.onmessage = (e) => { if (e.data?.id) ids.push(e.data.id); };
     line.postMessage('who');
-    setTimeout(() => { line.close(); resolve(ids); }, ANSWER_MS);
+    // In steps, because a page that is busy loading would find the whole time gone before it has read an answer.
+    let steps = 5;
+    const step = () => {
+      if (steps--) { setTimeout(step, ANSWER_MS / 5); return; }
+      line.close();
+      resolve(ids);
+    };
+    step();
   });
 }
 

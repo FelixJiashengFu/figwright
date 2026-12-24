@@ -35,6 +35,24 @@ def test_a_control_of_one_makes_no_thousands_of_the_other_numbers(text, values):
     assert read(text).iloc[:, 1].tolist() == values
 
 
+@pytest.mark.parametrize("name", ["Dose (nM)", "Conc", "Inhibitor (nM)"])
+@pytest.mark.parametrize("top", [300, 900, 150])
+@pytest.mark.parametrize("untreated", [[], [0]])
+def test_a_dilution_series_keeps_its_decimals(name, top, untreated):
+    doses = [round(top / 3**k, 3) for k in range(5)] + untreated
+    table = read(f"{name}\tMFI\n" + "\n".join(f"{dose if dose == int(dose) else format(dose, '.3f')}\t{120 + 85 * k}".replace(".0\t", "\t") for k, dose in enumerate(doses)))
+    assert table[name].tolist() == doses
+
+
+def test_an_eightfold_dilution_keeps_its_decimals():
+    assert read("Conc (µM)\tRLU\n0\t2100\n600\t140\n75\t310\n9.375\t980\n1.172\t1850")["Conc (µM)"].tolist() == [0, 600, 75, 9.375, 1.172]
+
+
+def test_counts_that_may_be_thousands_or_decimals_are_named_in_a_note():
+    _, how = plot.read_table("table.csv", b"Ort;Anzahl\nA;845.312\nB;950\nC;12.480\nD;310")
+    assert any("Anzahl" in note and "point" in note for note in how["notes"])
+
+
 def test_thousands_beside_a_fold_change_stay_thousands():
     table = read("Sample\tReads\tFold change\nCtrl\t12,345\t1\nLPS\t15,022\t5.218\nDex\t11,870\t1.126")
     assert table["Reads"].tolist() == [12345, 15022, 11870]
@@ -62,6 +80,19 @@ def test_a_column_called_na_is_found_below_a_title_when_a_cell_is_empty():
 def test_the_untreated_lane_keeps_its_dose_of_zero():
     table = read("Lane\tInhibitor dose (uM)\tBand\n1\t-\t1.02\n2\t1\t0.85\n3\t10\t0.52\n4\t100\t0.11")
     assert table["Inhibitor dose (uM)"].tolist() == ["-", "1", "10", "100"] or table["Inhibitor dose (uM)"].tolist() == [0, 1, 10, 100]
+
+
+@pytest.mark.parametrize("times", [[24, 24, 24, 24], [0, 24, 24, 24]])
+def test_the_untreated_lane_keeps_its_dose_beside_a_single_time(times):
+    rows = zip(times, ["-", 1, 10, 100], [1.02, 0.85, 0.52, 0.11], strict=True)
+    table = read("Time (h)\tInhibitor (uM)\tSignal\n" + "\n".join("\t".join(map(str, row)) for row in rows))
+    assert table["Inhibitor (uM)"].tolist() in (["-", "1", "10", "100"], [0, 1, 10, 100])
+
+
+@pytest.mark.parametrize("time", ["Time point", "Zeit (h)", "h", "Date"])
+def test_a_dash_is_no_reading_under_other_names_of_a_time(time):
+    table = read(f"{time}\tDrug release (%)\tSD\n0\t-\t-\n1\t12.4\t1.1\n2\t21.8\t1.9\n4\t38.5\t2.2\n8\t57.1\t2.8\n12\t70.3\t3.0")
+    assert table["Drug release (%)"].dropna().tolist() == [12.4, 21.8, 38.5, 57.1, 70.3]
 
 
 @pytest.mark.parametrize("name", ["Drug release (%)", "药物累积释放率（%）", "Treatment A"])
@@ -118,6 +149,13 @@ def test_plus_and_minus_are_two_groups_of_patients(name, labels):
     assert found["columns"][-1] == name
 
 
+@pytest.mark.parametrize("negative", ["—", "/", "-"])
+def test_a_rare_positive_marker_keeps_both_groups(negative):
+    positive = np.arange(80) % 5 == 0
+    table = pd.DataFrame({"Patient": range(1, 81), "HER2": np.where(positive, "+", negative), "OS (months)": np.round(RNG.exponential(np.where(positive, 6, 25)) + 0.5, 1), "Status": np.where(positive, 1, np.arange(80) % 2)})
+    assert plot_start.start(table)["columns"] == ["OS (months)", "Status", "HER2"]
+
+
 def test_signs_that_only_the_dead_have_are_no_groups():
     dead = np.arange(60) % 2
     table = pd.DataFrame({"Patient": range(1, 61), "Group": ["A", "A", "B", "B"] * 15, "Treatment after relapse": np.where(dead == 1, np.array(["+", "-"])[np.arange(60) // 2 % 2], "/"),
@@ -142,6 +180,23 @@ def test_numbered_groups_with_a_positive_control_are_compounds(name):
     assert (found["kind"], found["columns"]) == ("dose", ["Dose (mg/kg)", "Tumor volume (mm3)", name])
 
 
+@pytest.mark.parametrize("solvent", ["Vehicle", "Solvent", "Medium"])
+def test_numbered_compounds_beside_their_solvent_are_compounds(solvent):
+    rows = [(1, 0)] * 6 + [(c, d) for c in (2, 3) for d in (1, 3, 10, 30) for _ in range(6)] + [(4, 10)] * 6
+    table = pd.DataFrame(rows, columns=["Compound", "Dose (mg/kg)"])
+    table.insert(1, solvent, np.where(table["Compound"] % 2 == 0, "DMSO", "Saline"))
+    table["Tumor volume (mm3)"] = np.round(900 / (1 + table["Dose (mg/kg)"] / (4 * table["Compound"])) + RNG.normal(0, 25, len(table)), 1)
+    found = plot_start.start(table)
+    assert (found["kind"], found["columns"]) == ("dose", ["Dose (mg/kg)", "Tumor volume (mm3)", "Compound"])
+
+
+def test_readings_of_a_control_group_are_no_compounds():
+    dose = np.repeat([1, 3, 10, 30, 100], 4)
+    table = pd.DataFrame({"Dose (mg/kg)": dose, "Control group": np.tile([3, 4, 4, 3], 5), "Treatment group": np.repeat([4, 3, 2, 1, 0], 4)})
+    spec = plot.normalize_spec({"kind": "dose"}, table)
+    assert spec.get("group") is None
+
+
 @pytest.mark.parametrize("name", ["Heart rate (bpm)", "Apoptosis rate", "Glucose uptake", "Mortality rate"])
 def test_a_rate_can_answer_to_a_dose(name):
     dose = np.repeat([0.1, 1, 3, 10, 30, 100], 5)
@@ -149,8 +204,11 @@ def test_a_rate_can_answer_to_a_dose(name):
     assert plot_start.start(table)["kind"] == "dose"
 
 
-def test_vaccine_doses_are_no_dose():
-    table = pd.DataFrame({"Country": list("ABCDEFGH"), "First dose (%)": [81, 75, 66, 90, 58, 71, 85, 62], "Second dose (%)": [77, 70, 60, 86, 50, 65, 80, 55], "Booster (%)": [50, 41, 30, 66, 20, 35, 52, 25]})
+@pytest.mark.parametrize("unit", ["%", "M", "million", "m", "units"])
+@pytest.mark.parametrize("booster", [True, False])
+def test_vaccine_doses_are_no_dose(unit, booster):
+    doses = {"First dose": [81, 75, 66, 90, 58, 71, 85, 62], "Second dose": [77, 70, 60, 86, 50, 65, 80, 55], "Booster": [50, 41, 30, 66, 20, 35, 52, 25]}
+    table = pd.DataFrame({"Country": list("ABCDEFGH"), **{f"{name} ({unit})": values for name, values in doses.items() if booster or name != "Booster"}})
     assert plot_start.start(table) is None
 
 
@@ -167,11 +225,18 @@ def test_levels_and_limits_of_variables_are_no_forest(label, names):
     assert plot_start.start(table) is None
 
 
-@pytest.mark.parametrize(("label", "effect", "low", "high"), [("Study", "Estimate", "Lower", "Upper"), ("Subgroup", "Point estimate", "LCL", "UCL"), ("Study", "Prevalence", "Lower", "Upper")])
+@pytest.mark.parametrize(("label", "effect", "low", "high"), [("Study", "Estimate", "Lower", "Upper"), ("Subgroup", "Point estimate", "LCL", "UCL"), ("Study", "Prevalence", "Lower", "Upper"),
+                         ("Study or Subgroup", "Estimate", "Lower", "Upper"), ("First author, year", "Estimate", "Lower", "Upper"), ("研究名称", "Estimate", "Lower", "Upper"), ("作者（年份）", "Estimate", "Lower", "Upper")])
 def test_studies_with_an_estimate_and_limits_are_a_forest(label, effect, low, high):
     value = np.array([0.2, 0.31, 0.28, 0.4, 0.35])
     table = pd.DataFrame({label: [f"Smith {y}" for y in range(2010, 2015)], effect: value, low: value - 0.1, high: value + 0.12})
     assert plot_start.start(table)["kind"] == "forest"
+
+
+@pytest.mark.parametrize("label", ["Study site", "Trial temperature", "研究地点", "试验条件"])
+def test_low_and_high_of_a_study_site_are_no_forest(label):
+    value = np.array([20.0, 31, 28, 40, 35])
+    assert plot_start.start(pd.DataFrame({label: list("ABCDE"), "Low": value - 5, "Center": value, "High": value + 6})) is None
 
 
 def test_a_budget_is_no_forest():
