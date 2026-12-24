@@ -82,7 +82,10 @@ function scheduleToastHide() {
   clearTimeout(toastTimer);
   toastTimer = 0;
   if (toastBad || toastPaused) return;
-  toastTimer = setTimeout(dismissToast, 3200);
+  // Long messages stay longer. A Chinese character takes about as long to read as two letters.
+  const text = document.getElementById('toast')?.textContent || '';
+  const length = [...text].reduce((sum, c) => sum + (c > '\u2e7f' ? 2 : 1), 0);
+  toastTimer = setTimeout(dismissToast, Math.min(12000, Math.max(3200, 1200 + 55 * length)));
 }
 
 function wireToast(box) {
@@ -111,12 +114,14 @@ function wireToast(box) {
   });
 }
 
+/** One message, or a list of messages that are shown together, each on a line of its own. */
 export function toast(message, bad = false) {
   if (typeof document === 'undefined') return;
   const box = document.getElementById('toast');
   if (!box) return;
   wireToast(box);
-  const text = say(message);
+  const text = [].concat(message).map(say).join('\n');
+  if (!text) return;
   toastBad = Boolean(bad);
   toastPaused = false;
   clearTimeout(toastTimer);

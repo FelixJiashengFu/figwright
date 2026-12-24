@@ -211,7 +211,7 @@ async function apply() {
     document.getElementById('lab-info').textContent =
       `${out.info.width} × ${out.info.height} px` + (out.info.mm ? `  ·  ${out.info.mm[0]} × ${out.info.mm[1]} mm @ ${out.info.dpi} dpi` : '');
     document.getElementById('lab-status').textContent = sayAll(out.info.steps).join('  ·  ');
-    for (const n of out.info.notes || []) toast(n);
+    toast(out.info.notes || []);
   } catch (err) { if (revision === lab.revision) fail(err); } finally { busy(null); }
 }
 
@@ -258,7 +258,7 @@ async function redraw() {
     show(out.image);
     document.getElementById('lab-info').textContent = file.name;
     document.getElementById('lab-status').textContent = '';
-    for (const n of out.info.notes || []) toast(n);
+    toast(out.info.notes || []);
   } catch (err) { fail(err); }
 }
 

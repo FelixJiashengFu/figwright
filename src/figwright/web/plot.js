@@ -534,7 +534,7 @@ async function exportChart(format) {
         ...source, spec: plot.spec, theme: chartTheme(), format, lang: getLang(), dpi: plot.dpi,
       }));
     saveBlob(out.blob, out.filename);
-    for (const n of out.notes) toast(n);
+    toast(out.notes);
   } catch (err) { fail(err); } finally { busy(null); }
 }
 
@@ -611,7 +611,7 @@ export function setupPlot() {
       if (out && table === plot.table && currentRender === plot.renderId) {
         plot.spec = out.spec;
         box.value = '';
-        for (const n of out.info.notes || []) toast(n);
+        toast(out.info.notes || []);
         await render();
       }
     } catch (err) { fail(err); }

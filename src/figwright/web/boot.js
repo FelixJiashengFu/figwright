@@ -132,7 +132,7 @@ export async function exportDialog(scene) {
             const out = await api.download('/api/export', body);
             saveBlob(out.blob, out.filename);
             if (out.info && out.info.width) status(`${out.filename}  ${out.info.width} × ${out.info.height} px`);
-            for (const n of out.notes) toast(n);
+            toast(out.notes);
           } catch (err) { fail(err); } finally { busy(null); }
         },
       }),

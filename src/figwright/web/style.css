@@ -473,7 +473,7 @@ label[for=plot-source] { display: block; margin: 10px 0 4px; }
 .busy button { flex: none; white-space: nowrap; }
 #busy-text { min-width: 0; overflow-wrap: anywhere; }
 .toast.bad { border-color: var(--danger); color: var(--danger); padding: 6px 8px 6px 18px; }
-.toast-msg { overflow-wrap: anywhere; }
+.toast-msg { overflow-wrap: anywhere; white-space: pre-line; }
 .toast-close { flex: none; min-height: 28px; padding: 3px 12px; font-size: .75rem; border-color: currentColor; color: var(--danger); background: transparent; }
 .toast-close:hover:not(:disabled) { background: var(--proof-soft); border-color: var(--danger); }
 .spinner {

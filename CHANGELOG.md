@@ -40,6 +40,7 @@
 - The PRISMA template kept only the numbers and lost the names of databases and exclusion reasons.
 - Templates report what they leave out, cut or change, such as connections to an unknown id, unknown types and icons, and panels or steps beyond the limit. An unknown relation type used to become an activation arrow without a word.
 - In the PRISMA template a single number for `identified` works, and `registers` is counted and drawn beside named databases. The offline mode reads databases by name, reasons for exclusion and the two kinds of exclusion from a sentence.
+- When an action has several notes, all of them are shown. Each used to replace the one before.
 - Decimal commas are recognised. `0,452` used to be read as 452.
 - "Fold change above 2" in an offline volcano request is drawn as |log2FC| ≥ 1.
 - Very small numbers, such as p = 1.6e-7, are no longer shown as 0 in the table preview and the column summary.

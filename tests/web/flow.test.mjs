@@ -6,7 +6,7 @@ import { FakeElement, event, openPage, serve, wait } from './dom-shim.mjs';
 import { exampleFor, exportDialog, firstLang, printVector } from '../../src/figwright/web/boot.js';
 import { placeChart } from '../../src/figwright/web/chart-picture.js';
 import { runJob } from '../../src/figwright/web/core/api.js';
-import { confirmBox, markTall, prompt } from '../../src/figwright/web/core/dom.js';
+import { confirmBox, markTall, prompt, toast } from '../../src/figwright/web/core/dom.js';
 import { state } from '../../src/figwright/web/core/state.js';
 import { routeFile, setupDrops } from '../../src/figwright/web/drops.js';
 import { setLang, STRINGS } from '../../src/figwright/web/i18n.js';
@@ -53,6 +53,15 @@ test('Enter that accepts an input method candidate does not answer a prompt', as
   input.value = '线粒体';
   input.dispatchEvent(event('keydown', { key: 'Enter', isComposing: false }));
   assert.equal(await answer, '线粒体');
+});
+
+test('all notes of one action are shown together', () => {
+  const page = start();
+  toast(['Bar chart of yield by plot', "No column is called 'ash'"]);
+  assert.equal(page.toast.textContent, "Bar chart of yield by plot\nNo column is called 'ash'");
+  assert.ok(!page.toast.classList.contains('hidden'));
+  toast([]);
+  assert.match(page.toast.textContent, /ash/, 'an action without notes leaves the last message alone');
 });
 
 test('the steps of a job are shown in words', async () => {
