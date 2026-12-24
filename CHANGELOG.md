@@ -37,7 +37,7 @@
 - In PNG and TIFF files, one Chinese character in a line replaced the font of the Latin words beside it and removed their bold.
 - The PRISMA template kept only the numbers and lost the names of databases and exclusion reasons.
 - Templates report what they leave out, cut or change, such as connections to an unknown id, unknown types and icons, and panels or steps beyond the limit. An unknown relation type used to become an activation arrow without a word.
-- In the PRISMA template a single number for `identified` works, and `registers` is counted and drawn beside named databases.
+- In the PRISMA template a single number for `identified` works, and `registers` is counted and drawn beside named databases. The offline mode reads databases by name, reasons for exclusion and the two kinds of exclusion from a sentence.
 - Step numbers in workflow figures are readable in every theme.
 - Settings are saved even when another program is reading the file at that moment.
 - On Windows, `figwright plot` ended in a traceback when its output went to a file or pipe and the caption held a character missing from the system code page, such as "²".

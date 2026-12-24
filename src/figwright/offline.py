@@ -17,6 +17,7 @@ from typing import Any
 from .builders.common import Canvas, has_cjk, pick_icon
 from .offline_charts import plot_edit, plot_spec  # noqa: F401 - used as offline.plot_edit and offline.plot_spec
 from .offline_edits import REFINE_HELP, refine, refine_ops  # noqa: F401 - used as offline.refine and so on
+from .offline_prisma import prisma_counts
 
 KINDS = ("illustration", "flowchart", "workflow", "pathway", "abstract", "poster", "prisma")
 
@@ -605,71 +606,11 @@ def poster_content(prompt: str, source: str = "") -> dict:
 
 
 # ------------------------------------------------------------------------- prisma
-_PRISMA_KEYS = [
-    ("databases", r"databases?|数据库"),
-    ("registers", r"registers?|registries|注册库|注册平台|登记"),
-    # How many were found in the first place. Checked before the words below so
-    # that "1200 records identified" is not read as a count of duplicates.
-    ("identified_total", r"records? identified|identified|检索到|共检索|检索获得|检出|初步检索|初检"),
-    # "900 after duplicates removed" is what is LEFT, not how many were removed.
-    ("after_duplicates", r"去重后|查重后|除重后|剩余|after (?:removing )?duplicates?|after duplicates? (?:were |are )?removed"),
-    ("duplicates", r"duplicates? records? removed|duplicates? removed|removed as duplicates?|去重(?!后)|重复记录|重复"),
-    ("automation", r"automation|自动化"),
-    ("other_removed", r"other reasons|其他原因"),
-    ("not_retrieved", r"not retrieved|未获取|未能获取|无法获取|未获得全文"),
-    ("sought", r"sought|retrieval|尝试获取|获取全文"),
-    ("assessed", r"assessed|eligibility|全文评估|评估"),
-    ("screened", r"screened|筛选(?!排除)|初筛(?!排除)"),
-    ("excluded", r"records excluded|excluded (?:by|at|during|in) (?:title|abstract|screening|the title)|screened out|title and abstract|题目和摘要|筛选排除|初筛排除|标题摘要|排除"),
-    ("excluded_reports_total", r"(?:reports?|full[- ]texts?|articles?) excluded|excluded (?:after|at|during|on) full[- ]text|全文排除|全文后排除|复筛排除"),
-    ("included_studies", r"included|纳入"),
-]
-_NUM = r"(\d[\d,，]*)"
-
-
 def prisma_content(prompt: str) -> dict:
     title, rest = explicit_title(prompt)
-    text = strip_instruction(rest)
     # The boxes are standard wording, so they follow the language asked in, even
     # when every number arrives as a bare digit.
-    out: dict[str, Any] = {"title": title, "lang": guess_lang(prompt)}
-    taken: list[tuple[int, int]] = []
-    for key, pat in _PRISMA_KEYS:
-        for rx in (rf"(?:{pat})[^\d\n。.;；,，]{{0,24}}?{_NUM}", rf"{_NUM}[^\d\n。.;；,，]{{0,14}}?(?:{pat})"):
-            found = None
-            for m in re.finditer(rx, text, re.IGNORECASE):
-                span = m.span(1)
-                if any(a < span[1] and span[0] < b for a, b in taken):
-                    continue
-                found = m
-                break
-            if found:
-                out[key] = int(re.sub(r"[,，]", "", found.group(1)))
-                taken.append(found.span(1))
-                break
-    # "full-text excluded 180 (wrong population 100, no control 60)"
-    m = re.search(r"(?:reports? excluded|full[- ]text[^\d\n]{0,20}excluded|全文排除|全文阅读后排除|复筛排除)[^\d\n(（]{0,16}" + _NUM + r"?[^\n(（]{0,10}[(（]([^)）]+)[)）]", text, re.IGNORECASE)
-    if m:
-        reasons = []
-        for part in re.split(r"[,，;；、]", m.group(2)):
-            mm = re.match(r"^\s*(.+?)\s*[:：=]?\s*(?:n\s*=\s*)?(\d[\d,]*)\s*(?:篇|条|项)?\s*$", part)
-            if mm and mm.group(1).strip().lower() not in ("", "n", "共", "总计", "合计", "total"):
-                reasons.append({"reason": mm.group(1).strip(), "n": int(mm.group(2).replace(",", ""))})
-        if reasons:
-            out["excluded_reports"] = reasons
-        elif m.group(1):
-            out["excluded_reports_total"] = int(re.sub(r"[,，]", "", m.group(1)))
-    left = out.pop("after_duplicates", None)
-    if left is not None:
-        # The number left after de-duplication is PRISMA's "records screened"
-        # box; the removed count is the difference, if we know what came in.
-        out.setdefault("screened", left)
-        total = out.get("identified_total")
-        if total is not None and total >= left:
-            out["duplicates"] = total - left
-        elif out.get("duplicates") is not None and out["duplicates"] >= left:
-            out.pop("duplicates")
-    return out
+    return {"title": title, "lang": guess_lang(prompt), **prisma_counts(strip_instruction(rest))}
 
 
 # ------------------------------------------------------------------- illustration
