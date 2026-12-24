@@ -339,7 +339,17 @@ def test_two_rows_a_day_make_one_line_over_the_dates(name):
 def test_the_mean_over_experiments_is_drawn_when_it_is_asked_for(name, wells):
     table = pd.DataFrame([(t, f"E{i}") for t in range(9) for i in (1, 2, 3) for _ in range(wells)], columns=["Time (h)", name])
     table["OD600"] = (0.1 * 1.4 ** table["Time (h)"] + RNG.normal(0, 0.02, len(table))).round(3)
-    assert chart(table, "line chart of mean OD600 over time with SEM") == ("line", "Time (h)", ["OD600"], None)
+    spreads = ["SEM", "error bars", "standard deviation", "standard error", "95% CI", "95% confidence intervals"]
+    for sentence in (*(f"line chart of mean OD600 over time with {spread}" for spread in spreads), "OD600随时间变化的均值折线图，加95%置信区间"):
+        assert chart(table, sentence) == ("line", "Time (h)", ["OD600"], None), sentence
+
+
+@pytest.mark.parametrize("name", ["Mouse", "Flask", "Volunteer", "Clone", "Dish", "Cage", "培养瓶", "志愿者"])
+@pytest.mark.parametrize("sentence", ["line chart of OD600 over time with SEM", "line chart of mean OD600 over time", "OD600随时间变化的折线图，加误差棒"])
+def test_one_value_of_each_flask_needs_only_the_mean_or_its_error(name, sentence):
+    table = pd.DataFrame([(t, f"F{i}") for t in range(5) for i in (1, 2, 3, 4)], columns=["Time (h)", name])
+    table["OD600"] = (0.1 * 1.4 ** table["Time (h)"] + RNG.normal(0, 0.02, len(table))).round(3)
+    assert chart(table, sentence) == ("line", "Time (h)", ["OD600"], None)
 
 
 MICE = pd.DataFrame({"组别": np.repeat(["对照", "模型", "给药"], 8), "性别": ["雌", "雄"] * 12, "体重": RNG.normal(21, 1, 24).round(1), "血糖": RNG.normal(8, 1, 24).round(1)})
