@@ -416,7 +416,8 @@ def _numbers_compounds(df, x: str, c: str) -> bool:
     labels = sorted(rows[c].unique())
     if one_dose_each(rows, x, c):
         return 2 * len(labels) <= len(rows)
-    if len(labels) > 1 and COMPOUNDS.fullmatch(c.strip().lower()) and 2 * len(labels) <= len(rows) and any(o not in (x, c) and is_number(df[o]) and _measured(o) for o in df.columns):
+    bare = (COMPOUNDS.fullmatch(_plain(c)) and not re.fullmatch("treated|cells?", _plain(c))) or re.fullmatch("treatment groups?", _plain(c))  # 'Treated' counts the animals
+    if bare and 1 < len(labels) <= len(rows) / 2 and not any(_NO_DRUG.fullmatch(_plain(o)) for o in df.columns) and any(o not in (x, c) and is_number(df[o]) and _measured(o) for o in df.columns):
         return True
     if not _have_series(rows, x, c):
         return False

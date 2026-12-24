@@ -79,7 +79,7 @@ def related(req: Request, columns: list[dict], kind: str | None) -> tuple[list[s
         for m in filter(None, (re.compile(pattern, re.IGNORECASE).search(req.said, at) for at in (0, *(m.end() for m in re.finditer(MARK, req.said))))):
             ys, x = req.columns(m["y"]), req.columns(m["x"])[0]
             same = pattern in _PAIRS[-3:] and is_condition(ys[0]) and not is_condition(x)  # "the relation of yield and temperature" has no order
-            if x in numbers and len(ys) == 1 and ((ys[0] not in numbers and not is_time(x)) or same):  # "treatment vs viability"
+            if x in numbers and len(ys) == 1 and ((ys[0] not in numbers and not (is_time(x) and ("随" in m.group() or 2 * unique[x] <= int(columns[0].get("rows") or 0)))) or same):  # "treatment vs viability"
                 ys, x = [x], ys[0]
             if x in ys or not all(y in numbers for y in ys) or (kind in FLAT and x in numbers and unique[x] > CATEGORIES):
                 continue  # bars of two measurements stand side by side
@@ -121,7 +121,7 @@ def exchanges(req: Request, fresh: bool = False) -> list[tuple[list[str], list[s
     return found
 
 
-def _by(text: str, req: Request) -> list[str]:
+def _by(text: str, req: Request, sets=()) -> list[str]:
     """What the values are shown for: "by treatment", "for each batch", "各组别". Sorting "by score" is something else."""
     out: list[str] = []
     some = r"(?:the\s+|each\s+|every\s+|all\s+|different\s+|various\s+|individual\s+|(?:two|three|four|five|six|\d+)\s+)*"
@@ -133,7 +133,7 @@ def _by(text: str, req: Request) -> list[str]:
         if not has(r"^(?:sort|order|rank|label|annotat|normali[sz]|divid|multipl|weigh|adjust|correct|scal|averag|pool)", m.group("word") or ""):
             req.saw(m.group()[len(m.group("word") or "") :])
             # "compare doses" is about the doses, and "compare viability" is not one chart for each viability.
-            out += req.columns(m.group("c") or m.group("d")) if not m.group("e") else [c for c in req.columns(m.group("e")) if (is_condition(c) and not has(r"^\W*compar", m.group())) or (has(r"^\W*(?:between|among)", m.group()) and len(req.columns(m.group("e"))) == 1)]
+            out += req.columns(m.group("c") or m.group("d")) if not m.group("e") else [c for c in req.columns(m.group("e")) if (is_condition(c) and (c in sets or not has(r"^\W*compar", m.group()))) or (has(r"^\W*(?:between|among)", m.group()) and len(req.columns(m.group("e"))) == 1)]
     return list(dict.fromkeys(out))
 
 
@@ -298,7 +298,8 @@ def columns_for(kind: str, req: Request, columns: list[dict], current: dict, ski
             out["x"] = along
     placed = {out.get("x"), out.get("group"), split, *(out.get("y") or [])}
     # A number after "by" is a category too, as in "viability by dose", when it has few enough values for one.
-    by = [c for c in _by(req.said, req) if c in mentioned and (c not in numbers or unique[c] <= CATEGORIES or kind in ("line", "scatter"))]
+    sets = {c["name"] for c in columns if is_setting(c) and c.get("even", True) and 2 * unique[c["name"]] <= int(c.get("rows") or 0)}
+    by = [c for c in _by(req.said, req, sets) if c in mentioned and (c not in numbers or unique[c] <= CATEGORIES or kind in ("line", "scatter"))]
     measured = kind not in BIO and any(not is_condition(c) for c in drawn)  # a chart that shows a measurement keeps it when a dose is only mentioned
     fixed = {c["name"] for c in columns if measured and is_setting(c)} - {c for m in re.finditer(_OF, req.said, re.IGNORECASE) for c in req.columns(m[1])}
     num = [c for c in mentioned if c in numbers and c not in by and c != skip and (c not in placed or kind in BIO) and (kind in BIO or not _only_given(c, req)) and c not in fixed]

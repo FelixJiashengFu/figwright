@@ -48,6 +48,7 @@ _COMPARE = r"(?<![a-z])(?:compar\w*|vs\.?|versus|between|differ\w*)(?![a-z])|对
 
 
 MOST_LINES = 12  # the same as MAX_LINE_GROUPS in plot.py
+_RUNS = r"(?<![a-z])(?:experiments?|exp|runs?|batch(?:es)?|donors?|mouse|mice|rats?|animals?|wells?|trials?|plates?|samples?|specimens?|subjects?|patients?|replicates?|reps?)(?![a-z])|实验|批次|供体|鼠|孔|样品|样本|动物|平行|重复|患者"
 _REPEATS = r"replicate|(?<![a-z])reps?(?![a-z])|重复|平行"  # these are there to be averaged
 
 
@@ -161,9 +162,9 @@ def _together(req: Request, column: str) -> bool:
     every = r"(?:(?:the|all|both|different)\s+)"
     together = r"(?!\s+(?:in|into|on|within)\s+(?:(?:one|a|an|the|same|single)\s+)+(?:\w+\s+)?(?:charts?|figures?|plots?|graphs?|panels?|axes))"  # side by side in one chart
     return column in req.away or bool(req.find(
-        rf"(?<![a-z])(?:mean|average)\s+(?:of|over|across)\s+(?:the\s+)?(?:all|both)\s+(?:of\s+)?(?:the\s+)?{group}"
-        rf"|(?<![a-z])(?:averag|pool|combin|merg)(?:ed|ing)\s+(?:(?:over|across)\s+)?{every}*{group}|(?<![a-z])(?:average|pool|combine|merge)\s+{every}+{group}{together}"
-        rf"|(?<![a-z])(?:all|both)\s+(?:the\s+)?{group}\s+(?:averaged|pooled|combined|merged)(?![a-z]){together}|(?<![a-z])(?:overall|grand)\s+(?:means?|averages?)(?![a-z])"
+        rf"(?<![a-z])(?:(?:mean|average)\s+(?:of|over|across)|averages\s+(?:over|across))\s+(?:the\s+)?(?:all|both)\s+(?:of\s+)?(?:the\s+)?{group}"
+        rf"|(?<![a-z])(?:averag|pool|combin|merg)(?:ed|ing)\s+(?:(?:over|across)\s+)?{every}*{group}|(?<![a-z])(?:(?:average|pool)\s+{every}+{group}|(?:combine|merge)\s+{every}+{group}{together})"
+        rf"|(?<![a-z])(?:all|both)\s+(?:the\s+)?{group}\s+(?:(?:averaged|pooled)(?![a-z])|(?:combined|merged)(?![a-z]){together})|(?<![a-z])(?:overall|grand)\s+(?:means?|averages?)(?![a-z])"
         rf"|(?<![a-z])(?:no|without|ignor\w+|regardless\s+of)\s+(?:(?:any|the|separate)\s+)*{group}(?!\s+(?:label|name|[a-z0-9](?![a-z0-9])|\d))|(?<![a-z])ungrouped(?![a-z])"
         rf"|合并(?:所有|全部|各)?的?{group}|(?:所有|全部){group}(?:的?数据)?(?:一起|放在一起|合在一起)?的?(?:取|求|算|计算)?(?:平均(?!的?{MARK})|均值|合并)|总体?的?(?:平均|均值)"
         rf"|不(?:要|用|再|需要)?(?:(?:按照?|区分|分){group}|分组)"
@@ -229,7 +230,7 @@ def one_line_each(req: Request, out: dict, current: dict, asked: dict, found: Fo
         return
     if len(named) > 1 or (not named and req.find(_EVERY)) or 0 < rows <= int(info[x].get("unique") or 0):
         return  # nothing is averaged, or the mean was asked for
-    if has(r"(?<![a-z])(?:means?|averages?|sem|sd|error\s+bars?)(?![a-z])|均值|平均|误差|标准[误差]", req.spelled(req.marked)[0]) and rows <= int(info[x].get("unique") or 0) * int(before.get("unique") or 0) and not has(rf"{_COLUMN[1]}|cohort|队列", str(before["name"]).strip()):
+    if has(r"(?<![a-z])(?:means?|averages?|sem|sd|error\s+bars?)(?![a-z])|均值|平均|误差|标准[误差]", req.marked) and has(_RUNS, str(before["name"])) and rows <= int(info[x].get("unique") or 0) * int(before.get("unique") or 0) and not has(rf"{_COLUMN[1]}|cohort|队列", str(before["name"]).strip()):
         return
     ys = named or [c for c in out.get("y") or [] if c in info and not is_id(info[c]) and not is_time(c) and not is_setting(info[c])] or (out.get("y") or [])[:1]
     moved, alone = _moved(out, current, info), _alone(before, _filters(found, current))

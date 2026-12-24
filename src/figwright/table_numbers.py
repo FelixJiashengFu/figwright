@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 
-from .plot_bio_columns import says, tag, words
+from .plot_bio_columns import says, tag, time_rank, words
 from .plot_effect_columns import _DOSE_WORD, _DOSES, _DRUGS
 from .plot_filters import is_number
 
@@ -176,7 +176,7 @@ def _are_levels(df, c: str, dash) -> bool:
     if measured > len(often) and 2 * int((each > 1).sum()) > len(each) and (named or (often[-1] > 1 and max(often) <= 2 * min(often))):
         return True
     row = dash[dash | df[c].notna()].tolist()
-    if (at and not any(says(names, c) for names in (_DOSE_WORD, _DRUGS, _TREATMENTS))) or not measured or not (all(row[:often[-1]]) or all(row[-often[-1]:])):
+    if (at and (not any(says(names, c) for names in (_DOSE_WORD, _DRUGS, _TREATMENTS)) or any(time_rank(o) is not None for o in df.columns[:at]))) or not measured or not (all(row[:often[-1]]) or all(row[-often[-1]:])):
         return False
     if named:
         return bool(numbers.is_monotonic_increasing or numbers.is_monotonic_decreasing)
@@ -188,9 +188,15 @@ def _small_beside(cut, rest) -> bool:
     return len(cut) > 0 and len(rest) > 0 and bool(rest.str.fullmatch(r"[+-]?\d{1,3}").all())
 
 
-def _hundreds(rest) -> bool:
-    """Whether whole numbers from 100 to 999 stand beside points before three digits: 850 beside 1.234. A 1 beside 5.218 is the control of a fold change."""
-    return len(rest) > 0 and bool(rest.str.fullmatch(r"[+-]?[1-9]\d\d").all())
+def _hundreds(cut, rest) -> bool:
+    """Whether points before three digits cut thousands, because 850 stands beside 1.234 and would be far more than the others.
+
+    A 1 beside 5.218 is the control of a fold change, a 100 beside 85.231 that of a percentage, and 250 beside 248.312 a weight.
+    """
+    if not len(rest) or not rest.str.fullmatch(r"[+-]?\d{1,3}").all():
+        return False
+    whole = max((int(v.lstrip("+-")) for v in set(rest) - {"100"}), default=0)
+    return whole >= 100 and whole > 2 * cut.str.lstrip("+-").astype(float).max()
 
 
 def _written_in_thousands(cut, rest) -> bool:
@@ -230,7 +236,7 @@ def _read_signs(df, plain: dict, commas: dict, signs: Signs) -> None:
         cut = cells[cells.str.contains(".", regex=False)]
         if len(cut) and all_like(cut, _POINTED_THOUSANDS):
             pointed[c] = cut, cells.drop(cut.index)
-    small = signs.free and any(_hundreds(rest) for _cut, rest in pointed.values())
+    small = signs.free and any(_hundreds(*parts) for parts in pointed.values())
     signs.comma = signs.comma or small
     for c, (cut, decimal, thousands, certain) in ways.items():
         if decimal and signs.comma and (certain or not thousands or not signs.point):

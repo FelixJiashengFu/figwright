@@ -26,6 +26,10 @@ def read(text: str, name: str = "table.tsv") -> pd.DataFrame:
     ("Time\tpH\n0\t7\n1\t7.125\n2\t7.250", [7, 7.125, 7.25]),
     ("Sample;Weight\nA;12\nB;11.875\nC;12.125", [12, 11.875, 12.125]),
     ("Station\tAnzahl\nA\t850\nB\t1.045\nC\t12.345", [850, 1045, 12345]),
+    ("Ort;Anzahl\nA;1.097\nB;356\nC;81\nD;8.229\nE;440", [1097, 356, 81, 8229, 440]),
+    ("Sample\tViability (%)\nCtrl\t100\nT1\t89.534\nT2\t17.887", [100, 89.534, 17.887]),
+    ("Dose\tResponse (%)\n0\t100\n1\t85.231\n2\t41.050\n3\t0", [100, 85.231, 41.05, 0]),
+    ("Rat\tWeight (g)\n1\t252\n2\t248.312\n3\t251.125", [252, 248.312, 251.125]),
 ])
 def test_a_control_of_one_makes_no_thousands_of_the_other_numbers(text, values):
     assert read(text).iloc[:, 1].tolist() == values
@@ -60,7 +64,20 @@ def test_the_untreated_lane_keeps_its_dose_of_zero():
     assert table["Inhibitor dose (uM)"].tolist() == ["-", "1", "10", "100"] or table["Inhibitor dose (uM)"].tolist() == [0, 1, 10, 100]
 
 
-def visits(number_format: str) -> pd.DataFrame:
+@pytest.mark.parametrize("name", ["Drug release (%)", "药物累积释放率（%）", "Treatment A"])
+def test_a_dash_at_the_start_of_a_time_course_is_no_reading(name):
+    table = read(f"Time (h)\t{name}\tSD\n0\t-\t-\n1\t12.4\t1.1\n2\t21.8\t1.9\n4\t38.5\t2.2\n8\t57.1\t2.8\n12\t70.3\t3.0\n24\t88.6\t2.5")
+    assert table[name].dropna().tolist() == [12.4, 21.8, 38.5, 57.1, 70.3, 88.6]
+
+
+@pytest.mark.parametrize("text", ["Table 1\nGroup,Median,IQR\nC,9,3;18\nB,3,1;28\nA,4,1;27", "Group,Median,IQR\nC,9,3;18\nB,3,1;28\nA,4,1;27"])
+def test_ranges_with_a_semicolon_do_not_cut_a_table_with_commas(text):
+    table = read(text, "table.csv")
+    assert list(table) == ["Group", "Median", "IQR"]
+    assert table["Median"].tolist() == [9, 3, 4]
+
+
+def workbook(number_format: str) -> bytes:
     book = Workbook()
     sheet = book.active
     sheet.append(["Collected", "Arm", "Glucose"])
@@ -70,16 +87,23 @@ def visits(number_format: str) -> pd.DataFrame:
             sheet.cell(sheet.max_row, 1).number_format = number_format
     data = io.BytesIO()
     book.save(data)
-    return plot.load_table("visits.xlsx", data.getvalue())
+    return data.getvalue()
+
+
+def visits(number_format: str) -> pd.DataFrame:
+    return plot.load_table("visits.xlsx", workbook(number_format))
 
 
 @pytest.mark.parametrize("shown", ["yyyy-mm-dd", "[$-409]d\\-mmm\\-yyyy;@", 'yyyy"年"m"月"d"日"', "mm/dd/yy"])
 def test_a_workbook_that_shows_only_days_is_read_in_days(shown):
+    said = plot.read_table("visits.xlsx", workbook(shown))[1]["notes"]
+    assert said == ["the time of day in 'Collected' was left out, because the workbook shows only the date; to keep it, give the cells a format with hours"]
     assert visits(shown)["Collected"].unique().tolist() == ["2024-03-01", "2024-03-08", "2024-03-15"]
 
 
 @pytest.mark.parametrize("shown", ["yyyy-mm-dd h:mm", "[$-409]m/d/yy h:mm AM/PM;@", "mm:ss.0", "yyyy-mm-dd hh:mm:ss"])
 def test_a_workbook_that_shows_the_time_keeps_it(shown):
+    assert plot.read_table("visits.xlsx", workbook(shown))[1]["notes"] == []
     assert visits(shown)["Collected"].nunique() == 12
 
 
@@ -94,12 +118,28 @@ def test_plus_and_minus_are_two_groups_of_patients(name, labels):
     assert found["columns"][-1] == name
 
 
-def test_numbered_groups_with_a_positive_control_are_compounds():
+def test_signs_that_only_the_dead_have_are_no_groups():
+    dead = np.arange(60) % 2
+    table = pd.DataFrame({"Patient": range(1, 61), "Group": ["A", "A", "B", "B"] * 15, "Treatment after relapse": np.where(dead == 1, np.array(["+", "-"])[np.arange(60) // 2 % 2], "/"),
+                          "OS (months)": np.round(RNG.exponential(20, 60) + 0.5, 1), "Status": dead})
+    assert plot_start.start(table)["columns"] == ["OS (months)", "Status", "Group"]
+
+
+def test_the_number_of_treated_animals_is_no_compound():
+    dose = np.tile(np.repeat([1, 3, 10, 30, 100], 3), 2)
+    substance, treated = np.repeat(["Imidacloprid", "Spinosad"], 15), np.random.default_rng(3).integers(28, 31, 30)
+    dead = np.round(treated * dose / (dose + np.where(substance == "Spinosad", 40, 5))).astype(int)
+    table = pd.DataFrame({"Insecticide": substance, "Dose (mg/L)": dose, "Treated": treated, "Dead": dead, "Mortality (%)": (100 * dead / treated).round(1)})
+    assert plot.normalize_spec({"kind": "dose"}, table)["group"] == "Insecticide"
+
+
+@pytest.mark.parametrize("name", ["Group", "Treatment group"])
+def test_numbered_groups_with_a_positive_control_are_compounds(name):
     rows = [(1, 0)] * 6 + [(g, d) for g in (2, 3) for d in (1, 3, 10, 30) for _ in range(6)] + [(4, 10)] * 6
-    table = pd.DataFrame(rows, columns=["Group", "Dose (mg/kg)"])
-    table["Tumor volume (mm3)"] = np.round(900 / (1 + table["Dose (mg/kg)"] / (4 * table["Group"])) + RNG.normal(0, 25, len(table)), 1)
+    table = pd.DataFrame(rows, columns=[name, "Dose (mg/kg)"])
+    table["Tumor volume (mm3)"] = np.round(900 / (1 + table["Dose (mg/kg)"] / (4 * table[name])) + RNG.normal(0, 25, len(table)), 1)
     found = plot_start.start(table)
-    assert (found["kind"], found["columns"]) == ("dose", ["Dose (mg/kg)", "Tumor volume (mm3)", "Group"])
+    assert (found["kind"], found["columns"]) == ("dose", ["Dose (mg/kg)", "Tumor volume (mm3)", name])
 
 
 @pytest.mark.parametrize("name", ["Heart rate (bpm)", "Apoptosis rate", "Glucose uptake", "Mortality rate"])
@@ -111,6 +151,19 @@ def test_a_rate_can_answer_to_a_dose(name):
 
 def test_vaccine_doses_are_no_dose():
     table = pd.DataFrame({"Country": list("ABCDEFGH"), "First dose (%)": [81, 75, 66, 90, 58, 71, 85, 62], "Second dose (%)": [77, 70, 60, 86, 50, 65, 80, 55], "Booster (%)": [50, 41, 30, 66, 20, 35, 52, 25]})
+    assert plot_start.start(table) is None
+
+
+def test_a_booster_dose_in_micrograms_is_a_dose():
+    dose = np.repeat([1, 3, 10, 30, 100, 300], 4)
+    table = pd.DataFrame({"Booster dose (µg)": dose, "Antibody titer": np.round(1000 * dose / (dose + 12) + RNG.normal(0, 10, 24), 1)})
+    assert plot_start.start(table)["kind"] == "dose"
+
+
+@pytest.mark.parametrize(("label", "names"), [("Factor", ["Low", "Center", "High"]), ("Variable", ["Result", "Lower limit", "Upper limit"])])
+def test_levels_and_limits_of_variables_are_no_forest(label, names):
+    middle = np.array([60, 7, 20, 13.2])
+    table = pd.DataFrame({label: ["Temperature", "pH", "Time", "Hemoglobin"], **dict(zip(sorted(names, key=lambda n: ("High" in n or "Upper" in n) - ("Low" in n)), (middle * 0.7, middle, middle * 1.3), strict=True))})
     assert plot_start.start(table) is None
 
 
@@ -147,6 +200,34 @@ def test_what_is_compared_between_groups_is_measured(name, others):
         assert chart(table, sentence)[1:3] == ("Group", [name])
 
 
+@pytest.mark.parametrize("sentence", ["Treatment vs Reaction time (s)", "Treatment versus Reaction time (s)", "box plot of Treatment vs Reaction time (s)"])
+@pytest.mark.parametrize("others", [["Score"], []])
+def test_a_time_can_be_what_was_measured(sentence, others):
+    table = pd.DataFrame({"Treatment": np.repeat(["A", "B", "C"], 12), **{c: RNG.normal(20, 3, 36).round(3) for c in ("Reaction time (s)", *others)}})
+    assert chart(table, sentence)[1:3] == ("Treatment", ["Reaction time (s)"])
+
+
+@pytest.mark.parametrize("sentence", ["compare doses", "compare the doses", "compare all doses", "bar chart comparing doses"])
+@pytest.mark.parametrize("name", ["Dose (mg/kg)", "Temperature"])
+def test_doses_that_are_compared_are_not_what_was_measured(name, sentence):
+    table = pd.DataFrame({name: np.repeat([0, 10, 30, 100], 6), "Sex": ["F", "M"] * 12, "Weight": RNG.normal(20, 2, 24).round(2)})
+    assert chart(table, sentence.replace("doses", "doses" if "Dose" in name else "temperatures"))[1:3] == (name, ["Weight"])
+
+
+@pytest.mark.parametrize("name", ["Site", "Species", "Cell line", "采样点"])
+def test_two_sites_sampled_in_turn_are_two_lines(name):
+    days = pd.date_range("2024-03-01", periods=12, freq="3D").repeat(3)
+    table = pd.DataFrame({"Date": days.strftime("%Y-%m-%d"), name: np.repeat(["River", "Lake"] * 6, 3), "Nitrate": RNG.normal(np.repeat([5, 14] * 6, 3), 1).round(2)})
+    assert chart(table, "line chart of Nitrate over Date")[3] == name
+
+
+@pytest.mark.parametrize("name", ["Drug", "Genotype", "Country", "药物"])
+@pytest.mark.parametrize("sentence", ["line chart of Mean over Day", "line chart of Mean over Day without error bars"])
+def test_a_summary_of_several_drugs_keeps_a_line_for_each(name, sentence):
+    table = pd.DataFrame([(d, g) for d in range(6) for g in ("A", "B", "C")], columns=["Day", name]).assign(Mean=RNG.normal(20, 3, 18).round(2), SD=RNG.normal(2, 0.3, 18).round(2))
+    assert chart(table, sentence) == ("line", "Day", ["Mean"], name)
+
+
 def test_a_group_called_control_is_no_preposition():
     table = pd.DataFrame({"组别": np.repeat(["对照组", "给药组"], 15), "评分": RNG.normal(5, 1, 30).round(2), "血药浓度": RNG.normal(20, 3, 30).round(2)})
     assert chart(table, "比较对照组和给药组的血药浓度")[1:3] == ("组别", ["血药浓度"])
@@ -177,7 +258,7 @@ def test_statistics_at_the_end_are_the_test(sentence):
     assert not any("统计" in n for n in notes)
 
 
-@pytest.mark.parametrize("sentence", ["统计各组体重", "各组体重的箱线图，不做统计", "各组体重的箱线图，不要统计", "各组体重的箱线图，不统计", "对体重进行统计", "按组别做统计，画体重的柱状图"])
+@pytest.mark.parametrize("sentence", ["统计各组体重", "各组体重的箱线图，不做统计", "各组体重的箱线图，不要统计", "各组体重的箱线图，不统计", "对体重进行统计", "按组别做统计，画体重的柱状图", "各组体重的统计", "对体重做统计", "体重的描述性统计", "各组体重的箱线图，没有统计", "各组体重的箱线图，无需统计"])
 def test_other_statistics_are_no_test(sentence):
     assert not draw(MICE, sentence)[1].get("stats")
 
@@ -190,6 +271,6 @@ def test_groups_side_by_side_are_not_pooled(sentence):
     assert chart(GROWTH, sentence, {"kind": "bar", "x": "Group", "y": ["Volume"]})[3] == "Group" or chart(GROWTH, sentence, {"kind": "bar", "x": "Group", "y": ["Volume"]})[1] == "Group"
 
 
-@pytest.mark.parametrize("sentence", ["line chart of the mean of all groups over time", "line chart over time, all groups pooled", "line chart over time without groups", "所有组的平均值随时间变化的折线图"])
+@pytest.mark.parametrize("sentence", ["line chart of the mean of all groups over time", "line chart over time, all groups pooled", "line chart over time without groups", "average all groups in one line chart over time", "line chart over time with all groups averaged in one plot", "所有组的平均值随时间变化的折线图"])
 def test_groups_are_pooled_on_request(sentence):
     assert chart(GROWTH, sentence, {"kind": "bar", "x": "Group", "y": ["Volume"]}) == ("line", "Day", ["Volume"], None)

@@ -19,7 +19,8 @@ Bar, box, violin and line charts draw such a label as a group of its own and say
 so in a note. In the group column of a survival, dose-response or forest plot,
 `NA` and `N/A` count as missing, again with a note. A column may itself be called
 `Na` or `NA`. Dates in a workbook keep their time of day if the workbook
-shows it. Where the cells show only the date, readings of one day belong together.
+shows it. Where the cells show only the date, readings of one day belong together, and a
+note says so.
 
 The separator of a text table is the tab, semicolon or comma that cuts the
 header and the rows below it alike. A gene list or `Boston, MA` therefore needs

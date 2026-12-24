@@ -23,7 +23,7 @@ _USES = {
     "logy": ("scatter", "line", "bar", "box", "violin", "hist", "dose"),
 }
 # "箱线图，做统计" ends with the test it asks for; 对体重进行统计 and 按组别统计 are about the values.
-_STATS_LAST = r"(?<![\ue000-\uf8ff不别])(?<!进行)(?<![不别无][要用做看])统计(?:结果)?(?=[\s。.!！]*$)"
+_STATS_LAST = r"(?:(?:^|[,，。;；\n])\s*(?:[请再并也]\s*)?(?:做(?:一?[下个])?|给出|附上?)?|图[和与及并]|图加上?(?:组间)?|[,，]\s*组间)统计(?:结果)?(?=[\s。.!！]*$)"
 _STATS = (
     r"t[- ]?test|t\s*检验|anova|方差分析|significan\w*|statistic\w*|统计学?上?的?(?:检验|差异|显著性?|意义|分析|比较)|显著性?|p ?值|(?<!of )(?<![a-z])p[\s_-]*values?|mann|wilcoxon|kruskal|tukey|检验|组间比较|两两比较|(?<![a-z])stats?(?![a-z])"
     # 统计 by itself means to summarise, as in 统计各组体重 and 对体重进行统计. "加统计" adds a test, and "不做统计" is about one.

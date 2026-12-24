@@ -54,8 +54,10 @@ _KINETICS = words(r"peak ?(?:areas?|heights?)|area (?:ratio|counts?)|^areas?$|ve
                   "峰面积|峰高|(?<!生长)(?<!增殖)(?<!增长)速率|初速|速度")
 _JUST_A_RATE = re.compile(r"(?:(?:initial |reaction |uptake )?rate|uptake|反应速率|摄取量?)")  # a heart rate or an apoptosis rate answers to a dose
 _SHOTS = words(r"(?:first|second|third|fourth|1st|2nd|3rd|4th|booster) doses?|doses (?:administered|delivered|distributed)", "第[一二三四]剂")
+_AMOUNT = re.compile(r"(?<![a-z])(?:(?:[npuµμm]|mc)?(?:g|mol|l|m)|iu|gy|units?)(?![a-z])")
 _SUBSTRATE = words(r"substrates?|^\[s\]|^s(?=\s*(?:$|[(（\[,/]|[munpµμ]?m(?:ol)?(?![a-z])))", "底物")  # but not 'S1P' and 'S-ketamine'
 _STANDARD = words(r"standards?(?! dev| err)|calib\w*", "标准(?!差|误|化)|标样|标品|校准")
+_ROW_IS_A_STUDY = re.compile(r"(?:stud(?:y|ies)|trials?|authors?|subgroups?|研究|试验|作者|亚组)(?: ?(?:name|id|\(year\)|and year))?")
 _CLOCK = words(r"time(?: ?points?)?|hours?|hrs?|h|days?|weeks?|months?|visit|cycle", "时间|时点|小时|天数|周数|月数|第.天|访视")
 
 
@@ -109,7 +111,7 @@ def _forest(df, numeric: list[str]) -> list[str]:
     limits = all(says(_BOUNDS, c) or says(_CONFIDENCE, c) or _JUST_LOW_OR_HIGH.fullmatch(_plain(c)) for c in (low, high))
     effects = [c if any(says(STUDIES, name) for name in df.columns) else _OF_ANYTHING.sub(" ", _plain(c)) for c in (estimate, low, high)]
     # 'Control', 'Low' and 'High' are groups. The estimate of a budget has a low and a high as well, and the mean of a control chart an LCL and a UCL.
-    if not (limits and (says(MEASURE, effects[0]) or any(says(STUDIES, name) for name in df.columns) or any(says(RATIO, c) for c in effects) or any(says(_CONFIDENCE, c) for c in (low, high)))):
+    if not (limits and (says(MEASURE, effects[0]) or any(_ROW_IS_A_STUDY.fullmatch(_plain(name)) for name in df.columns if name not in numeric) or any(says(RATIO, c) for c in effects) or any(says(_CONFIDENCE, c) for c in (low, high)))):
         return []
     rows = df[[estimate, low, high]].dropna()
     if rows[low].nunique() == rows[high].nunique() == 1 < rows[estimate].nunique():
@@ -119,7 +121,7 @@ def _forest(df, numeric: list[str]) -> list[str]:
 
 
 def _dose(df, numeric: list[str]) -> list[str | None]:
-    named = [c for c in numeric if (says(_DOSE_WORD, c) or says(_DOSES, c)) and not says(_SHOTS, c)]
+    named = [c for c in numeric if (says(_DOSE_WORD, c) or says(_DOSES, c)) and not (says(_SHOTS, c) and not _AMOUNT.search(str(c).lower()))]
     # Concentration over time is a blood level. Doses at several times are several curves.
     if not named or any(says(_CLOCK, c) and not _responds(c) and df[c].nunique() > 1 for c in df.columns):
         return []

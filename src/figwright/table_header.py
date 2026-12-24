@@ -91,6 +91,7 @@ def separator(text: str) -> str:
     lines = first_lines(text)
     named = next((line for line in lines if ";" in line), "; ")
     semicolons = "; " not in named and not re.search(r",[^\W\d]", named)
+    alone = semicolons and not re.search(r",\S", named)  # then a comma in the title may not outnumber them
     tabs = 2 * sum("\t" in line.strip() for line in lines) >= max(len(lines), 1)  # one at the end of every line cuts nothing
 
     def fit(sep: str) -> tuple:
@@ -100,7 +101,7 @@ def separator(text: str) -> str:
             together, top = (together + 1, top) if 1 < width <= top else (int(width > 1), width)
             longest = max(longest, together)
         cells, alike = next(iter(Counter(w for w in widths if w > 1).most_common(1)), (0, 0))
-        return tabs and sep == "\t", longest + (semicolons and sep == ";"), semicolons and sep == ";", alike, cells  # nobody types a tab into a cell
+        return tabs and sep == "\t", longest + (alone and sep == ";"), semicolons and sep == ";", alike, cells  # nobody types a tab into a cell
 
     return max("\t,;", key=fit)
 

@@ -211,6 +211,8 @@ export const ENGINE_RULES = [
     `「${list(m[1])}」里不带点的数都是小于 1000 的整数，所以点按千位分隔符读取：${m[2]} 就是 ${m[3]}；如果点是小数点，请给每个数都写上小数位`],
   [/^the point in (.+) was read as the decimal sign; if it separates thousands, so that (.+) is (.+), take the points out/, (m) =>
     `「${list(m[1])}」里的点按小数点读取；如果点是千位分隔符，也就是 ${m[2]} 表示 ${m[3]}，请去掉这些点`],
+  [/^the time of day in (.+) was left out, because the workbook shows only the date/, (m) =>
+    `「${list(m[1])}」里的钟点没有读入，因为工作簿只显示日期；要保留钟点，请把单元格格式改成带时间的`],
   [/^(\d+) cell\(s\) with only a dash in (.+) were read as empty; if a dash stands for zero/, (m) =>
     `「${list(m[2])}」里有 ${m[1]} 个只写了短横线的格子，按空格子读取；如果短横线表示 0 或未处理，请写成 0`],
   [/^(\d+) cell\(s\) with only a dash in (.+) were read as 0, which a spreadsheet writes as a dash/, (m) =>

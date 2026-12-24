@@ -31,7 +31,7 @@ def add_design(df, columns: list[dict]) -> None:
     axes = [c for c in columns if c["name"] in places and (c["type"] == "number" or is_condition(c["name"]))]  # what a line can run along
     for c in columns:
         if c["type"] != "number" and c["name"] in places and c["unique"] <= _MOST:
-            c["labels"] = [a["name"] for a in axes if a is not c and c["unique"] <= a["unique"] and _labels(places[c["name"]], places[a["name"]])]
+            c["labels"] = [a["name"] for a in axes if a is not c and c["unique"] <= a["unique"] and _labels(places[c["name"]], places[a["name"]], bool(re.search(_OF_DAY, c["name"], re.IGNORECASE)))]
 
 
 def _places(column, number: bool):
@@ -48,7 +48,11 @@ def _places(column, number: bool):
     return place[at]
 
 
-def _labels(names, along) -> bool:
+# What describes a day comes back again and again on a line over dates. Two sites sampled in turn do so as well, but they are two lines.
+_OF_DAY = r"(?<![a-z])(?:week\s?days?|week\s?ends?|day\s?types?|weather|season|phase|holiday|light)(?![a-z])|星期|周几|日期类型|天气|季节|昼夜|阶段|节假日"
+
+
+def _labels(names, along, stretches=False) -> bool:
     """Whether every value of ``along`` has one name, and each name one stretch of them. One name may come back: winter, or baseline, drug, baseline."""
     import numpy as np
 
@@ -61,4 +65,4 @@ def _labels(names, along) -> bool:
     if (found[along] != names).any():
         return False
     found = found[found >= 0]
-    return True
+    return stretches or 1 + np.count_nonzero(np.diff(found)) <= np.unique(found).size + 1

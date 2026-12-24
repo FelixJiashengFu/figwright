@@ -129,6 +129,7 @@ def read_table(filename: str, data: bytes, sheet: str | int | None = None, heade
         raise PlotError("The table is larger than 20 MB. Plot a summary or a subset instead.")
     name = (filename or "").lower()
     rows: list[list] = []
+    said: list[str] = []
     signs = Signs()
     at: int | None = None  # some formats have no header row
     try:
@@ -139,7 +140,7 @@ def read_table(filename: str, data: bytes, sheet: str | int | None = None, heade
                 top = pd.read_excel(book, header=None, nrows=max(LOOK, header or 0), **options)
                 rows = top.astype(object).where(top.notna(), None).to_numpy(dtype=object).tolist()
                 at = _header_at(rows, header)
-                df = _as_shown(pd.read_excel(book, header=at, nrows=MAX_ROWS + 1, **options), book, options["sheet_name"], at)
+                df = _as_shown(pd.read_excel(book, header=at, nrows=MAX_ROWS + 1, **options), book, options["sheet_name"], at, said)
         elif name.endswith(".xls"):
             raise PlotError("Old .xls files are not supported; save the workbook as .xlsx or CSV.")
         elif name.endswith(".json"):
@@ -158,7 +159,7 @@ def read_table(filename: str, data: bytes, sheet: str | int | None = None, heade
         raise
     except Exception as exc:
         raise PlotError(f"The table could not be read ({type(exc).__name__}: {str(exc)[:160]}).") from exc
-    return df, {"header_row": None if at is None else at + 1, "notes": left_out(rows, at or 0, dropped) + signs.notes()}
+    return df, {"header_row": None if at is None else at + 1, "notes": left_out(rows, at or 0, dropped) + said + signs.notes()}
 
 
 def _without_footnotes(df, below_a_title: bool) -> tuple[Any, int]:
@@ -271,7 +272,7 @@ def parse_text_table(text: str, signs: Signs | None = None):
         raise PlotError(f"The table could not be read ({str(exc)[:160]}).") from exc
 
 
-def _as_shown(df, book, sheet: str | int, at: int):
+def _as_shown(df, book, sheet: str | int, at: int, said: list[str]):
     """Take the time of day off the dates of a workbook that shows only the day: visits at 8:10 and 8:45 are one day there."""
     import pandas as pd
 
@@ -281,8 +282,15 @@ def _as_shown(df, book, sheet: str | int, at: int):
         for i, cell in enumerate(row):
             if isinstance(cell.value, dt.date):
                 clock[i] = clock.get(i, False) or bool(re.search("[hs]", _NOT_CLOCK.sub("", cell.number_format or ""), re.IGNORECASE))
+    cut = []
     for i in (i for i, shown in clock.items() if not shown and i < df.shape[1]):
-        df.isetitem(i, df.iloc[:, i].astype(object).map(lambda v: v.date() if isinstance(v, dt.datetime) and v is not pd.NaT else v))
+        dates = df.iloc[:, i].astype(object)
+        timed = dates.map(lambda v: isinstance(v, dt.datetime) and v is not pd.NaT)
+        if any(v.time() != dt.time() for v in dates[timed]):
+            cut.append(f"'{str(df.columns[i]).strip()}'")
+            df.isetitem(i, dates.map(lambda v: v.date() if isinstance(v, dt.datetime) and v is not pd.NaT else v))
+    if cut:
+        said.append(f"the time of day in {', '.join(cut)} was left out, because the workbook shows only the date; to keep it, give the cells a format with hours")
     return df
 
 
