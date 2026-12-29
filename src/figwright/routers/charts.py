@@ -32,29 +32,33 @@ def chart_name(spec: dict, source: str, lang: str) -> str:
     return "-".join(part for part in (table[1][:60], _KIND_ZH.get(kind, kind) if lang == "zh" else kind) if part)
 
 
+def _table_preview(df, limit: int = 12) -> dict:
+    preview = df.head(limit)
+    return {
+        "columns": [str(c) for c in preview.columns],
+        "rows": [
+            [
+                ""
+                if v is None or (isinstance(v, float) and math.isnan(v))
+                else (plot.short_number(v, 6) if isinstance(v, float) else str(v))
+                for v in row
+            ]
+            for row in preview.itertuples(index=False, name=None)
+        ],
+    }
+
+
 def table_payload(df, tables, notes: list[str] | None = None, sheets: list[str] | None = None, *, csv_text: str | None = None, source: str = "") -> dict:
     csv_data = plot.table_csv(df) if csv_text is None else csv_text
     df.attrs["source"] = source
     table_id = tables.put(df, csv_data)
-    preview = df.head(12)
     return {
         "table_id": table_id,
         "csv": csv_data,
         "columns": plot.describe(df),
         "filter_options": plot.filter_options(df),
         "rows": len(df),
-        "preview": {
-            "columns": [str(c) for c in preview.columns],
-            "rows": [
-                [
-                    ""
-                    if v is None or (isinstance(v, float) and math.isnan(v))
-                    else (plot.short_number(v, 6) if isinstance(v, float) else str(v))
-                    for v in row
-                ]
-                for row in preview.itertuples(index=False, name=None)
-            ],
-        },
+        "preview": _table_preview(df),
         "sheets": sheets or [],
         "notes": notes or [],
         "start": plot_start.start(df),
@@ -109,6 +113,9 @@ async def plot_render(request: Request) -> dict:
         df = _table(b, tables)
         spec = b.get("spec") if isinstance(b.get("spec"), dict) else {}
         svg, info = plot.render_plot(df, spec, theme, "svg")
+        flt = info.get("filter") or {}
+        active = bool(flt.get("active"))
+        filtered_df = plot.apply_filters(df, info["spec"])[0] if active else df
         return {
             "svg": svg.decode("utf-8"),
             "spec": info["spec"],
@@ -117,6 +124,13 @@ async def plot_render(request: Request) -> dict:
             "counts": info.get("counts"),
             "analysis": info.get("analysis"),
             "filter": info.get("filter"),
+            "table": {
+                "rows": len(filtered_df),
+                "total_rows": len(df),
+                "filtered": active,
+                "columns": plot.describe(filtered_df),
+                "preview": _table_preview(filtered_df),
+            },
             "notes": info.get("notes") or [],
             "caption": {"zh": plot.caption(info, "zh"), "en": plot.caption(info, "en")},
             "lang": lang,
@@ -156,6 +170,13 @@ async def plot_export(request: Request) -> Response:
             return _file(data, "application/json", chart_name(spec, str(b.get("source") or ""), lang), "fwchart.json")
         df = _table(b, tables)
         source = str(df.attrs.get("source") or "")
+        if fmt in ("csv", "stats_csv", "volcano_hits_csv"):
+            from ..plot_export import export_table_data
+
+            data, info = export_table_data(df, spec, fmt, theme)
+            base = chart_name(info["spec"], source, lang)
+            suffix = {"csv": "-filtered" if (info.get("filter") or {}).get("active") else "", "stats_csv": "-stats", "volcano_hits_csv": "-volcano-hits"}[fmt]
+            return _file(data, "text/csv; charset=utf-8", f"{base}{suffix}", "csv")
         if fmt == "pptx":
             from ..export_pptx import plot_to_pptx
 

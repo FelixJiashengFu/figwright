@@ -299,6 +299,7 @@ label[for=plot-source] { display: block; margin: 10px 0 4px; }
 .preview .note { margin: 4px 6px; }
 .table-meta-bar { margin-top: 6px; display: flex; flex-direction: column; gap: 2px; }
 .table-dims { font-size: .75rem; font-variant-numeric: tabular-nums; color: var(--ink-soft); }
+.table-dims.filtered { color: var(--ink); font-weight: 500; }
 .table-meta-bar .note { margin: 0; }
 .table-meta-bar a { color: var(--accent); }
 #plot-stats:focus-visible { outline-offset: 6px; border-radius: 6px; }
@@ -308,12 +309,32 @@ label[for=plot-source] { display: block; margin: 10px 0 4px; }
 .table-summary th { overflow: hidden; text-overflow: ellipsis; }
 .table-summary .header-row { display: flex; align-items: center; gap: 6px; margin: 4px 0 6px; font-size: .75rem; }
 .table-summary .header-row input { width: 58px; min-height: 26px; padding: 2px 6px; }
-.table-summary .summary-wrap { overflow: auto; max-height: 190px; border: 1px solid var(--line); border-radius: 9px; margin-top: 4px; }
-.table-summary th, .table-summary td { border-bottom: 1px solid var(--line); padding: 4px 6px; text-align: left; }
+.table-summary .summary-wrap { overflow: auto; max-height: 220px; border: 1px solid var(--line); border-radius: 9px; margin-top: 4px; }
+.table-summary th, .table-summary td { border-bottom: 1px solid var(--line); padding: 4px 6px; text-align: left; vertical-align: top; }
 .table-summary th { background: var(--field); position: sticky; top: 0; white-space: nowrap; }
+.table-summary tbody th { background: transparent; position: static; white-space: normal; }
 .table-summary th.num, .table-summary td.num { text-align: right; white-space: nowrap; }
 .table-summary .col-name { font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.table-summary .col-ex { font-weight: 400; font-size: .6875rem; color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.table-summary .col-ex { font-weight: 400; font-size: .6875rem; color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
+.table-summary .col-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px 8px; margin-top: 3px; font-weight: 400; font-size: .6875rem; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.table-summary .col-stats strong { font-weight: 500; color: var(--ink); }
+.table-summary .col-stats .col-miss { grid-column: 1 / -1; }
+.plot-data-menu { position: relative; display: inline-flex; }
+.plot-data-btn { display: inline-flex; align-items: center; gap: 4px; }
+.plot-data-caret { font-size: .7em; opacity: .8; }
+.plot-data-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; min-width: 176px; padding: 5px; border-radius: 14px; display: flex; flex-direction: column; gap: 2px; background: color-mix(in srgb, var(--popup) 94%, transparent); box-shadow: 0 14px 32px -6px rgba(0, 0, 0, .4), 0 0 0 1px var(--line); }
+.plot-data-pop.hidden { display: none; }
+.plot-data-item { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 10px; min-height: 30px; border: 0; border-radius: 9px; background: none; color: var(--ink); font-size: .75rem; text-align: left; }
+.plot-data-item:hover:not(:disabled) { background: var(--accent-soft); color: var(--ink); }
+.plot-data-item:disabled { opacity: .42; cursor: not-allowed; }
+.data-item-count { font-size: .6875rem; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.volcano-counts th[scope=row] { display: flex; align-items: center; gap: 7px; }
+.volcano-counts td.num, .volcano-counts th.num { text-align: right; font-weight: 600; }
+.volcano-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; display: inline-block; }
+.volcano-dot.up { background: #f43f5e; }
+.volcano-dot.down { background: #2563eb; }
+.volcano-dot.ns { background: #94a3b8; }
+.volcano-thr { margin: 6px 0 0; font-size: .6875rem; color: var(--ink-soft); font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
 .filter-rule { border-left: 2px solid var(--line); padding: 2px 0 2px 9px; margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
 .filter-rule .filter-head { display: flex; gap: 5px; align-items: center; }
 .filter-rule .filter-head select { flex: 1 1 0; }

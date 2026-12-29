@@ -24,6 +24,11 @@ from typing import Any
 
 from .fonts import CHINESE, thicken_chinese
 from .offline_design import add_design
+from .plot_export import (
+    export_filtered_csv,  # noqa: F401 - public export helper
+    export_stats_csv,  # noqa: F401 - public export helper
+    export_volcano_hits_csv,  # noqa: F401 - public export helper
+)
 from .plot_filters import (
     MAX_ROWS,
     PlotError,
@@ -365,10 +370,27 @@ def describe(df, values: bool = False) -> list[dict]:
     known = filter_options(df) if values else {}
     for c in df.columns:
         s = df[c].dropna()
-        examples = [(short_number(v) if is_number(df[c]) else str(v)[:40]) for v in s.drop_duplicates().head(4).tolist()]
-        out.append({"name": c, "type": "number" if is_number(df[c]) else "text", "unique": int(s.nunique()), "rows": len(s), "examples": examples})
+        num = is_number(df[c])
+        examples = [(short_number(v) if num else str(v)[:40]) for v in s.drop_duplicates().head(4).tolist()]
+        entry: dict[str, Any] = {
+            "name": c,
+            "type": "number" if num else "text",
+            "unique": int(s.nunique()),
+            "rows": len(s),
+            "missing": int(len(df) - len(s)),
+            "examples": examples,
+        }
+        if num:
+            if len(s):
+                entry["min"] = short_number(float(s.min()))
+                entry["max"] = short_number(float(s.max()))
+                entry["mean"] = short_number(float(s.mean()))
+                entry["median"] = short_number(float(s.median()))
+            else:
+                entry["min"] = entry["max"] = entry["mean"] = entry["median"] = None
         if "values" in known.get(c, {}):
-            out[-1]["values"] = known[c]["values"]
+            entry["values"] = known[c]["values"]
+        out.append(entry)
     if values:
         add_design(df, out)
     return out
@@ -1116,9 +1138,37 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
             estimate = (float(allv.max()) - float(allv.min())) / width if width > 0 else 0.0
             bins = math.ceil(estimate) if 4 < estimate <= 60 else min(60, max(5, math.isqrt(allv.size)))
         edges_all = np.histogram_bin_edges(allv, bins=bins)
+        bin_count = int(len(edges_all) - 1)
+
+        def _hist_stats(vals) -> dict[str, Any]:
+            q25_v, q75_v = np.percentile(vals, [25, 75])
+            return {
+                "n": int(vals.size),
+                "bins": bin_count,
+                "min": float(vals.min()),
+                "max": float(vals.max()),
+                "mean": float(vals.mean()),
+                "sd": float(vals.std(ddof=1)) if vals.size > 1 else 0.0,
+                "median": float(np.median(vals)),
+                "q25": float(q25_v),
+                "q75": float(q75_v),
+            }
+
+        hist_groups: list[dict[str, Any]] = []
         for i, g in enumerate(groups):
             part = sub if g is None else sub[sub[spec["group"]].astype(str) == g]
-            ax.hist(part[x].to_numpy(dtype=float), bins=edges_all, color=colors[i], alpha=0.8 if g is None else 0.55, edgecolor=t["bg"], linewidth=lw or 0.6, label=g, zorder=2)
+            vals = part[x].to_numpy(dtype=float)
+            ax.hist(vals, bins=edges_all, color=colors[i], alpha=0.8 if g is None else 0.55, edgecolor=t["bg"], linewidth=lw or 0.6, label=g, zorder=2)
+            if g is not None and vals.size:
+                hist_groups.append({"name": g, **_hist_stats(vals)})
+        info["analysis"] = {
+            "kind": "hist",
+            "column": x,
+            "group_by": spec["group"],
+            "bins": bin_count,
+            "overall": _hist_stats(allv),
+            "groups": hist_groups,
+        }
         ax.set_xlabel(xlabel or x)
         chinese = any(re.search("[\u3400-\u9fff]", text) for text in [t for t in (spec["title"], xlabel) if t] or [x])
         ax.set_ylabel(ylabel or ("频数" if chinese else "Count"))

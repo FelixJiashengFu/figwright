@@ -8,7 +8,7 @@ import { say } from '../../src/figwright/web/notes.js';
 import { forestColumns } from '../../src/figwright/web/plot-kinds.js';
 import { currentPreset, sizePresets } from '../../src/figwright/web/plot-print.js';
 import { isIdColumn, kindColumns, startChart, startNote } from '../../src/figwright/web/plot-start.js';
-import { analysisTables, chartSummary } from '../../src/figwright/web/plot-stats.js';
+import { analysisTables, chartSummary, statsExportCount, volcanoCountsTable } from '../../src/figwright/web/plot-stats.js';
 import { prismaProblems, warnedField } from '../../src/figwright/web/prisma-form.js';
 
 const inChinese = (work) => { setLang('zh'); try { work(); } finally { setLang('en'); } };
@@ -127,4 +127,32 @@ test('a PRISMA warning points at its field and uses the words of the form', () =
     assert.equal(say('Reports sought for retrieval: expected 90 - 10 = 80, but 70 was given.'), '尝试获取全文的报告对不上：90 − 10 = 80，填的是 70。');
     assert.equal(say("PubMed: '-3' is not a usable count. Give a whole number of 0 or more."), '「PubMed」：「-3」不能当作数量，请填不小于 0 的整数。');
   });
+});
+
+test('histogram distribution summaries and volcano counts format in English and Chinese', () => {
+  const hist = {
+    kind: 'hist', column: 'value', group_by: null, bins: 8,
+    overall: { n: 50, bins: 8, min: 1, max: 10, mean: 5.5, sd: 2.1, median: 5.4, q25: 3.2, q75: 7.7 },
+    groups: [],
+  };
+  const enHist = analysisTables(hist, 'en');
+  assert.equal(enHist.length, 1);
+  assert.equal(enHist[0].caption, 'Histogram distribution');
+  assert.ok(enHist[0].rows.some(([k, v]) => k === 'Bins' && v === '8'));
+
+  const groupedHist = { ...hist, group_by: 'arm', groups: [{ name: 'Ctrl', ...hist.overall, n: 25 }] };
+  const zhHist = analysisTables(groupedHist, 'zh');
+  assert.equal(zhHist[0].caption, '直方图分布摘要');
+  assert.equal(zhHist[0].rows.length, 2);
+
+  const vcEn = volcanoCountsTable({ up: 42, down: 29, not_significant: 1335 }, { fc_threshold: 1, p_threshold: 0.05 }, 'en');
+  assert.equal(vcEn.caption, 'Volcano counts');
+  assert.deepEqual(vcEn.rows.map((r) => [r.key, r.count]), [['up', 42], ['down', 29], ['ns', 1335]]);
+  assert.equal(vcEn.threshold, '|log2FC| >= 1, p < 0.05');
+
+  const vcZh = volcanoCountsTable({ up: 2, down: 1, not_significant: 5 }, { fc_threshold: 1.5, p_threshold: 0.01 }, 'zh');
+  assert.equal(vcZh.caption, '火山图计数');
+  assert.equal(statsExportCount({ counts: { up: 2, down: 1, not_significant: 5 } }), 3);
+  assert.equal(statsExportCount({ analysis: groupedHist }), 2);
+  assert.equal(statsExportCount({}), 0);
 });

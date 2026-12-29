@@ -12,13 +12,13 @@ import { say, sayAll } from './notes.js';
 import { defaultFilterRule, filterControls } from './plot-filters.js';
 import { hasOwnFields, kindPatch, ownFields } from './plot-kinds.js';
 import { isIdColumn, kindColumns, startChart, startNote } from './plot-start.js';
-import { chartSummary, drawStats, emptyStats, notesOf } from './plot-stats.js';
+import { chartSummary, drawStats, emptyStats, notesOf, statsExportCount } from './plot-stats.js';
 import { publicationControls } from './plot-print.js';
 import { reveal } from './panes.js';
 import { getLang, name } from './i18n.js';
 
 const plot = {
-  theme: null, dpi: 600, table: null, lastFile: null, sheet: null, template: null,
+  theme: null, dpi: 600, table: null, view: null, lastFile: null, sheet: null, template: null,
   spec: {}, start: {}, info: null, shown: null, lastError: null, filtersOpen: false, loadId: 0, renderId: 0,
 };
 
@@ -28,16 +28,26 @@ function chartTheme() { return plot.theme || state.editor.scene?.style.theme || 
 function zh() { return getLang() === 'zh'; }
 
 const count = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
+const fmtInt = (n) => (typeof n === 'number' && Number.isFinite(n) ? n.toLocaleString('en-US') : String(n ?? ''));
+const fmtVal = (v) => (v === null || v === undefined ? '—' : String(v));
 
-function showTable() {
+function showTable(view = plot.view) {
   const out = plot.table;
+  if (!out) return;
+  const active = view || out;
+  const preview = active.preview || out.preview;
+  const cols = active.columns || out.columns;
+  const rows = active.rows ?? out.rows;
+  const totalRows = active.total_rows ?? out.rows;
+  const filtered = Boolean(active.filtered);
+
   const box = document.getElementById('table-preview');
   const table = el('table');
   const head = el('tr');
-  for (const c of out.preview.columns) head.append(el('th', { scope: 'col', text: c }));
+  for (const c of preview.columns) head.append(el('th', { scope: 'col', text: c }));
   table.append(el('thead', {}, [head]));
   const body = el('tbody');
-  for (const row of out.preview.rows) {
+  for (const row of preview.rows) {
     const tr = el('tr');
     for (const v of row) tr.append(el('td', { text: String(v) }));
     body.append(tr);
@@ -49,7 +59,10 @@ function showTable() {
     metaHost = el('div', { id: 'table-meta-bar', class: 'table-meta-bar' });
     box.after(metaHost);
   }
-  const metaParts = [el('span', { class: 'table-dims', text: zh() ? `${out.rows} 行 × ${out.columns.length} 列` : `${count(out.rows, 'row')} × ${count(out.columns.length, 'column')}` })];
+  const dimsText = filtered
+    ? (zh() ? `${fmtInt(rows)} / ${fmtInt(totalRows)} 行 · 已筛选` : `${fmtInt(rows)} of ${fmtInt(totalRows)} rows · filtered`)
+    : (zh() ? `${fmtInt(rows)} 行 × ${cols.length} 列` : `${count(rows, 'row')} × ${count(cols.length, 'column')}`);
+  const metaParts = [el('span', { class: filtered ? 'table-dims filtered' : 'table-dims', text: dimsText })];
   if (plot.template?.desc) {
     const text = plot.template.desc[getLang()];
     const source = plot.template.source;
@@ -71,7 +84,7 @@ function showTable() {
   }
   const prevOpen = document.getElementById('table-summary')?.open;
   const details = el('details', { class: 'inline-help table-summary', id: 'table-summary', open: prevOpen ?? true }, [
-    el('summary', { text: zh() ? `列摘要 · ${out.columns.length} 列` : `Column summary · ${count(out.columns.length, 'column')}` }),
+    el('summary', { text: zh() ? `列摘要 · ${cols.length} 列` : `Column summary · ${count(cols.length, 'column')}` }),
   ]);
   if (out.header_row && !plot.template) {
     const row = el('input', { type: 'number', min: 1, step: 1, value: out.header_row });
@@ -82,25 +95,33 @@ function showTable() {
   }
   const sTable = el('table');
   const sHead = el('tr', {}, [
-    el('th', { scope: 'col', text: zh() ? '列名 / 示例' : 'Column' }),
+    el('th', { scope: 'col', text: zh() ? '列名' : 'Column' }),
     el('th', { scope: 'col', text: zh() ? '类型' : 'Type' }),
-    el('th', { scope: 'col', class: 'num', text: zh() ? '唯一' : 'Unique' }),
     el('th', { scope: 'col', class: 'num', text: zh() ? '非空' : 'Filled' }),
   ]);
   sTable.append(el('thead', {}, [sHead]));
   const sBody = el('tbody');
-  for (const col of out.columns) {
+  for (const col of cols) {
     const typeLabel = col.type === 'number' ? (zh() ? '数值' : 'number') : (zh() ? '文本' : 'text');
     const exText = (col.examples || []).join(', ');
+    const miss = col.missing ?? Math.max(0, rows - col.rows);
+    const metaNode = col.type === 'number'
+      ? el('div', { class: 'col-stats', title: exText }, [
+        el('span', {}, [zh() ? '最小: ' : 'Min: ', el('strong', { text: fmtVal(col.min) })]),
+        el('span', {}, [zh() ? '最大: ' : 'Max: ', el('strong', { text: fmtVal(col.max) })]),
+        el('span', {}, [zh() ? '均值: ' : 'Mean: ', el('strong', { text: fmtVal(col.mean) })]),
+        el('span', {}, [zh() ? '中位: ' : 'Median: ', el('strong', { text: fmtVal(col.median) })]),
+        el('span', { class: 'col-miss' }, [zh() ? '缺失: ' : 'Missing: ', el('strong', { text: fmtInt(miss) })]),
+      ])
+      : el('div', { class: 'col-ex', text: zh() ? `唯一: ${fmtInt(col.unique)} · 缺失: ${fmtInt(miss)}` : `Unique: ${fmtInt(col.unique)} · Missing: ${fmtInt(miss)}`, title: exText });
     const nameCell = el('th', { scope: 'row', class: 'col-cell' }, [
       el('div', { class: 'col-name', text: col.name }),
-      el('div', { class: 'col-ex', text: exText, title: exText }),
+      metaNode,
     ]);
     sBody.append(el('tr', {}, [
       nameCell,
       el('td', { text: typeLabel }),
-      el('td', { class: 'num', text: String(col.unique) }),
-      el('td', { class: 'num', text: String(col.rows) }),
+      el('td', { class: 'num', text: fmtInt(col.rows) }),
     ]));
   }
   sTable.append(sBody);
@@ -120,6 +141,7 @@ async function loadTable({ file, sheet, text, template, header }) {
     const table = await api.form('/api/plot/table', form);
     if (id !== plot.loadId) return;
     plot.table = table;
+    plot.view = null;
     plot.lastFile = file || null;
     plot.lastText = file ? null : text;
     plot.sheet = sheet || null;
@@ -148,8 +170,30 @@ async function loadTable({ file, sheet, text, template, header }) {
   }
 }
 
+function syncDataMenu() {
+  const pop = document.getElementById('plot-data-pop');
+  if (!pop) return;
+  const out = plot.info;
+  const rows = out?.table?.rows ?? plot.table?.rows ?? 0;
+  const statsRows = statsExportCount(out);
+  const hits = out?.spec?.kind === 'volcano' ? ((out.counts?.up || 0) + (out.counts?.down || 0)) : 0;
+  const items = [
+    ['csv', zh() ? '筛选后 CSV' : 'Filtered CSV', rows ? fmtInt(rows) : '', !out],
+    ['stats_csv', zh() ? '统计结果 CSV' : 'Statistics CSV', statsRows ? (zh() ? `${statsRows} 行` : count(statsRows, 'row')) : '', !out || !statsRows],
+    ['volcano_hits_csv', zh() ? '火山图显著基因 CSV' : 'Volcano hits CSV', hits ? fmtInt(hits) : '', !out || !hits],
+  ];
+  for (const [fmt, label, badge, disabled] of items) {
+    const btn = pop.querySelector(`[data-export-fmt="${fmt}"]`);
+    if (!btn) continue;
+    btn.disabled = disabled;
+    btn.querySelector('.data-item-label').textContent = label;
+    btn.querySelector('.data-item-count').textContent = badge;
+  }
+}
+
 function syncActions(ready) {
   for (const button of document.querySelectorAll('[data-chart-action]')) button.disabled = !ready;
+  syncDataMenu();
 }
 
 function detectCardinalityTarget(message) {
@@ -305,7 +349,9 @@ export async function render() {
     plot.spec = out.spec;
     plot.info = out;
     plot.shown = out;
+    plot.view = out.table || null;
     plot.lastError = null;
+    showTable(plot.view);
     chart.innerHTML = out.svg;
     labelChartSvg(out);
     showCaption(out.caption[getLang()], notesOf(out, plot.table.notes).length);
@@ -561,6 +607,34 @@ export function setupPlot() {
   for (const fmt of ['svg', 'png', 'tiff', 'pdf', 'pptx']) {
     bar.append(el('button', { text: fmt.toUpperCase(), class: fmt === 'svg' ? 'primary' : '', 'data-chart-action': '', disabled: true, onclick: () => exportChart(fmt) }));
   }
+  const dataBtn = el('button', {
+    id: 'plot-data-btn', type: 'button', class: 'plot-data-btn', 'data-chart-action': '',
+    disabled: true, 'aria-haspopup': 'menu', 'aria-expanded': 'false',
+  }, [el('span', { id: 'plot-data-label', text: zh() ? '数据' : 'Data' }), el('span', { class: 'plot-data-caret', 'aria-hidden': 'true', text: '▾' })]);
+  const dataPop = el('div', { id: 'plot-data-pop', class: 'plot-data-pop glass hidden', role: 'menu' }, [
+    'csv', 'stats_csv', 'volcano_hits_csv',
+  ].map((fmt) => el('button', {
+    type: 'button', role: 'menuitem', class: 'plot-data-item', 'data-export-fmt': fmt, disabled: true,
+    onclick: () => { closeDataMenu(); exportChart(fmt); },
+  }, [el('span', { class: 'data-item-label' }), el('span', { class: 'data-item-count' })])));
+  const closeDataMenu = () => {
+    dataPop.classList.add('hidden');
+    dataBtn.setAttribute('aria-expanded', 'false');
+  };
+  dataBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const open = dataPop.classList.toggle('hidden');
+    dataBtn.setAttribute('aria-expanded', String(!open));
+    if (!open) syncDataMenu();
+  });
+  document.addEventListener('click', (e) => {
+    if (!dataPop.classList.contains('hidden') && !dataPop.contains(e.target) && e.target !== dataBtn) closeDataMenu();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !dataPop.classList.contains('hidden')) { closeDataMenu(); dataBtn.focus(); }
+  });
+  bar.append(el('div', { class: 'plot-data-menu' }, [dataBtn, dataPop]));
+  syncDataMenu();
 
   const fileInput = document.getElementById('table-file');
   setupChartProject(plot, chartTheme);
@@ -626,8 +700,11 @@ export function setupPlot() {
     sample.textContent = zh() ? '实测示例' : 'Sample data';
     if (example) sample.title = example.desc[getLang()];
     pasteApply.textContent = zh() ? '加载粘贴的数据' : 'Load pasted data';
+    const dataLabel = document.getElementById('plot-data-label');
+    if (dataLabel) dataLabel.textContent = zh() ? '数据' : 'Data';
+    syncDataMenu();
     drawSpec();
-    if (plot.table) showTable();
+    if (plot.table) showTable(plot.view);
     // With a choice half made, the last chart is still on screen.
     const { shown } = plot;
     if (shown) {
