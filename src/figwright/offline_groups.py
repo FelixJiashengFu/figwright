@@ -91,9 +91,9 @@ def name_groups(req: Request, columns: list[dict], current: dict) -> None:
     found = _candidates(columns)
     split = any(c["name"] in (current.get("x"), current.get("group")) and c.get("type") != "number" and not is_id(c) for c in columns)
     for m in reversed(list(re.finditer(_ALL_GROUPS, text, re.IGNORECASE))):
-        role, before = m.lastgroup, text[: m.start(m.lastgroup)]
-        if (role == "weak" and split) or has(_REFUSED, text[: m.start()]) or (role == "h" and has(_BY_SOMETHING, before)):
+        if (role := m.lastgroup) is None or (role == "weak" and split) or has(_REFUSED, text[: m.start()]) or (role == "h" and has(_BY_SOMETHING, text[: m.start(role)])):
             continue  # "the groups" of a chart that has some, and "no groups"
+        before = text[: m.start(role)]
         if len(found) == 1:
             req.written.setdefault(found[0], m[role] or "groups")
             text = f"{before}{chr(_FIRST + found[0])}{text[m.end(role) :]}"
