@@ -1,4 +1,4 @@
-"""Projects on disk: one JSON file per figure plus a file of earlier versions.
+"""Projects on disk: one JSON file per figure plus per-version snapshot history.
 
 Everything lives under ``~/.figwright/projects`` (or ``$FIGWRIGHT_HOME``).
 Ids are generated here and validated on every call, so an id can never be
@@ -24,6 +24,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from . import store_versions as _sv
 from .config import patiently, projects_dir
 from .render import render_svg
 from .scene import normalize_scene
@@ -214,11 +215,19 @@ def _etag_matches(if_none_match: str | None, etag: str) -> bool:
     return False
 
 
-def _write_thumb(pid: str, scene: dict, st: os.stat_result) -> tuple[bytes, str, dict[str, Any]]:
+def _write_thumb(
+    pid: str,
+    scene: dict,
+    st: os.stat_result,
+    pre_rendered: tuple[bytes, str] | None = None,
+) -> tuple[bytes, str, dict[str, Any]]:
     """Draw the thumbnail. The last value goes into the index; it is empty when the file could not be
     written, and the thumbnail is then drawn again when somebody looks at the list."""
-    svg_bytes = render_svg(scene, embed_scene=False).encode("utf-8")
-    etag = _thumb_etag(svg_bytes)
+    if pre_rendered is None:
+        svg_bytes = render_svg(scene, embed_scene=False).encode("utf-8")
+        etag = _thumb_etag(svg_bytes)
+    else:
+        svg_bytes, etag = pre_rendered
     try:
         _write_bytes(_thumb_path(pid), svg_bytes)
     except OSError:
@@ -373,15 +382,19 @@ def save_project(pid: str, scene: dict | None = None, name: Any = None, base_rev
 
     ``base_rev`` is the revision the caller started from; a mismatch raises a ``conflict``.
     """
+    _check(pid)
+    pre_thumb: tuple[bytes, str] | None = None
+    if scene is not None:
+        scene = normalize_scene(scene)
+        _size_check(scene)
+        svg_bytes = render_svg(scene, embed_scene=False).encode("utf-8")
+        pre_thumb = (svg_bytes, _thumb_etag(svg_bytes))
     with _LOCK:
         path = _path(pid)
         old_st = path.stat() if path.exists() else None
         doc = _read_project(pid)
         if base_rev is not None and int(base_rev) != int(doc.get("rev") or 0):
             raise StoreError("This figure was saved somewhere else in the meantime. Reload it, or save your copy under a new name.", "conflict")
-        if scene is not None:
-            scene = normalize_scene(scene)
-            _size_check(scene)
         if snapshot:
             _push_version(pid, doc, label)
         scene_changed = scene is not None
@@ -411,7 +424,7 @@ def save_project(pid: str, scene: dict | None = None, name: Any = None, base_rev
                 "thumb_etag": prev["thumb_etag"],
             }
         else:
-            _svg, _etag, thumb_meta = _write_thumb(pid, doc["scene"], st)
+            _svg, _etag, thumb_meta = _write_thumb(pid, doc["scene"], st, pre_rendered=pre_thumb)
         index[pid] = _make_index_entry(summary, st, thumb_meta)
         _save_index(index)
     return summary
@@ -426,6 +439,7 @@ def delete_project(pid: str) -> None:
         for extra in (_path(pid, versions=True), _thumb_path(pid)):
             with contextlib.suppress(FileNotFoundError):
                 patiently(extra.unlink)
+        _sv.delete_versions_dir(_check(pid))
         index, _ = _load_index()
         if pid in index:
             del index[pid]
@@ -438,67 +452,47 @@ def duplicate_project(pid: str, name: Any = None) -> dict:
 
 
 # ------------------------------------------------------------------------------ versions
-def _versions(pid: str) -> list[dict]:
-    path = _path(pid, versions=True)
-    if not path.exists():
-        return []
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
-    versions = [v for v in data if isinstance(v, dict) and isinstance(v.get("scene"), dict)] if isinstance(data, list) else []
-    for version in versions:
-        if not isinstance(version.get("version_id"), str):
-            # Legacy histories have no snapshot ID. Derive one from the unchanged
-            # entry so it remains stable when preceding snapshots are pruned.
-            data_bytes = json.dumps(version, ensure_ascii=True, sort_keys=True).encode("ascii")
-            version["version_id"] = hashlib.sha256(data_bytes).hexdigest()
-    return versions
-
-
-def _push_version(pid: str, doc: dict, label: str = "") -> None:
-    versions = _versions(pid)
-    versions.append({"version_id": secrets.token_hex(16), "at": _now(), "rev": int(doc.get("rev") or 0), "label": " ".join(str(label or "").split())[:80], "name": doc.get("name") or "", "scene": doc["scene"]})
-    versions = versions[-MAX_VERSIONS:]
-    # Old versions give way first when embedded pictures make the history heavy.
-    while len(versions) > 1 and len(json.dumps(versions, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) > MAX_VERSION_BYTES:
-        versions.pop(0)
-    _write(_path(pid, versions=True), versions)
+def _push_version(pid: str, doc: dict, label: str = "", *, prepared_entry: dict[str, Any] | None = None) -> list[dict]:
+    pid = _check(pid)
+    return _sv.push_version(
+        pid,
+        _path(pid, versions=True),
+        doc,
+        label,
+        max_versions=MAX_VERSIONS,
+        max_bytes=MAX_VERSION_BYTES,
+        now_fn=_now,
+        write_fn=_write,
+        write_bytes_fn=_write_bytes,
+        error_cls=StoreError,
+        prepared_entry=prepared_entry,
+    )
 
 
 def list_versions(pid: str) -> list[dict]:
     """Newest first; ``index`` is what :func:`load_version` takes."""
+    pid = _check(pid)
     if not _path(pid).exists():
         raise StoreError("This project no longer exists.", "not_found")
-    out = [_version_summary(i, v) for i, v in enumerate(_versions(pid))]
-    return out[::-1]
-
-
-def _version_summary(index: int, version: dict) -> dict:
-    nodes = version["scene"].get("nodes")
-    return {
-        "index": index,
-        "version_id": version["version_id"],
-        "at": version.get("at") or "",
-        "rev": version.get("rev"),
-        "label": version.get("label") or "",
-        "nodes": len(nodes) if isinstance(nodes, list) else 0,
-    }
+    return _sv.list_versions(pid, _path(pid, versions=True))
 
 
 def load_version(pid: str, index: int, version_id: str | None = None) -> dict:
-    versions = _versions(pid)
-    if version_id is not None:
-        index = next((i for i, v in enumerate(versions) if v["version_id"] == version_id), -1)
-    if not isinstance(index, int) or not 0 <= index < len(versions):
-        raise StoreError("That version no longer exists.", "not_found")
-    v = versions[index]
-    return {**_version_summary(index, v), "scene": v["scene"]}
+    pid = _check(pid)
+    return _sv.load_version(pid, _path(pid, versions=True), index, version_id, StoreError)
 
 
 def snapshot_project(pid: str, label: str = "") -> list[dict]:
     """File the current state under Versions without changing it."""
+    pid = _check(pid)
+    doc = _read_project(pid)
+    entry, raw = _sv.encode_snapshot(doc, label, _now)
+    snap_path = _sv.version_snapshot_path(pid, entry["version_id"], StoreError)
+    _write_bytes(snap_path, raw)
     with _LOCK:
-        doc = _read_project(pid)
-        _push_version(pid, doc, label)
-    return list_versions(pid)
+        if not _path(pid).exists():
+            with contextlib.suppress(FileNotFoundError, OSError):
+                patiently(snap_path.unlink)
+            raise StoreError("This project no longer exists.", "not_found")
+        entries = _push_version(pid, doc, label, prepared_entry=entry)
+    return _sv.summaries_newest_first(entries)
