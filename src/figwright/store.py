@@ -440,13 +440,15 @@ def duplicate_project(pid: str, name: Any = None) -> dict:
 # ------------------------------------------------------------------------------ versions
 def _versions(pid: str) -> list[dict]:
     path = _path(pid, versions=True)
-    if not path.exists():
-        return []
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except FileNotFoundError:
         return []
-    versions = [v for v in data if isinstance(v, dict) and isinstance(v.get("scene"), dict)] if isinstance(data, list) else []
+    except (OSError, ValueError) as exc:
+        raise StoreError("The version history file could not be read (it may be damaged).", "damaged") from exc
+    if not isinstance(data, list):
+        raise StoreError("The version history file could not be read (it may be damaged).", "damaged")
+    versions = [v for v in data if isinstance(v, dict) and isinstance(v.get("scene"), dict)]
     for version in versions:
         if not isinstance(version.get("version_id"), str):
             # Legacy histories have no snapshot ID. Derive one from the unchanged

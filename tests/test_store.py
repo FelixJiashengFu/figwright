@@ -289,3 +289,62 @@ def test_a_file_held_for_a_moment_is_only_a_delay(monkeypatch, tiny_scene):
     monkeypatch.setattr(store.os, "replace", busy_once)
     pid = store.create_project("First", tiny_scene)["id"]
     assert tries[:2] == [f"{pid}.json"] * 2 and store.load_project(pid)["rev"] == 1
+
+
+@pytest.mark.parametrize("raw", ['[{"scene":', '{"not": "a list"}', '"text"', "null"])
+def test_damaged_versions_file_fails_closed_and_is_preserved(tiny_scene, raw):
+    pid = store.create_project("KeepHistory", tiny_scene)["id"]
+    vpath = projects_dir() / f"{pid}.versions.json"
+    vpath.write_text(raw, encoding="utf-8")
+
+    for op in (
+        lambda: store.snapshot_project(pid, "new"),
+        lambda: store.save_project(pid, {**tiny_scene, "title": "Edited"}, snapshot=True),
+        lambda: store.list_versions(pid),
+        lambda: store.load_version(pid, 0),
+    ):
+        with pytest.raises(store.StoreError) as err:
+            op()
+        assert err.value.code == "damaged"
+        assert vpath.read_text(encoding="utf-8") == raw
+
+    assert store.load_project(pid)["rev"] == 1
+    assert store.save_project(pid, {**tiny_scene, "title": "NoSnap"}, snapshot=False)["rev"] == 2
+    assert vpath.read_text(encoding="utf-8") == raw
+
+
+def test_unreadable_versions_file_fails_closed_without_overwriting(monkeypatch, tiny_scene):
+    pid = store.create_project("LockedHistory", tiny_scene)["id"]
+    store.snapshot_project(pid, "v1")
+    vpath = projects_dir() / f"{pid}.versions.json"
+    original = vpath.read_text(encoding="utf-8")
+    real_read_text = store.Path.read_text
+
+    def fail_versions(self, *args, **kwargs):
+        if self == vpath:
+            raise OSError("disk read failed")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(store.Path, "read_text", fail_versions)
+    for op in (
+        lambda: store.snapshot_project(pid, "v2"),
+        lambda: store.save_project(pid, tiny_scene, snapshot=True),
+        lambda: store.list_versions(pid),
+        lambda: store.load_version(pid, 0),
+    ):
+        with pytest.raises(store.StoreError) as err:
+            op()
+        assert err.value.code == "damaged"
+
+    monkeypatch.setattr(store.Path, "read_text", real_read_text)
+    assert vpath.read_text(encoding="utf-8") == original
+
+
+def test_missing_versions_file_initializes_cleanly(tiny_scene):
+    pid = store.create_project("FreshHistory", tiny_scene)["id"]
+    vpath = projects_dir() / f"{pid}.versions.json"
+    assert not vpath.exists()
+    assert store.list_versions(pid) == []
+    versions = store.snapshot_project(pid, "first")
+    assert len(versions) == 1 and versions[0]["label"] == "first"
+    assert vpath.is_file()
