@@ -377,7 +377,7 @@ function drawSpec() {
   const numeric = plot.table.columns.filter((c) => c.type === 'number').map((c) => c.name);
   const set = (patch) => {
     // The remark on how the first chart was chosen is over once the user chooses.
-    if (['kind', 'x', 'y', 'group'].some((key) => key in patch)) plot.start = {};
+    if (['kind', 'x', 'y', 'group', 'facet_col', 'facet_row'].some((key) => key in patch)) plot.start = {};
     Object.assign(plot.spec, patch);
     render();
   };
@@ -453,6 +453,24 @@ function drawSpec() {
   if (hasGroups) {
     const groups = names.filter((n) => n !== spec.x && (!['scatter', 'hist'].includes(kind) || !(spec.y || []).includes(n)));
     box.append(row('group', zh() ? '分组' : 'Group', select(groups, spec.group, (v) => set({ group: v || null }), null, zh() ? '不分组' : 'none')));
+    const facets = names.filter((n) => n !== spec.x && n !== spec.group && !(spec.y || []).includes(n));
+    box.append(row('facet_col', zh() ? '分面' : 'Facet', select(facets, spec.facet_col, (v) => set({ facet_col: v || null }), null, zh() ? '不分面' : 'none')));
+    if (spec.facet_col || spec.facet_row) {
+      if (spec.facet_col && !spec.facet_row) {
+        const wraps = ['1', '2', '3', '4'];
+        const curWrap = String(spec.facet_wrap || 3);
+        if (!wraps.includes(curWrap)) wraps.push(curWrap);
+        box.append(row('facet_wrap', zh() ? '每行列数' : 'Wrap columns', select(wraps, curWrap, (v) => set({ facet_wrap: Number(v) || 3 }))));
+      }
+      const scales = [
+        ['fixed', zh() ? '固定刻度' : 'Fixed'],
+        ['free_y', zh() ? '自由 Y 轴' : 'Free Y'],
+        ['free', zh() ? '自由刻度' : 'Free'],
+      ];
+      const scalePick = el('select', {}, scales.map(([value, label]) => el('option', { value, text: label, selected: value === (spec.facet_scales || 'fixed') })));
+      scalePick.addEventListener('change', () => set({ facet_scales: scalePick.value }));
+      box.append(row('facet_scales', zh() ? '分面刻度' : 'Facet scales', scalePick));
+    }
   }
   if (kind === 'hist') {
     number('bins', zh() ? '分箱数' : 'Bins', spec.bins ?? 0, { min: 0, max: 200, step: 1, integer: true, emptyValue: 0 });

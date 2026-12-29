@@ -7,10 +7,13 @@ import { sayAll } from './notes.js';
 /** The tests as the Chinese caption names them (TESTS_ZH in plot.py). */
 const TESTS_ZH = {
   "Welch's t-test": 'Welch t 检验',
+  "Welch's t-test (Holm-adjusted)": 'Welch t 检验（经 Holm 校正）',
   'Mann-Whitney U test': 'Mann–Whitney U 检验',
+  'Mann-Whitney U test (Holm-adjusted)': 'Mann–Whitney U 检验（经 Holm 校正）',
   'one-way ANOVA': '单因素方差分析',
   'Kruskal-Wallis': 'Kruskal–Wallis 检验',
   'one-way ANOVA with Tukey HSD': '单因素方差分析，事后用 Tukey HSD 比较',
+  'one-way ANOVA with Tukey HSD (Holm-adjusted)': '单因素方差分析，事后用 Tukey HSD（经 Holm 校正）比较',
   'Kruskal-Wallis with Holm-corrected Mann-Whitney U tests': 'Kruskal–Wallis 检验，事后用经 Holm 校正的 Mann–Whitney U 检验比较',
 };
 const test = (text) => (getLang() === 'zh' && TESTS_ZH[text]) || text;
@@ -19,11 +22,12 @@ const num = (v, digits = 3) => (typeof v === 'number' && Number.isFinite(v) ? St
 const pText = (p) => (typeof p !== 'number' ? 'p —' : p < 0.0001 ? 'p < 0.0001' : `p = ${p.toFixed(p < 0.01 ? 4 : 3)}`);
 
 /** One line that says what was drawn, for a reader who cannot see the chart appear. */
-export function chartSummary({ spec, analysis }) {
+export function chartSummary({ spec, analysis, facets }) {
   const zh = getLang() === 'zh';
   const kind = name('plotKind', spec.kind);
   const count = (n, cn, one, many) => (n ? (zh ? `，${n} ${cn}` : `, ${n} ${n === 1 ? one : many}`) : '');
-  return kind + count(analysis?.kind === 'survival' && analysis.groups.length, '组', 'group', 'groups')
+  return kind + count(facets?.length, '个分面', 'panel', 'panels')
+    + count(analysis?.kind === 'survival' && analysis.groups.length, '组', 'group', 'groups')
     + count(analysis?.kind === 'dose' && analysis.curves.length, '条曲线', 'curve', 'curves')
     + count(analysis?.kind === 'forest' && analysis.k, '项研究', 'study', 'studies');
 }
@@ -92,29 +96,55 @@ export function emptyStats() {
 
 /** What there is to know about a chart: how its table was read, what was left out, how the test was chosen. */
 export function notesOf(out, tableNotes = []) {
-  return [...(tableNotes || []), ...(out.notes || []), ...(out.stats?.notes || [])];
+  const facetNotes = (out.facets || []).flatMap((f) => f.stats?.notes || []);
+  return [...(tableNotes || []), ...(out.notes || []), ...(out.stats?.notes || []), ...facetNotes];
 }
 
-/** Fill the statistics panel for one rendered chart. */
-export function drawStats(out, tableNotes = []) {
-  const zh = getLang() === 'zh';
-  const box = document.getElementById('plot-stats');
-  box.replaceChildren();
-  for (const note of sayAll([...tableNotes, ...out.notes])) box.append(el('p', { class: 'note', text: note }));
-  for (const part of analysisTables(out.analysis, getLang())) box.append(...summary(part));
-  const st = out.stats;
-  if (!st) {
-    if (['bar', 'box', 'violin'].includes(out.spec.kind)) {
-      box.append(el('p', { class: 'note', text: zh ? '在「图表设置」里勾选「组间检验与显著性标记」后，会计算统计量并在图上标出显著性。' : 'Tick "Compare groups, show significance" under Chart settings to run the test and mark the chart.' }));
+function renderFitBlock(box, fit, fits, zh) {
+  const fix = (v, d) => (typeof v === 'number' && Number.isFinite(v) ? v.toFixed(d) : '—');
+  const pfmt = (v) => (typeof v !== 'number' || !Number.isFinite(v) ? '—' : v < 0.0001 ? '< 0.0001' : v.toFixed(v < 0.01 ? 4 : 3));
+  if (fits?.length) {
+    const table = el('table');
+    table.append(el('caption', { text: zh ? '分组线性回归' : 'Per-group linear regression' }));
+    table.append(el('thead', {}, [el('tr', {}, [
+      el('th', { scope: 'col', text: zh ? '分组' : 'Group' }),
+      el('th', { scope: 'col', text: 'r' }),
+      el('th', { scope: 'col', text: 'R²' }),
+      el('th', { scope: 'col', text: 'p' }),
+      el('th', { scope: 'col', text: zh ? '斜率' : 'Slope' }),
+      el('th', { scope: 'col', text: 'n' }),
+    ])]));
+    const body = el('tbody');
+    for (const f of fits) {
+      body.append(el('tr', {}, [
+        el('th', { scope: 'row', text: f.group }),
+        el('td', { class: 'num', text: fix(f.r, 3) }),
+        el('td', { class: 'num', text: fix(f.r2, 3) }),
+        el('td', { class: 'num', text: pfmt(f.p) }),
+        el('td', { class: 'num', text: num(f.slope, 3) }),
+        el('td', { class: 'num', text: String(f.n) }),
+      ]));
     }
-    if (out.fit) {
-      const f = out.fit;
-      const fix = (v, d) => (typeof v === 'number' && Number.isFinite(v) ? v.toFixed(d) : '—');
-      box.append(el('p', { text: [`r = ${fix(f.r, 3)}`, `R² = ${fix(f.r2, 3)}`, `p = ${typeof f.p === 'number' && Number.isFinite(f.p) ? f.p.toExponential(2) : '—'}`, `n = ${f.n}`].join(zh ? '，' : ', ') }));
-    }
-    if (!box.childElementCount) box.append(el('p', { class: 'note', text: zh ? '这张图没有统计结果。' : 'There are no statistics for this chart.' }));
-    return;
+    table.append(body);
+    box.append(table);
+    return true;
   }
+  if (fit) {
+    box.append(el('p', {
+      text: [
+        `r = ${fix(fit.r, 3)}`,
+        `R² = ${fix(fit.r2, 3)}`,
+        `p = ${typeof fit.p === 'number' && Number.isFinite(fit.p) ? fit.p.toExponential(2) : '—'}`,
+        `n = ${fit.n}`,
+      ].join(zh ? '，' : ', '),
+    }));
+    return true;
+  }
+  return false;
+}
+
+function renderStatsBlock(box, st, zh) {
+  if (!st) return false;
   const n = (v, digits = 4) => (typeof v === 'number' && Number.isFinite(v) ? v.toPrecision(digits) : '—');
   const pval = (v) => (typeof v === 'number' && Number.isFinite(v) ? (v < 0.0001 ? v.toExponential(1) : v.toFixed(4)) : '—');
   const omnibus = st.omnibus ? ` · ${test(st.omnibus.test)} p = ${pval(st.omnibus.p)}` : '';
@@ -124,7 +154,7 @@ export function drawStats(out, tableNotes = []) {
     const table = el('table');
     table.append(el('caption', { text: zh ? '分组统计' : 'Group summaries' }));
     table.append(el('thead', {}, [el('tr', {}, [
-      el('th', { scope: 'col', text: zh ? '分组' : 'Group' }),
+      el('th', { scope: 'col', text: st.grouped ? (zh ? '类别 / 分组' : 'Category / Group') : (zh ? '分组' : 'Group') }),
       el('th', { scope: 'col', text: zh ? '样本量' : 'n' }),
       el('th', { scope: 'col', text: zh ? '均值 ± 标准差' : 'Mean ± SD' }),
     ])]));
@@ -151,8 +181,9 @@ export function drawStats(out, tableNotes = []) {
     const body = el('tbody');
     for (const c of comparisons) {
       const pv = pval(c.p_adj ?? c.p);
+      const label = c.category ? `${c.category}: ${c.a} vs ${c.b}` : `${c.a} vs ${c.b}`;
       body.append(el('tr', {}, [
-        el('th', { scope: 'row', text: `${c.a} vs ${c.b}` }),
+        el('th', { scope: 'row', text: label }),
         el('td', { class: 'num', text: pv === '—' ? pv : (pv.includes('e') || Number(pv) >= 0.0001 ? pv : '< 0.0001') }),
         el('td', { class: 'sig', text: c.stars || 'ns' }),
       ]));
@@ -160,5 +191,46 @@ export function drawStats(out, tableNotes = []) {
     table.append(body);
     box.append(table);
   }
-  for (const n of sayAll(st.notes)) box.append(el('p', { class: 'note', text: n }));
+  for (const note of sayAll(st.notes)) box.append(el('p', { class: 'note', text: note }));
+  return true;
+}
+
+/** Fill the statistics panel for one rendered chart. */
+export function drawStats(out, tableNotes = []) {
+  const zh = getLang() === 'zh';
+  const box = document.getElementById('plot-stats');
+  box.replaceChildren();
+  for (const note of sayAll([...tableNotes, ...(out.notes || [])])) box.append(el('p', { class: 'note', text: note }));
+  for (const part of analysisTables(out.analysis, getLang())) box.append(...summary(part));
+
+  if (out.facets?.length) {
+    let anyDetail = false;
+    const expandAll = out.facets.length <= 4;
+    for (const panel of out.facets) {
+      const hasStats = Boolean(panel.stats);
+      const hasFit = Boolean(panel.fit || panel.fits?.length);
+      if (!hasStats && !hasFit) continue;
+      anyDetail = true;
+      const details = el('details', { class: 'inline-help', open: expandAll }, [
+        el('summary', { style: 'padding:5px 0;font-weight:600;color:var(--ink)', text: `${panel.label} (n = ${panel.n})` }),
+      ]);
+      renderStatsBlock(details, panel.stats, zh);
+      renderFitBlock(details, panel.fit, panel.fits, zh);
+      box.append(details);
+    }
+    if (!anyDetail && ['bar', 'box', 'violin'].includes(out.spec.kind) && !out.spec.stats) {
+      box.append(el('p', { class: 'note', text: zh ? '在「图表设置」里勾选「组间检验与显著性标记」后，会计算统计量并在图上标出显著性。' : 'Tick "Compare groups, show significance" under Chart settings to run the test and mark the chart.' }));
+    }
+    if (!box.childElementCount) box.append(el('p', { class: 'note', text: zh ? '这张图没有统计结果。' : 'There are no statistics for this chart.' }));
+    return;
+  }
+
+  const hasStats = renderStatsBlock(box, out.stats, zh);
+  const hasFit = renderFitBlock(box, out.fit, out.fits, zh);
+  if (!hasStats && !hasFit) {
+    if (['bar', 'box', 'violin'].includes(out.spec.kind)) {
+      box.append(el('p', { class: 'note', text: zh ? '在「图表设置」里勾选「组间检验与显著性标记」后，会计算统计量并在图上标出显著性。' : 'Tick "Compare groups, show significance" under Chart settings to run the test and mark the chart.' }));
+    }
+    if (!box.childElementCount) box.append(el('p', { class: 'note', text: zh ? '这张图没有统计结果。' : 'There are no statistics for this chart.' }));
+  }
 }

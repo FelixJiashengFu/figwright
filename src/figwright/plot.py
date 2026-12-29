@@ -24,6 +24,15 @@ from typing import Any
 
 from .fonts import CHINESE, thicken_chinese
 from .offline_design import add_design
+from .plot_facet import (
+    FACET_KINDS,
+    FACET_SCALES,
+    MAX_FACET_PANELS,
+    facet_figsize,
+    facet_plan,
+    render_faceted,
+    shared_context,
+)
 from .plot_filters import (
     MAX_ROWS,
     PlotError,
@@ -35,6 +44,7 @@ from .plot_filters import (
     parse_filter_expr,  # noqa: F401 - used as plot.parse_filter_expr
 )
 from .plot_footnotes import count_footnotes
+from .plot_grouped import draw_grouped_brackets, draw_scatter_fits, grouped_bar_stats
 from .plot_notes import table_notes
 from .table_header import LOOK, cut_at_spaces, find_header, first_lines, left_out, separator, text_rows
 from .table_numbers import Signs, one_column, read_numbers, text_notes
@@ -423,18 +433,29 @@ def normalize_spec(spec: Any, df, notes: list[str] | None = None) -> dict:
     x = col(spec.get("x"))
     group = col(spec.get("group") or spec.get("hue") or spec.get("color"))
     label = col(spec.get("label"))
+    facet_col = col(spec.get("facet_col") or spec.get("facet"))
+    facet_row = col(spec.get("facet_row"))
+    if facet_col and facet_row == facet_col:
+        facet_row = None
+    if kind not in FACET_KINDS and (facet_col or facet_row):
+        if notes is not None:
+            notes.append(f"Faceting is not supported for {kind} charts; the facet setting was ignored.")
+        facet_col = None
+        facet_row = None
+    facet_cols = {c for c in (facet_col, facet_row) if c}
     if notes is not None and kind not in plot_bio.KINDS:
         named = {"scatter": [x, *ys], "volcano": [x, *ys], "hist": [x, *ys[:1]]}.get(kind, ys)
         if kind != "hist" or not set(named) & set(numeric):  # a histogram takes the one that holds numbers
             notes.extend(text_notes(df, [c for c in dict.fromkeys(named) if c in text]))
     options: dict[str, Any] = {}
     if kind in ("bar", "box", "violin", "pie"):
-        x = x or (text[0] if text else None)
+        non_facet_text = [c for c in text if c not in facet_cols]
+        x = x or (non_facet_text[0] if non_facet_text else (text[0] if text else None))
         if kind == "pie" and not x and len(numeric) >= 2:
             x = next((c for c in numeric if c not in ys), numeric[0])
         if group == x or kind == "pie":
             group = None
-        ys = [c for c in ys if c in numeric and c not in (x, group)] or [c for c in varying if c not in (x, group)][:4]
+        ys = [c for c in ys if c in numeric and c not in (x, group)] or [c for c in varying if c not in (x, group) and c not in facet_cols][:4] or [c for c in varying if c not in (x, group)][:4]
         if kind != "bar" or group:
             ys = ys[:1]
         if kind == "pie" and x is None:
@@ -442,10 +463,10 @@ def normalize_spec(spec: Any, df, notes: list[str] | None = None) -> dict:
         if not ys:
             raise PlotError("This chart needs at least one numeric column.")
     elif kind == "line":
-        x = x or cols[0]
+        x = x or next((c for c in cols if c not in facet_cols), cols[0])
         if group == x:
             group = None
-        ys = [c for c in ys if c in numeric and c not in (x, group)] or [c for c in varying if c not in (x, group)][:6]
+        ys = [c for c in ys if c in numeric and c not in (x, group)] or [c for c in varying if c not in (x, group) and c not in facet_cols][:6] or [c for c in varying if c not in (x, group)][:6]
         if not ys:
             raise PlotError("A line chart needs at least one numeric column besides x.")
         if group:
@@ -510,12 +531,17 @@ def normalize_spec(spec: Any, df, notes: list[str] | None = None) -> dict:
     error = str(spec.get("error") or "none").lower() if "error" in spec else ("sem" if kind in ("bar", "line") else "none")
     palette = str(spec.get("palette") or "theme").lower()
     test = str(spec.get("test") or "parametric").lower()
+    facet_scales = str(spec.get("facet_scales") or "fixed").lower()
     filters = normalize_filters(spec.get("filters"), col, numeric, cols)
     return {
         "kind": kind,
         "x": x,
         "y": ys,
         "group": group if kind in ("bar", "box", "violin", "line", "scatter", "hist", *plot_bio.KINDS) else None,
+        "facet_col": facet_col,
+        "facet_row": facet_row,
+        "facet_wrap": int(num("facet_wrap", 3, 1, MAX_FACET_PANELS)),
+        "facet_scales": facet_scales if facet_scales in FACET_SCALES else "fixed",
         "label": label,
         "title": str(spec.get("title") or "")[:200],
         "xlabel": str(spec.get("xlabel") if spec.get("xlabel") is not None else "")[:120],
@@ -781,6 +807,8 @@ def chart_data(df, spec: dict, theme: str | None = None) -> dict | None:
     import numpy as np
 
     spec = normalize_spec(spec, df)
+    if spec.get("facet_col") or spec.get("facet_row"):
+        return None
     df, _filter_meta = apply_filters(df, spec)
     kind = spec["kind"]
     base = {"kind": kind, "title": spec["title"], "xlabel": spec["xlabel"], "ylabel": spec["ylabel"], "error": None, "logx": spec["logx"], "logy": spec["logy"], "spec": spec}
@@ -841,7 +869,7 @@ def chart_data(df, spec: dict, theme: str | None = None) -> dict | None:
         for g in groups:
             part = sub if g is None else sub[sub[spec["group"]].astype(str) == g]
             rows.append({"name": g if g is not None else ycol, "x": [float(v) for v in part[x]], "values": [float(v) for v in part[ycol]], "errors": None})
-        base.update(categories=[], numeric_x=True, series=rows, colors=_colors(spec, theme, len(rows)), vary=False, fit=bool(spec["fit"]) and len(rows) == 1 and not spec["logx"] and not spec["logy"])
+        base.update(categories=[], numeric_x=True, series=rows, colors=_colors(spec, theme, len(rows)), vary=False, fit=bool(spec["fit"]) and not spec["logx"] and not spec["logy"])
         base["xlabel"] = base["xlabel"] or x
         base["ylabel"] = base["ylabel"] or ycol
         return base
@@ -941,7 +969,7 @@ def _brackets(ax, positions: dict[str, float], tops: dict[str, float], compariso
     ax.set_ylim(y0, top)
 
 
-def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
+def _draw(fig, ax, df, spec: dict, theme: str | None, shared: dict | None = None) -> dict:
     import numpy as np
 
     from . import plot_bio
@@ -949,6 +977,7 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
     ink = t["ink"]
     kind = spec["kind"]
     info: dict[str, Any] = {}
+    is_facet = bool(shared and shared.get("is_facet"))
     fs = spec["font_size"] or 10
     small = max(4, fs - 2)
     lw, ms = spec["line_width"], spec["marker_size"]
@@ -965,13 +994,25 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
 
     if kind in ("bar", "box", "violin"):
         ys = spec["y"]
-        df, x, series, cats = _bar_series(df, spec)
+        if shared and "cats" in shared:
+            x = spec["x"]
+            if x is None:
+                df = df.assign(**{"": "all"})
+                x = ""
+            series = shared["series"]
+            cats = shared["cats"]
+            colors = shared["colors"]
+            info["series_styles"] = shared["series_styles"]
+        else:
+            df, x, series, cats = _bar_series(df, spec)
+            colors = series_colors(cats if len(series) == 1 else [row[0] for row in series])
         k = len(series)
         single = k == 1
-        colors = series_colors(cats if single else [row[0] for row in series])
         width = 0.72 / k
         positions: dict[str, float] = {}
         tops: dict[str, float] = {}
+        grouped_positions: dict[tuple[str, str], float] = {}
+        grouped_tops: dict[tuple[str, str], float] = {}
         most = 0  # the rows behind one bar
         for si, (lab, ycol, gval) in enumerate(series):
             sub = df if gval is None else df[df[spec["group"]].astype(str) == gval]
@@ -1021,6 +1062,9 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
                 if single:
                     positions[cat] = pos
                     tops[cat] = hi
+                else:
+                    grouped_positions[(cat, lab)] = pos
+                    grouped_tops[(cat, lab)] = hi
         ax.set_xticks(range(len(cats)))
         long = max((len(c) for c in cats), default=0) > 8 or len(cats) > 8
         ax.set_xticklabels(cats, rotation=35 if long else 0, ha="right" if long else "center")
@@ -1031,7 +1075,7 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
                 ax.set_ylim(0, hi)
         ax.set_xlabel(xlabel or (x or ""))
         ax.set_ylabel(ylabel or (ys[0] if len(ys) == 1 else ""))
-        if not single:
+        if not single and not is_facet:
             ax.legend(frameon=False, fontsize=fs - 1)
         if spec["stats"] and single:
             names, values = group_values(df, x, ys[0])
@@ -1039,19 +1083,38 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
             info["stats"] = res
             _brackets(ax, positions, tops, res["comparisons"], ink, fs)
         elif spec["stats"]:
-            info["stats"] = {"notes": ["Statistical brackets are drawn for a single series only; choose one Y column and no group to compare the categories."], "groups": [], "comparisons": [], "omnibus": None, "test": ""}
+            res = grouped_bar_stats(
+                df, x, series, cats, spec["group"], spec["test"],
+                group_values_fn=group_values, compare_groups_fn=compare_groups, holm_fn=holm, stars_fn=stars,
+            )
+            info["stats"] = res
+            draw_grouped_brackets(ax, grouped_positions, grouped_tops, res["comparisons"], cats, ink, fs)
         if kind == "bar" and most == 1 and spec["error"] in ("sd", "ci95"):  # SEM is there without being asked for
             info.setdefault("notes", []).append("No error bars, because each bar is a single value.")
 
     elif kind == "line":
         x, ys = spec["x"], spec["y"]
         numeric_x, order, lines = _line_series(df, spec)
-        colors = series_colors([ln["name"] for ln in lines])
+        if shared and "series_names" in shared:
+            color_map = dict(zip(shared["series_names"], shared["colors"], strict=False))
+            idx_map = {name: idx for idx, name in enumerate(shared["series_names"])}
+            if not numeric_x and shared.get("order"):
+                g_order = shared["order"]
+                g_pos = {cat: pos for pos, cat in enumerate(g_order)}
+                for ln in lines:
+                    ln["x"] = np.asarray([g_pos[order[int(v)]] for v in ln["x"]], dtype=float)
+                order = g_order
+            colors = [color_map.get(ln["name"], shared["colors"][0]) for ln in lines]
+            info["series_styles"] = shared["series_styles"]
+        else:
+            idx_map = {ln["name"]: i for i, ln in enumerate(lines)}
+            colors = series_colors([ln["name"] for ln in lines])
         for i, ln in enumerate(lines):
             xs, means, errs = ln["x"], ln["mean"], ln["err"]
+            si = idx_map.get(ln["name"], i)
             # Keep series distinguishable in print and when a palette cycles.
-            marker = ("o", "s", "^", "D", "v", "P")[i % 6] if spec["points"] else None
-            dash = series_dash(i, theme, spec["palette"], spec["line_style"])
+            marker = ("o", "s", "^", "D", "v", "P")[si % 6] if spec["points"] else None
+            dash = series_dash(si, theme, spec["palette"], spec["line_style"])
             ax.plot(xs, means, marker=marker, linestyle=dash, markersize=ms or 4.5, linewidth=lw or t.get("edge", 1.8),
                     color=colors[i], label=ln["name"], zorder=3)
             if np.any(errs > 0):
@@ -1065,64 +1128,66 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
             ax.set_xticklabels(labels, rotation=35 if rotate else 0, ha="right" if rotate else "center")
         ax.set_xlabel(xlabel or x)
         ax.set_ylabel(ylabel or (ys[0] if len(ys) == 1 else ""))
-        if len(lines) > 1 or spec["group"]:
+        if (len(lines) > 1 or spec["group"]) and not is_facet:
             ax.legend(frameon=False, fontsize=fs - 1, title=spec["group"], title_fontsize=fs)
 
     elif kind == "scatter":
-        from scipy import stats as st
-
         x, ycol = spec["x"], spec["y"][0]
         sub = df[[c for c in (x, ycol, spec["group"]) if c]].dropna()
         if sub.empty:
             raise PlotError("A scatter plot needs at least one complete data point.")
-        groups = _levels(sub[spec["group"]], 10) if spec["group"] else [None]
-        colors = series_colors(groups if spec["group"] else [ycol])
+        if shared and "groups" in shared:
+            groups = shared["groups"]
+            colors = shared["colors"]
+            info["series_styles"] = shared["series_styles"]
+        else:
+            groups = _levels(sub[spec["group"]], 10) if spec["group"] else [None]
+            colors = series_colors(groups if spec["group"] else [ycol])
         for i, g in enumerate(groups):
             part = sub if g is None else sub[sub[spec["group"]].astype(str) == g]
+            if part.empty:
+                continue
             marker = ("o", "s", "^", "D", "X", "P")[i % 6] if contrast else "o"
             ax.scatter(part[x], part[ycol], s=ms**2 if ms else 26, marker=marker, color=colors[i],
                        alpha=0.8, edgecolors=t["bg"], linewidths=0.5, label=g, zorder=3)
-        visible = sub[sub[x] > 0] if spec["logx"] else sub
-        visible = visible[visible[ycol] > 0] if spec["logy"] else visible
-        if spec["fit"] and len(visible) >= 3 and visible[x].nunique() > 1:
-            fit_x = np.log10(visible[x]) if spec["logx"] else visible[x]
-            fit_y = np.log10(visible[ycol]) if spec["logy"] else visible[ycol]
-            lr = st.linregress(fit_x.astype(float), fit_y.astype(float))
-            xs = np.linspace(float(fit_x.min()), float(fit_x.max()), 60)
-            line = lr.intercept + lr.slope * xs
-            ax.plot(10**xs if spec["logx"] else xs, 10**line if spec["logy"] else line, color=ink, linewidth=lw or 1.4, linestyle="--", zorder=4)
-            ptxt = "p < 0.0001" if lr.pvalue < 1e-4 else f"p = {lr.pvalue:.3g}"
-            ax.text(0.03, 0.97, f"r = {lr.rvalue:.3f}, R² = {lr.rvalue**2:.3f}\n{ptxt}, n = {len(visible)}", transform=ax.transAxes, ha="left", va="top", fontsize=fs - 1, color=ink)
-            info["fit"] = {"slope": float(lr.slope), "intercept": float(lr.intercept), "r": float(lr.rvalue), "r2": float(lr.rvalue**2), "p": float(lr.pvalue), "n": len(visible)}
-        elif spec["fit"]:
-            info.setdefault("notes", []).append("The fit needs at least three visible points and two distinct X values.")
+        draw_scatter_fits(ax, sub, x, ycol, groups, spec["group"], colors, spec, ink, fs, lw, info)
         ax.set_xlabel(xlabel or x)
         ax.set_ylabel(ylabel or ycol)
-        if spec["group"]:
+        if spec["group"] and not is_facet:
             ax.legend(frameon=False, fontsize=fs - 1, title=spec["group"], title_fontsize=fs - 1)
 
     elif kind == "hist":
         x = spec["x"]
         sub = df[[c for c in (x, spec["group"]) if c]].dropna()
-        groups = _levels(sub[spec["group"]], 6) if spec["group"] else [None]
-        colors = series_colors(groups if spec["group"] else [x])
+        if shared and "groups" in shared:
+            groups = shared["groups"]
+            colors = shared["colors"]
+            info["series_styles"] = shared["series_styles"]
+        else:
+            groups = _levels(sub[spec["group"]], 6) if spec["group"] else [None]
+            colors = series_colors(groups if spec["group"] else [x])
         allv = sub[x].to_numpy(dtype=float)
         if not allv.size:
             raise PlotError("No rows have a numeric value to include in the histogram.")
-        bins = spec["bins"]
-        if not bins:
-            q25, q75 = np.percentile(allv, [25, 75])
-            width = 2 * (float(q75) - float(q25)) / (allv.size ** (1 / 3))
-            estimate = (float(allv.max()) - float(allv.min())) / width if width > 0 else 0.0
-            bins = math.ceil(estimate) if 4 < estimate <= 60 else min(60, max(5, math.isqrt(allv.size)))
-        edges_all = np.histogram_bin_edges(allv, bins=bins)
+        if shared and shared.get("edges") is not None:
+            edges_all = shared["edges"]
+        else:
+            bins = spec["bins"]
+            if not bins:
+                q25, q75 = np.percentile(allv, [25, 75])
+                width = 2 * (float(q75) - float(q25)) / (allv.size ** (1 / 3))
+                estimate = (float(allv.max()) - float(allv.min())) / width if width > 0 else 0.0
+                bins = math.ceil(estimate) if 4 < estimate <= 60 else min(60, max(5, math.isqrt(allv.size)))
+            edges_all = np.histogram_bin_edges(allv, bins=bins)
         for i, g in enumerate(groups):
             part = sub if g is None else sub[sub[spec["group"]].astype(str) == g]
+            if part.empty:
+                continue
             ax.hist(part[x].to_numpy(dtype=float), bins=edges_all, color=colors[i], alpha=0.8 if g is None else 0.55, edgecolor=t["bg"], linewidth=lw or 0.6, label=g, zorder=2)
         ax.set_xlabel(xlabel or x)
         chinese = any(re.search("[\u3400-\u9fff]", text) for text in [t for t in (spec["title"], xlabel) if t] or [x])
         ax.set_ylabel(ylabel or ("频数" if chinese else "Count"))
-        if spec["group"]:
+        if spec["group"] and not is_facet:
             ax.legend(frameon=False, fontsize=fs - 1)
 
     elif kind == "heatmap":
@@ -1228,7 +1293,7 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
     if legend is not None:
         for label in [legend.get_title(), *legend.get_texts()]:
             label.set_color(ink)
-    if spec["title"]:
+    if spec["title"] and not is_facet:
         title = ax.set_title(spec["title"], fontsize=fs + 2, color=ink, loc="left" if t.get("left") else "center",
                              pad=22 if kind == "volcano" else 10, fontweight="bold")
         if "font" in t:
@@ -1269,19 +1334,30 @@ def render_plot(df, spec: dict, theme: str | None = None, fmt: str = "svg", dpi:
         width, height = (spec[key] * dpi for key in ("width", "height"))
         if width * height > MAX_PNG_PIXELS or max(width, height) > 16000:
             raise PlotError("The chart would exceed 80 megapixels or 16000 pixels on one side. Reduce the DPI or chart dimensions.")
+    faceted = bool(spec.get("facet_col") or spec.get("facet_row"))
+    plan = facet_plan(filtered_df, spec, PlotError) if faceted else None
+    fig_w, fig_h = facet_figsize(spec, plan["nrows"], plan["ncols"], bitmap, dpi, MAX_PNG_PIXELS) if plan else (spec["width"], spec["height"])
     with _LOCK:
         _setup()
         from matplotlib.backends.backend_agg import FigureCanvasAgg
         from matplotlib.figure import Figure
 
-        fig = Figure(figsize=(spec["width"], spec["height"]), dpi=100, facecolor=get_theme(theme)["bg"])
+        theme_dict = get_theme(theme)
+        fig = Figure(figsize=(fig_w, fig_h), dpi=100, facecolor=theme_dict["bg"])
         FigureCanvasAgg(fig)
-        ax = fig.add_subplot(111)
         try:
-            info = _draw(fig, ax, filtered_df, spec, theme)
+            if plan is not None:
+                shared = shared_context(
+                    filtered_df, spec, theme,
+                    helpers={"colors": _colors, "levels": _levels, "is_number": is_number, "bar_series": _bar_series, "line_series": _line_series},
+                )
+                info = render_faceted(fig, filtered_df, spec, theme, plan, shared, draw_fn=_draw, style_axes_fn=_style_axes, theme_dict=theme_dict)
+            else:
+                ax = fig.add_subplot(111)
+                info = _draw(fig, ax, filtered_df, spec, theme)
+                fig.tight_layout()
             if left := table_notes(filtered_df, spec):
                 info.setdefault("notes", []).extend(left)
-            fig.tight_layout()
             if fmt != "svg":
                 thicken_chinese(fig)
             buf = io.BytesIO()
@@ -1315,10 +1391,13 @@ def render_plot(df, spec: dict, theme: str | None = None, fmt: str = "svg", dpi:
 
 TESTS_ZH = {
     "Welch's t-test": "Welch t 检验",
+    "Welch's t-test (Holm-adjusted)": "Welch t 检验（经 Holm 校正）",
     "Mann-Whitney U test": "Mann–Whitney U 检验",
+    "Mann-Whitney U test (Holm-adjusted)": "Mann–Whitney U 检验（经 Holm 校正）",
     "one-way ANOVA": "单因素方差分析",
     "Kruskal-Wallis": "Kruskal–Wallis 检验",
     "one-way ANOVA with Tukey HSD": "单因素方差分析，事后用 Tukey HSD 比较",
+    "one-way ANOVA with Tukey HSD (Holm-adjusted)": "单因素方差分析，事后用 Tukey HSD（经 Holm 校正）比较",
     "Kruskal-Wallis with Holm-corrected Mann-Whitney U tests": "Kruskal–Wallis 检验，事后用经 Holm 校正的 Mann–Whitney U 检验比较",
 }
 
@@ -1332,10 +1411,15 @@ def caption(info: dict, lang: str = "en") -> str:
     axes = ", ".join(axis for axis in ("x", "y") if spec.get(f"log{axis}"))
     flt = info.get("filter") or {}
     removed = flt and flt["kept_rows"] < flt["total_rows"]  # a filter that keeps every row changed nothing
+    facets = info.get("facets") or []
+    facet_by = " × ".join(c for c in (spec.get("facet_row"), spec.get("facet_col")) if c)
     if lang == "zh":
         if removed:
             rules = "；".join(describe_filter(rule, "zh") for rule in spec["filters"])
             parts.append(f"筛选后保留 {flt['kept_rows']:,} / {flt['total_rows']:,} 行（{rules}）。")
+        if facets and facet_by:
+            labels = "、".join(p["label"] for p in facets[:6]) + (f"等 {len(facets)} 个分面" if len(facets) > 6 else "")
+            parts.append(f"按「{facet_by}」分面展示（{labels}）。")
         if err:
             parts.append(f"数据以均值 ± {err} 表示。")
         if slices := info.get("slices"):
@@ -1352,11 +1436,18 @@ def caption(info: dict, lang: str = "en") -> str:
             f = info["fit"]
             scale = f"（log₁₀ 转换：{axes}）" if axes else ""
             parts.append(f"线性回归{scale}：r = {f['r']:.3f}，R² = {f['r2']:.3f}，p = {f['p']:.3g}，n = {f['n']}。")
+        elif info.get("fits"):
+            scale = f"（log₁₀ 转换：{axes}）" if axes else ""
+            items = "；".join(f"{f['group']}：r = {f['r']:.3f}，R² = {f['r2']:.3f}，p = {f['p']:.3g}，n = {f['n']}" for f in info["fits"])
+            parts.append(f"分组线性回归{scale}：{items}。")
         if info.get("counts") is not None and spec.get("kind") == "volcano":
             parts.append(f"阈值：|log2FC| ≥ {spec['fc_threshold']:g} 且 p < {spec['p_threshold']:g}。")
     else:
         if removed:
             parts.append(f"Filtered to {flt['kept_rows']:,} of {flt['total_rows']:,} rows ({'; '.join(flt['rules'])}).")
+        if facets and facet_by:
+            labels = ", ".join(p["label"] for p in facets[:6]) + (f", ... ({len(facets)} panels)" if len(facets) > 6 else "")
+            parts.append(f"Faceted by {facet_by} ({len(facets)} panels: {labels}).")
         if err:
             parts.append(f"Data are shown as mean ± {err}.")
         if slices := info.get("slices"):
@@ -1373,6 +1464,10 @@ def caption(info: dict, lang: str = "en") -> str:
             f = info["fit"]
             scale = f" (log₁₀-transformed {axes})" if axes else ""
             parts.append(f"Linear regression{scale}: r = {f['r']:.3f}, R² = {f['r2']:.3f}, p = {f['p']:.3g}, n = {f['n']}.")
+        elif info.get("fits"):
+            scale = f" (log₁₀-transformed {axes})" if axes else ""
+            items = "; ".join(f"{f['group']}: r = {f['r']:.3f}, R² = {f['r2']:.3f}, p = {f['p']:.3g}, n = {f['n']}" for f in info["fits"])
+            parts.append(f"Per-group linear regression{scale}: {items}.")
         if info.get("counts") is not None and spec.get("kind") == "volcano":
             parts.append(f"Thresholds: |log2FC| ≥ {spec['fc_threshold']:g} and p < {spec['p_threshold']:g}.")
     return ("" if lang == "zh" else " ").join(parts + plot_bio.caption(info, lang))
