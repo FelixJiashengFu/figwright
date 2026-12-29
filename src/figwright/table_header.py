@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import csv
 import datetime as dt
-import io
 import re
 from collections import Counter
 from typing import Any
@@ -75,9 +74,30 @@ def find_header(rows: list[list]) -> int:
     return at if any(_is_data(v) for row in cells[at + 1:] for v in row) else first
 
 
+def iter_lines(text: str, start: int = 0):
+    """Yield lines from ``text`` lazily starting at ``start``, without copying ``text``."""
+    pos = start
+    length = len(text)
+    while pos < length:
+        nl = text.find("\n", pos)
+        cr = text.find("\r", pos, nl if nl != -1 else length)
+        if cr != -1:
+            end = cr + 2 if cr + 1 < length and text[cr + 1] == "\n" else cr + 1
+        elif nl != -1:
+            end = nl + 1
+        else:
+            end = length
+        yield text[pos:end]
+        pos = end
+
+
 def first_lines(text: str) -> list[str]:
     """The first lines of a text table that hold anything, without what stands in quotes."""
-    sample = "".join(line for line, _ in zip(io.StringIO(text.lstrip("\r\n")), range(LOOK), strict=False))
+    start = 0
+    length = len(text)
+    while start < length and text[start] in "\r\n":
+        start += 1
+    sample = "".join(line for line, _ in zip(iter_lines(text, start), range(LOOK), strict=False))
     return [line for line in _QUOTED.sub('""', sample).splitlines() if line.strip()]
 
 
@@ -113,7 +133,7 @@ def text_rows(text: str, limit: int) -> list[tuple[int, list[str]]]:
 
     def lines():
         nonlocal at
-        for line in io.StringIO(text):
+        for line in iter_lines(text):
             at += len(line)
             yield line
 

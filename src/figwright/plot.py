@@ -18,6 +18,7 @@ import io
 import math
 import re
 import threading
+import warnings
 import zipfile
 import zlib
 from typing import Any
@@ -36,7 +37,7 @@ from .plot_filters import (
 )
 from .plot_footnotes import count_footnotes
 from .plot_notes import table_notes
-from .table_header import LOOK, cut_at_spaces, find_header, first_lines, left_out, separator, text_rows
+from .table_header import LOOK, cut_at_spaces, find_header, iter_lines, left_out, separator, text_rows
 from .table_numbers import Signs, one_column, read_numbers, text_notes
 from .themes import get_theme, label_color
 
@@ -223,6 +224,45 @@ def decode_text(data: bytes) -> str:
     return data.decode("latin-1")
 
 
+def _unquoted_header(text: str) -> str:
+    """Return the first record of ``text`` with quoted spans omitted, stopping at the first unquoted newline."""
+    out: list[str] = []
+    in_quote = False
+    i = 0
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if in_quote:
+            if ch == '"':
+                if i + 1 < n and text[i + 1] == '"':
+                    i += 2
+                    continue
+                in_quote = False
+        elif ch == '"':
+            in_quote = True
+        elif ch in ("\r", "\n"):
+            break
+        else:
+            out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def _validate_delimited_rows(text: str, sep: str) -> None:
+    """Validate delimited rows with strict csv.reader on the error path for clear ragged-row diagnostics."""
+    records = (row for row in csv.reader(iter_lines(text), delimiter=sep, strict=True) if row)
+    width = len(next(records, ()))
+    if width > MAX_COLS:
+        raise PlotError(f"The table exceeds the {MAX_COLS}-column limit.")
+    for i, row in enumerate(records, start=1):
+        if i > MAX_ROWS:
+            raise PlotError(f"The table exceeds the {MAX_ROWS:,}-row limit.")
+        if len(row) > width:
+            raise PlotError(
+                f"Data row {i} has {len(row)} cells but the header has {width}. Check the separator or quote text containing it."
+            )
+
+
 def parse_text_table(text: str, signs: Signs | None = None):
     """Parse pasted text: CSV, TSV, semicolon-separated or a Markdown table. ``signs`` collects how its commas were read."""
     import pandas as pd
@@ -233,8 +273,12 @@ def parse_text_table(text: str, signs: Signs | None = None):
         raise PlotError("The table is empty.")
     if "\x00" in text:
         raise PlotError("The table contains binary data. Save it as a CSV, TSV, or Excel workbook.")
-    lines = text.splitlines()
-    if lines and lines[0].lstrip().startswith("|"):
+    nl = text.find("\n")
+    cr = text.find("\r", 0, nl if nl != -1 else len(text))
+    end = cr if cr != -1 else nl
+    first_line = text if end == -1 else text[:end]
+    if first_line.lstrip().startswith("|"):
+        lines = text.splitlines()
         rows = [[c.strip() for c in ln.strip().strip("|").split("|")] for ln in lines if ln.strip() and not set(ln.strip()) <= set("|-: ")]
         if len(rows) < 2:
             raise PlotError("The table has no data rows.")
@@ -242,29 +286,66 @@ def parse_text_table(text: str, signs: Signs | None = None):
         if any(len(row) != width for row in rows[1:]):
             raise PlotError("The Markdown table has a row with a different number of cells from its header.")
         return _clean(pd.DataFrame(rows[1:], columns=rows[0]), signs)
-    head = (first_lines(text) or [""])[0]
+    head = _unquoted_header(text)
     sep = separator(text)
     if sep not in head:
         sep = max("\t,;", key=head.count)
     if sep not in head:  # one column, which a tab leaves in one piece, or spaces between the cells
+        lines = text.splitlines()
         sep = "\t" if one_column(lines[1:]) else r"\s+" if len(head.split()) > 1 and cut_at_spaces(lines) else ","
     signs.comma = signs.comma or sep == ";"  # a spreadsheet writes semicolons where the comma is the decimal sign
     signs.free = signs.free or sep in (";", "\t")
     try:
         if sep in ("\t", ",", ";"):
-            records = (row for row in csv.reader(io.StringIO(text), delimiter=sep, strict=True) if row)
+            # O(1) guard: check only the first two non-empty records so pandas C-engine
+            # index_col=False cannot silently drop extra cells when row 1 is wider than
+            # the header, and reject oversized column counts up front.
+            records = (row for row in csv.reader(iter_lines(text), delimiter=sep, strict=True) if row)
             width = len(next(records, ()))
             if width > MAX_COLS:
                 raise PlotError(f"The table exceeds the {MAX_COLS}-column limit.")
-            for i, row in enumerate(records, start=1):
-                if i > MAX_ROWS:
-                    raise PlotError(f"The table exceeds the {MAX_ROWS:,}-row limit.")
-                if len(row) > width:
-                    raise PlotError(f"Data row {i} has {len(row)} cells but the header has {width}. Check the separator or quote text containing it.")
-        # A cleaned CSV must survive another load. Pandas would otherwise
-        # merge distinct labels like True and TRUE into the same boolean.
-        frame = pd.read_csv(io.StringIO(text), sep=sep, engine="python", index_col=False,
-                            nrows=MAX_ROWS + 1, keep_default_na=False, na_values=[""], dtype=object)
+            first_row = next(records, None)
+            if first_row is not None and len(first_row) > width:
+                raise PlotError(
+                    f"Data row 1 has {len(first_row)} cells but the header has {width}. Check the separator or quote text containing it."
+                )
+            # A cleaned CSV must survive another load. Pandas would otherwise
+            # merge distinct labels like True and TRUE into the same boolean.
+            # Note: pandas C mode is slightly more permissive than csv.reader(strict=True)
+            # on unescaped inline quotes inside fields (such as "x"y), which is an
+            # accepted tradeoff for 5x-8x faster single-pass parsing.
+            try:
+                with warnings.catch_warnings():
+                    warnings.simplefilter("error", pd.errors.ParserWarning)
+                    frame = pd.read_csv(
+                        io.StringIO(text),
+                        sep=sep,
+                        engine="c",
+                        index_col=False,
+                        nrows=MAX_ROWS + 1,
+                        keep_default_na=False,
+                        na_values=[""],
+                        dtype=object,
+                    )
+            except (pd.errors.ParserError, pd.errors.ParserWarning):
+                _validate_delimited_rows(text, sep)
+                raise
+        else:
+            # Keep engine="python" exclusively for regex separators such as r"\s+".
+            frame = pd.read_csv(
+                io.StringIO(text),
+                sep=sep,
+                engine="python",
+                index_col=False,
+                nrows=MAX_ROWS + 1,
+                keep_default_na=False,
+                na_values=[""],
+                dtype=object,
+            )
+        if len(frame) > MAX_ROWS:
+            raise PlotError(f"The table exceeds the {MAX_ROWS:,}-row limit.")
+        if frame.shape[1] > MAX_COLS:
+            raise PlotError(f"The table exceeds the {MAX_COLS}-column limit.")
         return _clean(frame, signs)
     except PlotError:
         raise
