@@ -53,7 +53,7 @@
 .chip { border-color: transparent; background: none; padding: 0 9px; }
 .flag { padding: 3px 11px; border-radius: 12px; background: var(--warning-fill); color: var(--warning); font-size: .75rem; font-weight: 500; white-space: nowrap; }
 .palette-button { display: inline-flex; align-items: center; gap: 7px; }
-.bar-actions .palette-button { background: var(--field); border-color: var(--line); font-weight: 500; color: var(--ink-soft); margin-right: 3px; }
+.bar-actions .palette-button { background: var(--field); border-color: var(--control-border); font-weight: 500; color: var(--ink-soft); margin-right: 3px; }
 
 /* The stage fills the window; what is left free between the docks is --ft, --fr, --fb and --fl. */
 #main { position: relative; flex: 1 1 auto; min-height: 0; outline: none; }
@@ -124,7 +124,7 @@ button.primary.danger:hover:not(:disabled) { background: color-mix(in srgb, var(
 .pinned .note { margin-bottom: 0; }
 .pane-group { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 .pane-group > .pane:first-child { padding-top: 8px; }
-.panel-tabs { flex: none; display: flex; gap: 2px; margin: 10px 10px 8px; padding: 3px; border-radius: 14px; background: var(--field); box-shadow: inset 0 0 0 1px var(--line); }
+.panel-tabs { flex: none; display: flex; gap: 2px; margin: 10px 10px 8px; padding: 3px; border-radius: 14px; background: var(--field); box-shadow: inset 0 0 0 1px var(--control-border); }
 .pinned + .panel-tabs { margin-top: 0; }
 .panel-tabs button {
   flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
@@ -157,7 +157,7 @@ button.primary.danger:hover:not(:disabled) { background: color-mix(in srgb, var(
 .rail-pick:focus-within { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 /* Rulers: strips of glass laid along the sheet */
-.ruler { position: absolute; z-index: 1; overflow: hidden; border-radius: 6px; background: color-mix(in srgb, var(--ruler-sheet) 88%, transparent); box-shadow: 0 0 0 1px var(--line); }
+.ruler { position: absolute; z-index: 1; overflow: hidden; border-radius: 6px; background: color-mix(in srgb, var(--ruler-sheet) 92%, transparent); box-shadow: 0 0 0 1px var(--line); }
 .ruler.stuck { z-index: 2; background: color-mix(in srgb, var(--panel) 94%, transparent); box-shadow: 0 0 0 1px var(--line), var(--cast); }
 .ruler-y { pointer-events: none; }
 .no-rulers .ruler, .canvas-frame:has([data-empty="true"]) .ruler { display: none; }

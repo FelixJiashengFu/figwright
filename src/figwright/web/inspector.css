@@ -6,7 +6,7 @@
 
 .color-open { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 3px 7px 3px 5px; border-radius: 10px; text-align: left; font-weight: 400; font-variant-numeric: tabular-nums; }
 .color-open .ui-icon { width: 14px; height: 14px; color: var(--ink-soft); }
-.color-chip { flex: none; width: 30px; height: 20px; border: 1px solid color-mix(in srgb, var(--control-border) 60%, transparent); border-radius: 6px; }
+.color-chip { flex: none; width: 30px; height: 20px; border: 1px solid var(--control-border); border-radius: 6px; }
 .color-chip.none { background: linear-gradient(to top left, transparent 46%, var(--danger) 46% 54%, transparent 54%); }
 
 .color-pop, .issue-pop {

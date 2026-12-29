@@ -17,7 +17,7 @@
 .ill-filters button[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
 .ill-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .ill-tile {
-  padding: 4px; background: var(--field); border-color: var(--line);
+  padding: 4px; background: var(--field); border-color: var(--control-border);
   text-align: left; font-size: .8125rem; line-height: 1.35;
 }
 .ill-tile svg { display: block; width: 100%; border-radius: 4px; }
