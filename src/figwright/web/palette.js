@@ -1,6 +1,6 @@
 /* Ctrl+K: every action, template, style, shape and icon behind one search box. */
 
-import { setAppearance, setBackdrop } from './appearance.js';
+import { setAppearance, setBackdrop, setSingleKeyShortcuts, singleKeyShortcutsEnabled } from './appearance.js';
 import { dialog, el, icon, showTab, toast } from './core/dom.js';
 import { state } from './core/state.js';
 import { getLang, name, otherWording, t } from './i18n.js';
@@ -78,7 +78,7 @@ function entries(useTemplate) {
   add(act, 'ruler', t('cmd.actual'), onDraw(showAtPrintSize), { first: true, words: 'actual print size 100% 实际 印刷' });
   add(act, 'ruler', t('cmd.rulers'), onDraw(toggleRulers), { words: 'ruler mm 标尺 毫米' });
   add(act, 'sidebar', t('cmd.panels'), togglePanels, { words: 'panels sidebar focus zen hide 面板 侧栏 专注', keys: 'Ctrl \\' });
-  add(act, 'keyboard', t('keys.title'), () => shortcutSheet(), { first: true, words: 'keyboard shortcut help 快捷键 帮助', keys: '?' });
+  add(act, 'keyboard', t('keys.title'), () => shortcutSheet(), { first: true, words: 'keyboard shortcut help 快捷键 帮助', keys: 'Ctrl /' });
 
   for (const id of ['draw', 'plot', 'image', 'projects', 'settings']) {
     add(t('cmd.go'), { plot: 'charts' }[id] || id, t(`tab.${id}`), () => showTab(id), { first: true, words: id });
@@ -110,6 +110,10 @@ function entries(useTemplate) {
       add(t('appearance.backdrop'), { light: 'sun', dark: 'moon' }[scheme], t(`backdrop.${id}`), () => setBackdrop(scheme, id), { words: `${id} ${scheme} backdrop theme 背景 主题 ${t(`appearance.${scheme}`)}` });
     }
   }
+  add(t('cmd.appearance'), 'keyboard', t('appearance.singleKeyShortcuts'), () => {
+    const next = setSingleKeyShortcuts(!singleKeyShortcutsEnabled());
+    toast(t(next ? 'appearance.singleKeyShortcuts.on' : 'appearance.singleKeyShortcuts.off'));
+  }, { words: 'single key shortcuts keyboard accessibility voice speech 单键 快捷键 语音 无障碍' });
   add(t('cmd.appearance'), 'text', lang === 'zh' ? 'English' : '中文', press('lang-btn'), { words: 'language 语言 中文 english' });
   return list;
 }
@@ -232,8 +236,20 @@ export function setupPalette(useTemplate) {
     }
     if (inDialog) return;
     if (mod && e.key === '\\') { e.preventDefault(); togglePanels(); return; }
+    if (mod && !e.altKey && (e.key === '/' || e.key === '?')) { e.preventDefault(); shortcutSheet(); return; }
     if (mod || typing(e.target)) return;
-    if (e.key === '?') { e.preventDefault(); shortcutSheet(); }
-    if (e.key === 'R' && document.body.dataset.tab === 'draw') { e.preventDefault(); toggleRulers(); }
+    if (e.key === '?') {
+      if (!singleKeyShortcutsEnabled()) return;
+      e.preventDefault();
+      shortcutSheet();
+      return;
+    }
+    if (e.key === 'R' && document.body.dataset.tab === 'draw') {
+      const wrap = document.getElementById('canvas-wrap');
+      const active = document.activeElement;
+      if (!singleKeyShortcutsEnabled() || !wrap || !active || (active !== wrap && !wrap.contains(active))) return;
+      e.preventDefault();
+      toggleRulers();
+    }
   });
 }

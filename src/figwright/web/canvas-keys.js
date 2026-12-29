@@ -1,5 +1,7 @@
-/* The drawing shortcuts. They work anywhere on the Draw tab that has no use for
- * the key itself: after picking a layer, a colour or a tool as well as on the canvas. */
+/* The drawing shortcuts. Single-character tool keys run only while focus is on the canvas
+ * and single-key shortcuts are enabled; modifier shortcuts work across the Draw tab. */
+
+import { singleKeyShortcutsEnabled } from './appearance.js';
 
 const TOOLS = { v: 'select', c: 'connect', t: 'text', n: 'note' };
 const ARROWS = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] };
@@ -35,6 +37,12 @@ function nudge(ed, dx, dy) {
   return true;
 }
 
+function onCanvas(ed) {
+  const wrap = ed?.wrap || document.getElementById('canvas-wrap');
+  const active = document.activeElement;
+  return Boolean(wrap && active && (active === wrap || wrap.contains(active)));
+}
+
 /** Carry out one key press. True when the key was used up. */
 function press(ed, e) {
   const { target } = e;
@@ -62,6 +70,7 @@ function press(ed, e) {
     return true;
   }
   if (TOOLS[key]) {
+    if (!singleKeyShortcutsEnabled() || !onCanvas(ed)) return false;
     ed.setTool(TOOLS[key]);
     return true;
   }

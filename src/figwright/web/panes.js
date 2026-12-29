@@ -120,8 +120,60 @@ function measureDocks() {
   update();
 }
 
+/* ------------------------------------------------------------- toolbar */
+const TOOLBAR_ITEM = 'button, select';
+
+export function setupToolbar() {
+  const toolbar = document.getElementById('toolbar');
+  if (!toolbar) return;
+  const media = matchMedia(NARROW);
+  const syncOrientation = () => {
+    toolbar.setAttribute('aria-orientation', media.matches ? 'horizontal' : 'vertical');
+  };
+  syncOrientation();
+  media.addEventListener?.('change', syncOrientation);
+
+  const allItems = () => [...toolbar.querySelectorAll(TOOLBAR_ITEM)];
+  const enabledItems = () => allItems().filter((node) => !node.disabled && !node.hidden);
+  const setCurrent = (target) => {
+    const enabled = enabledItems();
+    const current = enabled.includes(target)
+      ? target
+      : (toolbar.querySelector('button.on:not(:disabled), button[aria-pressed="true"]:not(:disabled)') || enabled[0] || null);
+    for (const node of allItems()) node.tabIndex = node === current ? 0 : -1;
+  };
+
+  setCurrent(null);
+  toolbar.addEventListener('focusin', (e) => {
+    if (enabledItems().includes(e.target)) setCurrent(e.target);
+  });
+  if (typeof MutationObserver === 'function') {
+    new MutationObserver(() => {
+      const enabled = enabledItems();
+      if (enabled.length && !enabled.some((node) => node.tabIndex === 0)) setCurrent(null);
+    }).observe(toolbar, { subtree: true, attributes: true, attributeFilter: ['disabled', 'hidden'] });
+  }
+  toolbar.addEventListener('keydown', (e) => {
+    if (e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
+    const list = enabledItems();
+    const at = list.indexOf(document.activeElement);
+    if (at < 0) return;
+    const horizontal = toolbar.getAttribute('aria-orientation') === 'horizontal';
+    const nextMap = horizontal
+      ? { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: list.length - 1 }
+      : { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: list.length - 1 };
+    const to = nextMap[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    const next = list[(to + list.length) % list.length];
+    setCurrent(next);
+    next.focus();
+  });
+}
+
 export function setupPanes() {
   setupTabs();
+  setupToolbar();
   for (const side of ['left', 'right']) {
     if (hiddenSides[side] === 'off') setSide(side, false);
     document.getElementById(`toggle-${side}`).addEventListener('click', () => setSide(side, !sideShown(side)));
