@@ -611,6 +611,7 @@ export function setupPlot() {
       const out = await runJob(() => withPlotTable(table, (source) =>
         api.send('/api/plot/suggest', { ...source, prompt, spec: plot.spec })), zh() ? '正在分析修改要求…' : 'Working out the change...');
       if (out && table === plot.table && currentRender === plot.renderId) {
+        plot.start = {};
         plot.spec = out.spec;
         box.value = '';
         toast(out.info.notes || []);
