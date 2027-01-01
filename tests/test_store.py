@@ -289,3 +289,164 @@ def test_a_file_held_for_a_moment_is_only_a_delay(monkeypatch, tiny_scene):
     monkeypatch.setattr(store.os, "replace", busy_once)
     pid = store.create_project("First", tiny_scene)["id"]
     assert tries[:2] == [f"{pid}.json"] * 2 and store.load_project(pid)["rev"] == 1
+
+
+def test_list_versions_reads_zero_snapshots_and_load_version_reads_one(monkeypatch, tiny_scene):
+    from pathlib import Path
+
+    pid = store.create_project("Reads", tiny_scene)["id"]
+    for i in range(3):
+        sc = json.loads(json.dumps(tiny_scene))
+        sc["nodes"][0]["text"] = f"Step {i}"
+        store.save_project(pid, sc, snapshot=True, label=f"v{i}")
+
+    vdir = projects_dir() / "versions" / pid
+    assert (vdir / "index.json").is_file()
+
+    snap_reads: list[str] = []
+    orig_read_text = Path.read_text
+    orig_read_bytes = Path.read_bytes
+
+    def tracked_read_text(self, *args, **kwargs):
+        if self.parent == vdir and self.name != "index.json":
+            snap_reads.append(self.name)
+        return orig_read_text(self, *args, **kwargs)
+
+    def tracked_read_bytes(self, *args, **kwargs):
+        if self.parent == vdir and self.name != "index.json":
+            snap_reads.append(self.name)
+        return orig_read_bytes(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", tracked_read_text)
+    monkeypatch.setattr(Path, "read_bytes", tracked_read_bytes)
+
+    versions = store.list_versions(pid)
+    assert len(versions) == 3
+    assert snap_reads == []
+
+    oldest = versions[-1]
+    loaded = store.load_version(pid, oldest["index"])
+    assert loaded["version_id"] == oldest["version_id"]
+    assert snap_reads == [f"{oldest['version_id']}.json"]
+
+    snap_reads.clear()
+    after_snap = store.snapshot_project(pid, "manual")
+    assert len(after_snap) == 4 and after_snap[0]["label"] == "manual"
+    assert snap_reads == []
+
+
+def test_max_version_bytes_pruning_deletes_old_snapshot_files(monkeypatch, tiny_scene):
+    pid = store.create_project("Prune", tiny_scene)["id"]
+    vdir = projects_dir() / "versions" / pid
+
+    store.snapshot_project(pid, "first")
+    first_id = store.list_versions(pid)[0]["version_id"]
+    single_size = (vdir / f"{first_id}.json").stat().st_size
+
+    # Allow 2 snapshots, but force pruning when the 3rd arrives.
+    monkeypatch.setattr(store, "MAX_VERSION_BYTES", int(single_size * 2.5))
+
+    sc2 = json.loads(json.dumps(tiny_scene))
+    sc2["nodes"][0]["text"] = "Second"
+    store.save_project(pid, sc2)
+    store.snapshot_project(pid, "second")
+
+    sc3 = json.loads(json.dumps(tiny_scene))
+    sc3["nodes"][0]["text"] = "Third"
+    store.save_project(pid, sc3)
+    versions = store.snapshot_project(pid, "third")
+
+    assert [v["label"] for v in versions] == ["third", "second"]
+    assert not (vdir / f"{first_id}.json").exists()
+    for v in versions:
+        assert (vdir / f"{v['version_id']}.json").is_file()
+        by_idx = store.load_version(pid, v["index"])
+        by_id = store.load_version(pid, 999, version_id=v["version_id"])
+        assert by_idx["label"] == v["label"] == by_id["label"]
+
+    with pytest.raises(store.StoreError) as err:
+        store.load_version(pid, 0, version_id=first_id)
+    assert err.value.code == "not_found"
+
+    # Even if MAX_VERSION_BYTES is smaller than one snapshot, at least one entry survives.
+    monkeypatch.setattr(store, "MAX_VERSION_BYTES", 1)
+    kept = store.snapshot_project(pid, "solo")
+    assert len(kept) == 1 and kept[0]["label"] == "solo"
+
+
+def test_legacy_versions_file_migrates_cleanly_on_next_snapshot(tiny_scene):
+    pid = store.create_project("Legacy", tiny_scene)["id"]
+    sc_a = json.loads(json.dumps(tiny_scene))
+    sc_a["nodes"][0]["text"] = "Alpha"
+    sc_b = json.loads(json.dumps(tiny_scene))
+    sc_b["nodes"][0]["text"] = "Beta"
+
+    legacy_path = projects_dir() / f"{pid}.versions.json"
+    legacy_path.write_text(
+        json.dumps([
+            {"rev": 1, "label": "legacy-a", "scene": sc_a},
+            {"rev": 2, "label": "legacy-b", "scene": sc_b},
+        ]),
+        encoding="utf-8",
+    )
+
+    before = store.list_versions(pid)
+    assert [v["label"] for v in before] == ["legacy-b", "legacy-a"]
+    vdir = projects_dir() / "versions" / pid
+    assert not (vdir / "index.json").exists()
+    assert store.load_version(pid, 0)["scene"]["nodes"][0]["text"] == "Alpha"
+
+    after = store.snapshot_project(pid, "post-migration")
+    assert not legacy_path.exists()
+    assert (vdir / "index.json").is_file()
+    assert [v["label"] for v in after] == ["post-migration", "legacy-b", "legacy-a"]
+
+    # Legacy deterministic SHA-256 version_ids are preserved and materialized on disk.
+    assert after[1]["version_id"] == before[0]["version_id"]
+    assert after[2]["version_id"] == before[1]["version_id"]
+    for v in after:
+        assert (vdir / f"{v['version_id']}.json").is_file()
+    assert store.load_version(pid, 0, version_id=before[1]["version_id"])["scene"]["nodes"][0]["text"] == "Alpha"
+    assert store.load_version(pid, 1, version_id=before[0]["version_id"])["scene"]["nodes"][0]["text"] == "Beta"
+
+
+def test_delete_project_removes_versions_directory(tiny_scene):
+    pid = store.create_project("Cleanup", tiny_scene)["id"]
+    store.snapshot_project(pid, "v1")
+    vdir = projects_dir() / "versions" / pid
+    assert (vdir / "index.json").is_file()
+
+    legacy_path = projects_dir() / f"{pid}.versions.json"
+    legacy_path.write_text("[]", encoding="utf-8")
+
+    store.delete_project(pid)
+    assert not vdir.exists()
+    assert not legacy_path.exists()
+
+
+@pytest.mark.parametrize("bad_vid", ["../../etc/passwd", "../secret", "not-hex", "A" * 32, "a" * 31, "a" * 65, ""])
+def test_load_version_rejects_invalid_version_id(tiny_scene, bad_vid):
+    pid = store.create_project("SafeVid", tiny_scene)["id"]
+    store.snapshot_project(pid, "v1")
+    with pytest.raises(store.StoreError) as err:
+        store.load_version(pid, 0, version_id=bad_vid)
+    assert err.value.code == "bad_id"
+
+
+def test_missing_or_corrupt_snapshot_file_is_handled_gracefully(tiny_scene):
+    pid = store.create_project("DamagedSnap", tiny_scene)["id"]
+    store.snapshot_project(pid, "missing-file")
+    versions = store.snapshot_project(pid, "corrupt-file")
+    vdir = projects_dir() / "versions" / pid
+
+    (vdir / f"{versions[1]['version_id']}.json").unlink()
+    (vdir / f"{versions[0]['version_id']}.json").write_text("{ broken json", encoding="utf-8")
+
+    assert len(store.list_versions(pid)) == 2
+    assert store.load_project(pid)["id"] == pid
+
+    for v in versions:
+        with pytest.raises(store.StoreError) as err:
+            store.load_version(pid, v["index"], version_id=v["version_id"])
+        assert err.value.code == "not_found"
+
