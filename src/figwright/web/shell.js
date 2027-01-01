@@ -9,7 +9,7 @@ import { setupPanes } from './panes.js';
 /* -------------------------------------------------------- shortcut sheet */
 const SHORTCUTS = [
   ['keys.general', [
-    ['Ctrl K', 'keys.palette'], ['?', 'keys.sheet'], ['Ctrl S', 'keys.save'], ['Ctrl E', 'keys.export'],
+    ['Ctrl K', 'keys.palette'], ['Ctrl /', 'keys.sheet'], ['Ctrl S', 'keys.save'], ['Ctrl E', 'keys.export'],
   ]],
   ['keys.canvas', [
     ['V', 'keys.select'], ['C', 'keys.connect'], ['T', 'keys.text'], ['N', 'keys.note'],
