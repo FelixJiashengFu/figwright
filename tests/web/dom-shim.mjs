@@ -58,6 +58,10 @@ export class FakeElement extends EventTarget {
 
   set textContent(v) { this.replaceChildren(String(v)); }
 
+  get innerHTML() { return this._html ?? ''; }
+
+  set innerHTML(v) { this.replaceChildren(); this._html = String(v); }
+
   get isConnected() { return this === globalThis.document.body || Boolean(this.parentNode?.isConnected); }
 
   setAttribute(k, v) { this.attributes.set(k, String(v)); if (k.startsWith('data-')) this.dataset[camel(k.slice(5))] = String(v); if (['value', 'type'].includes(k)) this[k] = String(v); if (k === 'checked') this.checked = true; }
@@ -69,6 +73,12 @@ export class FakeElement extends EventTarget {
   removeAttribute(k) { this.attributes.delete(k); }
 
   append(...nodes) { for (const n of nodes) { if (n instanceof FakeElement) { n.remove(); n.parentNode = this; } this.childNodes.push(n); } }
+
+  after(...nodes) {
+    if (!this.parentNode) return;
+    for (const n of nodes) { if (n instanceof FakeElement) { n.remove(); n.parentNode = this.parentNode; } }
+    this.parentNode.childNodes.splice(this.parentNode.childNodes.indexOf(this) + 1, 0, ...nodes);
+  }
 
   replaceChildren(...nodes) { for (const n of this.children) n.parentNode = null; this.childNodes = []; this.append(...nodes); }
 
@@ -114,6 +124,7 @@ export function openPage(...parts) {
     querySelectorAll: (s) => body.querySelectorAll(s),
   });
   globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
+  globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
   for (const part of ['dialog#dialog', 'div#toast', 'p#status', 'div#sr-polite', 'div#sr-assertive', 'div#busy', 'p#busy-text', ...parts]) {
     const [tag, id] = part.split('#');
     const node = new FakeElement(tag);
@@ -131,7 +142,7 @@ export function serve(routes) {
   globalThis.fetch = async (path, { method = 'GET', body } = {}) => {
     const sent = typeof body === 'string' ? JSON.parse(body) : body;
     calls.push({ method, path, body: sent });
-    const [status, json] = routes[`${method} ${path}`]?.(sent) || [404, { error: { code: 'not_found', message: path } }];
+    const [status, json] = (await routes[`${method} ${path}`]?.(sent)) || [404, { error: { code: 'not_found', message: path } }];
     return new Response(JSON.stringify(json), { status, headers: { 'Content-Type': 'application/json' } });
   };
   return calls;

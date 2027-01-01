@@ -2,9 +2,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { openPage, serve, wait } from './dom-shim.mjs';
 import { pictureDpi, updatedPicture } from '../../src/figwright/web/chart-to-canvas.js';
+import { state } from '../../src/figwright/web/core/state.js';
 import { setLang } from '../../src/figwright/web/i18n.js';
 import { say } from '../../src/figwright/web/notes.js';
+import { setupPlot } from '../../src/figwright/web/plot.js';
 import { forestColumns } from '../../src/figwright/web/plot-kinds.js';
 import { currentPreset, sizePresets } from '../../src/figwright/web/plot-print.js';
 import { isIdColumn, kindColumns, startChart, startNote } from '../../src/figwright/web/plot-start.js';
@@ -128,3 +131,150 @@ test('a PRISMA warning points at its field and uses the words of the form', () =
     assert.equal(say("PubMed: '-3' is not a usable count. Give a whole number of 0 or more."), '「PubMed」：「-3」不能当作数量，请填不小于 0 的整数。');
   });
 });
+
+function setupPlotPage() {
+  setLang('en');
+  const page = openPage(
+    'div#plot-toolbar', 'button#plot-styles', 'input#table-file', 'button#table-paste-btn',
+    'textarea#table-paste', 'select#sheet', 'div#table-preview', 'textarea#plot-ask',
+    'button#plot-ask-go', 'div#chart', 'span#plot-caption', 'div#plot-spec', 'div#plot-stats',
+  );
+  state.meta = {
+    default_theme: 'nature',
+    themes: [{ id: 'nature', label: { en: 'Nature', zh: 'Nature' }, strong: ['#167564', '#d95f02'] }],
+    templates: [],
+    plot_kinds: ['bar', 'line', 'scatter', 'box', 'violin', 'hist', 'heatmap', 'volcano'],
+    plot_errors: ['sem', 'sd', 'ci'],
+    plot_palettes: ['theme', 'okabe'],
+    sizes: { en: [{ id: 'single', mm: 89, label: 'Single' }], zh: [{ id: 'single', mm: 89, label: '单栏' }] },
+  };
+  state.editor = { scene: null };
+  setupPlot();
+  return page;
+}
+
+function ambiguousTable(tableId, idCol, numA, numB) {
+  return {
+    table_id: tableId,
+    rows: 90,
+    sheets: ['Sheet1'],
+    notes: [],
+    columns: [
+      { name: idCol, type: 'text', unique: 90, rows: 90, examples: ['G1', 'G2'] },
+      { name: numA, type: 'number', unique: 85, rows: 90, examples: ['1.2', '-2.4'] },
+      { name: numB, type: 'number', unique: 88, rows: 90, examples: ['0.01', '0.0005'] },
+    ],
+    preview: { columns: [idCol, numA, numB], rows: [['G1', '1.2', '0.01']] },
+    filter_options: {},
+  };
+}
+
+async function until(check, timeout = 1500) {
+  const deadline = Date.now() + timeout;
+  while (!check()) {
+    if (Date.now() > deadline) throw new Error('timed out waiting for condition');
+    await wait(15);
+  }
+}
+
+async function pasteTable(page, csv = 'id,a,b\n1,2,3') {
+  page['table-paste'].value = csv;
+  page['table-paste'].nextElementSibling.click();
+  await wait(20);
+}
+
+test('an accepted chart prompt clears plot.start, renders the suggested chart, and shows full settings', async () => {
+  const page = setupPlotPage();
+  const suggested = { kind: 'volcano', x: 'log2FC', y: ['p_value'], label: 'gene_id' };
+  const calls = serve({
+    'POST /api/plot/table': () => [200, ambiguousTable('tbl-volcano', 'gene_id', 'log2FC', 'p_value')],
+    'POST /api/plot/suggest': () => [200, { job: 'job-volcano' }],
+    'GET /api/jobs/job-volcano': () => [200, {
+      status: 'done',
+      result: { spec: suggested, info: { notes: ['Switched to volcano plot'] } },
+    }],
+    'POST /api/plot/render': ({ spec }) => [200, {
+      spec,
+      svg: '<svg data-kind="volcano"><g /></svg>',
+      caption: { en: 'Volcano plot.', zh: '火山图。' },
+      notes: [],
+      stats: null,
+      analysis: null,
+    }],
+  });
+
+  await pasteTable(page);
+  assert.ok(page.chart.querySelector('.plot-choices'), 'ambiguous table opens with Choose a chart card');
+  assert.equal(page['plot-ask-go'].disabled, false, 'prompt submit button stays enabled');
+  assert.equal(page['plot-spec'].querySelector('#plot-x-field'), null, 'chart settings stay hidden while choices are active');
+  assert.equal(calls.filter((c) => c.path === '/api/plot/render').length, 0);
+
+  page['plot-ask'].value = 'draw a volcano plot';
+  page['plot-ask-go'].click();
+  await until(() => calls.some((c) => c.path === '/api/plot/render') && page['plot-ask'].value === '');
+  await wait(20);
+
+  const renders = calls.filter((c) => c.path === '/api/plot/render');
+  assert.equal(renders.length, 1, 'render runs once after accepting the suggestion');
+  assert.deepEqual(renders[0].body.spec, suggested);
+  assert.equal(page.chart.querySelector('.plot-choices'), null, 'Choose a chart card is replaced by the rendered SVG');
+  assert.match(page.chart.innerHTML, /<svg data-kind="volcano">/);
+  assert.equal(page['plot-ask'].value, '');
+  assert.ok(page['plot-spec'].querySelector('#plot-x-field'), 'full chart settings appear once plot.start clears');
+  assert.ok(page['plot-spec'].querySelector('#plot-fc_threshold-field'), 'volcano-specific settings appear');
+  assert.doesNotMatch(page['plot-spec'].textContent, /looks like a row number or ID/, 'stale startNote is cleared');
+});
+
+test('failed or superseded chart prompts leave plot.start and the choice card intact', async () => {
+  const page = setupPlotPage();
+  let tableCount = 0;
+  let releaseJob;
+  let suggestMode = 'fail';
+  const calls = serve({
+    'POST /api/plot/table': () => {
+      tableCount += 1;
+      return [200, tableCount === 1
+        ? ambiguousTable('tbl-1', 'sample_id', 'IL6', 'CRP')
+        : ambiguousTable('tbl-2', 'patient_id', 'AST', 'ALT')];
+    },
+    'POST /api/plot/suggest': () => (suggestMode === 'fail'
+      ? [500, { error: { code: 'suggest_failed', message: 'Could not interpret prompt' } }]
+      : [200, { job: 'job-stale' }]),
+    'GET /api/jobs/job-stale': () => new Promise((resolve) => {
+      releaseJob = () => resolve([200, {
+        status: 'done',
+        result: { spec: { kind: 'scatter', x: 'IL6', y: ['CRP'] }, info: { notes: [] } },
+      }]);
+    }),
+    'POST /api/plot/render': ({ spec }) => [200, {
+      spec, svg: '<svg />', caption: { en: 'Chart.', zh: '图。' }, notes: [], stats: null, analysis: null,
+    }],
+  });
+
+  await pasteTable(page, 'sample_id,IL6,CRP\nS1,1,2');
+  assert.ok(page.chart.querySelector('.plot-choices'));
+
+  // 1. Failed /api/plot/suggest must keep plot.start.choices and the choice card intact.
+  page['plot-ask'].value = 'make a scatter plot';
+  page['plot-ask-go'].click();
+  await wait(20);
+  assert.ok(page.chart.querySelector('.plot-choices'), 'choice card remains after failed suggest');
+  assert.equal(page['plot-spec'].querySelector('#plot-x-field'), null);
+  assert.equal(calls.filter((c) => c.path === '/api/plot/render').length, 0);
+
+  // 2. An in-flight suggest superseded by a newer table load must not clear the new table's plot.start.
+  suggestMode = 'defer';
+  page['plot-ask'].value = 'make a scatter plot';
+  page['plot-ask-go'].click();
+  await until(() => Boolean(releaseJob));
+
+  await pasteTable(page, 'patient_id,AST,ALT\nP1,10,20');
+  assert.ok(page.chart.querySelector('.plot-choices'), 'new ambiguous table shows Choose a chart card');
+
+  releaseJob();
+  await wait(30);
+  assert.ok(page.chart.querySelector('.plot-choices'), 'stale suggest response leaves new table choice card intact');
+  assert.equal(page['plot-spec'].querySelector('#plot-x-field'), null);
+  assert.equal(calls.filter((c) => c.path === '/api/plot/render').length, 0);
+});
+
