@@ -4,6 +4,8 @@
   <p><strong>在自己的电脑上画论文插图和统计图，按期刊栏宽排版，导出还能继续编辑的 PowerPoint 和 SVG。</strong></p>
   <p><a href="README.en.md">English</a>　·　<a href="#quickstart">安装</a>　·　<a href="#first-chart">五分钟上手</a>　·　<a href="https://github.com/FelixJiashengFu/figwright/releases/tag/v0.4.0">下载 v0.4.0</a></p>
 
+<p align="center"><a href="https://github.com/FelixJiashengFu/figwright#start-of-content" title="打开仓库后，点击右上角的 Star"><img src=".github/star-zh.svg" width="182" height="36" alt="在 GitHub 点星 · figwright"></a></p>
+
 [![Release v0.4.0](https://img.shields.io/badge/Release-v0.4.0-2f6fb7)](https://github.com/FelixJiashengFu/figwright/releases/tag/v0.4.0) [![Tests](https://github.com/FelixJiashengFu/figwright/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/FelixJiashengFu/figwright/actions/workflows/ci.yml) [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB)](https://www.python.org/downloads/) [![MIT License](https://img.shields.io/badge/License-MIT-2f855a)](LICENSE)
 
 </div>

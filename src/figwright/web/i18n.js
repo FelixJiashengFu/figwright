@@ -3,7 +3,7 @@
 export const STRINGS = {
   zh: {
     'tab.draw': '画图', 'tab.plot': '数据图', 'tab.image': '图片工坊', 'tab.projects': '项目', 'tab.settings': '设置',
-    'nav.label': '主导航', 'nav.skip': '跳到主要内容',
+    'nav.label': '主导航', 'nav.skip': '跳到主要内容', 'nav.star': '在 GitHub 上点星',
     'panel.label': '面板', 'panel.canvas': '画布', 'panel.tools': '工具', 'panel.inspect': '属性', 'panel.chart': '图表', 'panel.data': '数据', 'panel.settings': '图表设置', 'panel.picture': '图片',
     'aside.drawTools': '画图工具', 'aside.drawInspect': '图稿属性、对话与画布',
     'aside.plotData': '图表数据', 'aside.plotInspect': '图表设置与统计',
@@ -131,7 +131,7 @@ export const STRINGS = {
   },
   en: {
     'tab.draw': 'Draw', 'tab.plot': 'Charts', 'tab.image': 'Image lab', 'tab.projects': 'Projects', 'tab.settings': 'Settings',
-    'nav.label': 'Main', 'nav.skip': 'Skip to content',
+    'nav.label': 'Main', 'nav.skip': 'Skip to content', 'nav.star': 'Star on GitHub',
     'panel.label': 'Panels', 'panel.canvas': 'Canvas', 'panel.tools': 'Tools', 'panel.inspect': 'Properties', 'panel.chart': 'Chart', 'panel.data': 'Data', 'panel.settings': 'Settings', 'panel.picture': 'Picture',
     'aside.drawTools': 'Drawing tools', 'aside.drawInspect': 'Properties, chat and canvas',
     'aside.plotData': 'Chart data', 'aside.plotInspect': 'Chart settings and statistics',

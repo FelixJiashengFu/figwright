@@ -4,6 +4,8 @@
   <p><strong>Draw research figures and statistical charts on your own computer, laid out at journal column width, and export PowerPoint and SVG you can still edit.</strong></p>
   <p><a href="README.md">中文</a>　·　<a href="#install">Install</a>　·　<a href="#first-chart">First chart</a>　·　<a href="https://github.com/FelixJiashengFu/figwright/releases/tag/v0.4.0">Download v0.4.0</a></p>
 
+<p align="center"><a href="https://github.com/FelixJiashengFu/figwright#start-of-content" title="Open the repository and select Star at the top right"><img src=".github/star.svg" width="192" height="36" alt="Star on GitHub · figwright"></a></p>
+
 [![Release v0.4.0](https://img.shields.io/badge/Release-v0.4.0-2f6fb7)](https://github.com/FelixJiashengFu/figwright/releases/tag/v0.4.0) [![Tests](https://github.com/FelixJiashengFu/figwright/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/FelixJiashengFu/figwright/actions/workflows/ci.yml) [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB)](https://www.python.org/downloads/) [![MIT License](https://img.shields.io/badge/License-MIT-2f855a)](LICENSE)
 
 </div>
