@@ -66,6 +66,76 @@ def test_the_page_can_tell_a_chosen_language_from_the_default(client):
     assert client.get("/api/meta").json()["lang_chosen"] is True
 
 
+@pytest.mark.parametrize("raw", ['{"providers": {"openai": {"api_key": "sk-keep-me"', "[]", '"text"', "null"])
+def test_damaged_config_fails_closed_on_write_and_stays_readable_for_defaults(client, raw):
+    cpath = config.config_path()
+    cpath.parent.mkdir(parents=True, exist_ok=True)
+    cpath.write_text(raw, encoding="utf-8")
+
+    with pytest.raises(config.ConfigError):
+        config.load_config(strict=True)
+    with pytest.raises(config.ConfigError):
+        config.patch_config({"lang": "en"})
+    assert cpath.read_text(encoding="utf-8") == raw
+
+    put = client.put("/api/config", json={"lang": "en"})
+    assert put.status_code == 400 and put.json()["error"]["code"] == "config"
+    assert cpath.read_text(encoding="utf-8") == raw
+
+    # Read-only callers remain resilient and fall back to defaults.
+    assert config.load_config()["lang"] == "zh"
+    assert ok(client.get("/api/config")).json()["lang"] == "zh"
+    assert ok(client.get("/api/meta")).json()["lang"] == "zh"
+
+
+def test_unreadable_config_fails_closed_without_wiping_saved_keys(client, monkeypatch):
+    config.patch_config({"providers": {"openai": {"api_key": "sk-keep-this-key-1234"}}})
+    cpath = config.config_path()
+    original = cpath.read_text(encoding="utf-8")
+    real_read_text = Path.read_text
+
+    def fail_config(self, *args, **kwargs):
+        if self == cpath:
+            raise OSError("disk read failed")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", fail_config)
+    with pytest.raises(config.ConfigError):
+        config.patch_config({"lang": "en"})
+    put = client.put("/api/config", json={"lang": "en"})
+    assert put.status_code == 400 and put.json()["error"]["code"] == "config"
+
+    monkeypatch.setattr(Path, "read_text", real_read_text)
+    assert cpath.read_text(encoding="utf-8") == original
+    assert config.provider_settings(config.load_config(), "openai")["api_key"] == "sk-keep-this-key-1234"
+
+
+def test_missing_config_initializes_cleanly_on_patch(client):
+    cpath = config.config_path()
+    assert not cpath.exists()
+    out = ok(client.put("/api/config", json={"lang": "en"})).json()
+    assert out["lang"] == "en" and cpath.is_file()
+
+
+def test_damaged_versions_endpoints_return_500_and_preserve_file(client, tiny_scene):
+    pid = ok(client.post("/api/projects", json={"name": "vtest", "scene": tiny_scene})).json()["id"]
+    vpath = config.projects_dir() / f"{pid}.versions.json"
+    raw = '[{"rev": 1, "scene":'
+    vpath.write_text(raw, encoding="utf-8")
+
+    snap = client.post(f"/api/projects/{pid}/versions", json={"label": "new"})
+    assert snap.status_code == 500 and snap.json()["error"]["code"] == "damaged"
+    assert vpath.read_text(encoding="utf-8") == raw
+
+    save = client.put(f"/api/projects/{pid}", json={"scene": tiny_scene, "snapshot": True, "label": "before"})
+    assert save.status_code == 500 and save.json()["error"]["code"] == "damaged"
+    assert vpath.read_text(encoding="utf-8") == raw
+
+    listed = client.get(f"/api/projects/{pid}/versions")
+    assert listed.status_code == 500 and listed.json()["error"]["code"] == "damaged"
+    assert vpath.read_text(encoding="utf-8") == raw
+
+
 # -------------------------------------------------------------------- PRISMA
 def test_the_prisma_form_uses_the_words_of_the_figure(client):
     fields = next(t for t in TEMPLATE_FORMS if t["id"] == "prisma")["fields"]

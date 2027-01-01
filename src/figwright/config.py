@@ -235,26 +235,32 @@ def _patiently(action: Callable[[], Any]) -> Any:
     return patiently(alone)
 
 
-def load_config(*, include_environment: bool = True) -> dict:
+def load_config(*, include_environment: bool = True, strict: bool = False) -> dict:
     cfg = deepcopy(DEFAULT_CONFIG)
     path = config_path()
-    if path.exists():
-        try:
-            data = json.loads(_patiently(lambda: path.read_text(encoding="utf-8")))
-        except (OSError, ValueError):
-            data = {}
-        if isinstance(data, dict):
-            if isinstance(data.get("providers"), dict):
-                cfg["providers"] = {str(k): v for k, v in data["providers"].items() if isinstance(v, dict) and k in PRESETS}
-            if isinstance(data.get("roles"), dict):
-                for role in ROLES:
-                    r = data["roles"].get(role)
-                    if isinstance(r, dict):
-                        cfg["roles"][role] = {"provider": str(r.get("provider") or ""), "model": str(r.get("model") or "")}
-            if data.get("lang") in ("zh", "en"):
-                cfg["lang"], cfg["lang_chosen"] = data["lang"], True
-            if isinstance(data.get("house_style"), dict):
-                cfg["house_style"] = data["house_style"]
+    try:
+        data = json.loads(_patiently(lambda: path.read_text(encoding="utf-8")))
+    except FileNotFoundError:
+        data = {}
+    except (OSError, ValueError) as exc:
+        if strict:
+            raise ConfigError("The settings file could not be read (it may be damaged). Fix or remove it before saving changes.") from exc
+        data = {}
+    if not isinstance(data, dict):
+        if strict:
+            raise ConfigError("The settings file could not be read (it may be damaged). Fix or remove it before saving changes.")
+        data = {}
+    if isinstance(data.get("providers"), dict):
+        cfg["providers"] = {str(k): v for k, v in data["providers"].items() if isinstance(v, dict) and k in PRESETS}
+    if isinstance(data.get("roles"), dict):
+        for role in ROLES:
+            r = data["roles"].get(role)
+            if isinstance(r, dict):
+                cfg["roles"][role] = {"provider": str(r.get("provider") or ""), "model": str(r.get("model") or "")}
+    if data.get("lang") in ("zh", "en"):
+        cfg["lang"], cfg["lang_chosen"] = data["lang"], True
+    if isinstance(data.get("house_style"), dict):
+        cfg["house_style"] = data["house_style"]
     if not include_environment:
         return cfg
     # Environment overrides (handy for servers, CI and the MCP server).
@@ -405,5 +411,5 @@ def update_config(cfg: dict, patch: dict) -> dict:
 def patch_config(patch: dict) -> dict:
     """Serialize edits in this process and keep environment overrides off disk."""
     with _CONFIG_LOCK:
-        update_config(load_config(include_environment=False), patch)
+        update_config(load_config(include_environment=False, strict=True), patch)
         return load_config()
