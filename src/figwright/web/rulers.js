@@ -96,7 +96,7 @@ function paint(plate, ed, across, free) {
   g.font = `10px ${css.fontFamily}`;
   g.textBaseline = 'top';
   g.lineWidth = 1;
-  g.strokeStyle = g.fillStyle = pick('--ink-soft');
+  g.strokeStyle = g.fillStyle = pick('--ink');
   for (let i = first; i <= last; i++) {
     const value = i * minor;
     const isMajor = value % major === 0;
