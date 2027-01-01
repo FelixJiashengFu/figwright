@@ -38,7 +38,7 @@ dependencies = [
 
 [project.optional-dependencies]
 mcp = ["mcp>=1.10"]
-dev = ["pytest>=8", "mcp>=1.10", "ruff>=0.11"]
+dev = ["pytest>=8", "mcp>=1.10", "ruff>=0.11", "mypy>=1.15"]
 
 [project.scripts]
 figwright = "figwright.cli:main"
@@ -75,7 +75,10 @@ select = [
   "BLE",
   "SIM",
   "PIE",
+  "C901",
   "PLR0124",
+  "PLR0912",
+  "PLR0915",
   "PLW1510",
   "FURB",
   "RUF",
@@ -88,3 +91,99 @@ ignore = [
   "RUF003",
   "ISC001",
 ]
+
+[tool.ruff.lint.per-file-ignores]
+# Grandfathered complexity debt; all clean and newly added modules are strictly checked.
+"src/figwright/builders/abstract.py" = ["C901", "PLR0915"]
+"src/figwright/builders/flowchart.py" = ["C901", "PLR0912", "PLR0915"]
+"src/figwright/builders/pathway.py" = ["C901", "PLR0912", "PLR0915"]
+"src/figwright/builders/poster.py" = ["C901", "PLR0912", "PLR0915"]
+"src/figwright/builders/prisma.py" = ["C901", "PLR0912", "PLR0915"]
+"src/figwright/builders/workflow.py" = ["C901", "PLR0915"]
+"src/figwright/chart_project.py" = ["C901", "PLR0912"]
+"src/figwright/cli.py" = ["C901", "PLR0912", "PLR0915"]
+"src/figwright/config.py" = ["C901", "PLR0912"]
+"src/figwright/export_pptx.py" = ["C901", "PLR0912", "PLR0915"]
+"src/figwright/fonts.py" = ["C901"]
+"src/figwright/generate.py" = ["C901", "PLR0912", "PLR0915"]
+"src/figwright/geometry.py" = ["C901", "PLR0912", "PLR0915"]
+"src/figwright/jsonx.py" = ["C901"]
+"src/figwright/layout.py" = ["C901", "PLR0912", "PLR0915"]
+"src/figwright/lint.py" = ["C901", "PLR0912"]
+"src/figwright/mcp_server.py" = ["C901", "PLR0915"]
+"src/figwright/offline.py" = ["C901", "PLR0912", "PLR0915"]
+"src/figwright/offline_charts.py" = ["C901", "PLR0912", "PLR0915"]
+"src/figwright/offline_columns.py" = ["C901", "PLR0912", "PLR0915"]
+"src/figwright/offline_filters.py" = ["C901", "PLR0912", "PLR0915"]
+"src/figwright/offline_kinds.py" = ["C901"]
+"src/figwright/offline_place.py" = ["C901"]
+"src/figwright/offline_prisma.py" = ["C901", "PLR0912"]
+"src/figwright/offline_ranges.py" = ["C901", "PLR0912", "PLR0915"]
+"src/figwright/offline_rest.py" = ["C901", "PLR0912", "PLR0915"]
+"src/figwright/offline_sentence.py" = ["C901", "PLR0912", "PLR0915"]
+"src/figwright/offline_settings.py" = ["C901", "PLR0912"]
+"src/figwright/offline_values.py" = ["C901"]
+"src/figwright/ops.py" = ["C901", "PLR0912", "PLR0915"]
+"src/figwright/pathutil.py" = ["C901", "PLR0912", "PLR0915"]
+"src/figwright/plot.py" = ["C901", "PLR0912", "PLR0915"]
+"src/figwright/plot_bio_draw.py" = ["C901", "PLR0912", "PLR0915"]
+"src/figwright/plot_filters.py" = ["C901", "PLR0912", "PLR0915"]
+"src/figwright/plot_forest.py" = ["C901", "PLR0912", "PLR0915"]
+"src/figwright/providers/anthropic_provider.py" = ["C901", "PLR0912", "PLR0915"]
+"src/figwright/raster.py" = ["C901", "PLR0912", "PLR0915"]
+"src/figwright/render.py" = ["C901", "PLR0912", "PLR0915"]
+"src/figwright/scene.py" = ["C901", "PLR0912", "PLR0915"]
+"src/figwright/server.py" = ["C901"]
+"src/figwright/sketch.py" = ["C901", "PLR0912", "PLR0915"]
+"src/figwright/sources.py" = ["C901", "PLR0912"]
+"src/figwright/store.py" = ["C901"]
+"src/figwright/table_numbers.py" = ["C901"]
+"src/figwright/themes.py" = ["C901", "PLR0912"]
+"src/figwright/vectorize.py" = ["C901", "PLR0912", "PLR0915"]
+"tests/test_notes_zh.py" = ["C901", "PLR0912"]
+
+[tool.mypy]
+ignore_missing_imports = true
+no_site_packages = true
+
+# Grandfathered typechecking debt; all clean and newly added modules are strictly checked.
+[[tool.mypy.overrides]]
+module = [
+  "figwright.biostats",
+  "figwright.builders.flowchart",
+  "figwright.builders.prisma",
+  "figwright.builders.workflow",
+  "figwright.cli",
+  "figwright.config",
+  "figwright.export_pptx",
+  "figwright.export_share",
+  "figwright.fonts",
+  "figwright.geometry",
+  "figwright.layout",
+  "figwright.offline_charts",
+  "figwright.offline_columns",
+  "figwright.offline_edits",
+  "figwright.offline_filters",
+  "figwright.offline_groups",
+  "figwright.offline_ranges",
+  "figwright.offline_rest",
+  "figwright.offline_settings",
+  "figwright.offline_values",
+  "figwright.ops",
+  "figwright.plot",
+  "figwright.plot_bio",
+  "figwright.plot_bio_columns",
+  "figwright.plot_filters",
+  "figwright.plot_forest",
+  "figwright.plot_forest_columns",
+  "figwright.plot_repeats",
+  "figwright.render",
+  "figwright.routers.charts",
+  "figwright.routers.scene",
+  "figwright.scene",
+  "figwright.sketch",
+  "figwright.sources",
+  "figwright.variants",
+  "figwright.vectorize",
+]
+ignore_errors = true

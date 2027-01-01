@@ -246,6 +246,8 @@ def fit_logistic4(dose, response) -> dict | None:
             fit = optimize.least_squares(residual, [0.0, 1.0, center, hill], bounds=bounds, x_scale=[1, 1, 1, 1], xtol=1e-12, ftol=1e-12, gtol=1e-12)
             if best is None or fit.cost < best.cost - 1e-14:
                 best = fit
+    if best is None:
+        return None
     bottom, top, log_ec50, hill = best.x
     df = y.size - 4
     sse = 2 * float(best.cost)

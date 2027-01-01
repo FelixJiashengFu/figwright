@@ -1,4 +1,4 @@
-"""CI guardrail that flags new oversized Python/JavaScript files and prevents growth of legacy ones."""
+"""CI guardrail that flags new oversized files, prevents growth of legacy ones, and ratchets stale baselines."""
 
 from __future__ import annotations
 
@@ -9,24 +9,26 @@ ROOT = Path(__file__).resolve().parents[1]
 
 MAX_PYTHON_LINES = 500
 MAX_JS_LINES = 750
+MAX_CSS_LINES = 700
+MAX_MJS_LINES = 500
+MAX_BASELINE_SLACK = 20
 
 # Existing modules grandfathered at their current line counts so they cannot grow further.
 # Splitting these modules is tracked separately; any new file exceeding the default limit fails CI.
 BASELINE_MAX_LINES: dict[str, int] = {
-    "src/figwright/plot.py": 1524,
-    "src/figwright/offline.py": 740,
-    "src/figwright/export_pptx.py": 1045,
+    "src/figwright/plot.py": 1378,
+    "src/figwright/offline.py": 671,
+    "src/figwright/export_pptx.py": 986,
     "src/figwright/cli.py": 698,
     "src/figwright/scene.py": 696,
-    "src/figwright/render.py": 587,
+    "src/figwright/render.py": 581,
     "src/figwright/icons.py": 583,
-    "src/figwright/generate.py": 547,
-    "src/figwright/store.py": 508,
+    "src/figwright/generate.py": 541,
+    "src/figwright/store.py": 504,
     "tests/test_providers.py": 888,
     "tests/test_server.py": 746,
-    "src/figwright/web/editor.js": 1274,
+    "src/figwright/web/editor.js": 1165,
     "src/figwright/web/scene.js": 891,
-    "src/figwright/web/plot.js": 892,
 }
 
 
@@ -35,32 +37,53 @@ def count_lines(path: Path) -> int:
         return sum(1 for _ in handle)
 
 
+def _collect_targets(base: Path, pattern: str, limit: int, *, skip_vendor: bool = False) -> list[tuple[Path, int]]:
+    if not base.exists():
+        return []
+    return [
+        (path, limit)
+        for path in sorted(base.rglob(pattern))
+        if not (skip_vendor and "vendor" in path.parts)
+    ]
+
+
 def iter_targets(root: Path) -> list[tuple[Path, int]]:
     targets: list[tuple[Path, int]] = []
     for folder in ("src", "tests", "scripts"):
-        base = root / folder
-        if not base.exists():
-            continue
-        for path in sorted(base.rglob("*.py")):
-            targets.append((path, MAX_PYTHON_LINES))
+        targets.extend(_collect_targets(root / folder, "*.py", MAX_PYTHON_LINES))
     web_dir = root / "src" / "figwright" / "web"
-    if web_dir.exists():
-        for path in sorted(web_dir.rglob("*.js")):
-            if "vendor" in path.parts:
-                continue
-            targets.append((path, MAX_JS_LINES))
+    targets.extend(_collect_targets(web_dir, "*.js", MAX_JS_LINES, skip_vendor=True))
+    targets.extend(_collect_targets(web_dir, "*.css", MAX_CSS_LINES, skip_vendor=True))
+    targets.extend(_collect_targets(root / "tests" / "web", "*.mjs", MAX_MJS_LINES))
     return targets
 
 
-def check(root: Path = ROOT) -> list[str]:
+def check(root: Path = ROOT, baselines: dict[str, int] | None = None) -> list[str]:
+    active_baselines = BASELINE_MAX_LINES if baselines is None else baselines
     violations: list[str] = []
+    seen: set[str] = set()
     for path, default_limit in iter_targets(root):
         rel = path.relative_to(root).as_posix()
+        seen.add(rel)
         lines = count_lines(path)
-        limit = BASELINE_MAX_LINES.get(rel, default_limit)
-        if lines > limit:
-            kind = "baseline ceiling" if rel in BASELINE_MAX_LINES else "max threshold"
-            violations.append(f"{rel}: {lines} lines exceeds {kind} of {limit} lines")
+        if rel in active_baselines:
+            baseline = active_baselines[rel]
+            if baseline <= default_limit:
+                violations.append(
+                    f"{rel}: baseline ceiling {baseline} is at or below default threshold {default_limit}; remove from BASELINE_MAX_LINES"
+                )
+            if lines > baseline:
+                violations.append(f"{rel}: {lines} lines exceeds baseline ceiling of {baseline} lines")
+            elif baseline - lines > MAX_BASELINE_SLACK:
+                slack = baseline - lines
+                violations.append(
+                    f"{rel}: baseline ceiling {baseline} exceeds actual {lines} lines by {slack} (max slack {MAX_BASELINE_SLACK}); tighten BASELINE_MAX_LINES"
+                )
+        elif lines > default_limit:
+            violations.append(f"{rel}: {lines} lines exceeds max threshold of {default_limit} lines")
+    for rel in sorted(active_baselines):
+        if rel not in seen:
+            violations.append(f"{rel}: stale BASELINE_MAX_LINES entry does not match any tracked file")
     return violations
 
 
