@@ -89,7 +89,14 @@ def _validate(project: dict, *, opening: bool):
         raise PlotError("Fix unknown columns before saving or opening this chart project.")
     if len(_encode([source, normalized])) > _MAX_SETTINGS:
         raise PlotError("The resolved chart settings are too large. Use shorter column names.")
-    expected_spec = {**spec, "filters": []} if "filters" not in spec else spec
+    expected_spec = {
+        "filters": [],
+        "facet_col": None,
+        "facet_row": None,
+        "facet_wrap": 3,
+        "facet_scales": "fixed",
+        **spec,
+    }
     if opening and normalized != expected_spec:
         raise PlotError("The saved chart settings no longer match this table or this version of Figwright.")
     project["spec"] = normalized

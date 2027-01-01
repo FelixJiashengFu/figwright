@@ -18,7 +18,7 @@ export function hasOwnFields(kind) { return OWN.includes(kind); }
  */
 export function kindPatch(from, to) {
   if (!hasOwnFields(from) && !hasOwnFields(to)) return { kind: to };
-  const cleared = Object.fromEntries(['x', 'y', 'group', 'label', 'error', 'stats', 'fit', 'logx', 'logy',
+  const cleared = Object.fromEntries(['x', 'y', 'group', 'facet_col', 'facet_row', 'label', 'error', 'stats', 'fit', 'logx', 'logy',
     'at_risk', 'event_value', 'colors', 'xlabel', 'ylabel', 'limits'].map((key) => [key, undefined]));
   return { ...cleared, kind: to };
 }

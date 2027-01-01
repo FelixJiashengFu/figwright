@@ -349,7 +349,7 @@ def cmd_plot(args: argparse.Namespace) -> int:
         for expr in args.filter:
             existing.append(plot.parse_filter_expr(expr))
         spec["filters"] = existing
-    for key in ("kind", "x", "group", "title", "xlabel", "ylabel", "error", "palette", "test"):
+    for key in ("kind", "x", "group", "facet_col", "facet_row", "facet_wrap", "facet_scales", "title", "xlabel", "ylabel", "error", "palette", "test"):
         if getattr(args, key, None) is not None:
             spec[key] = getattr(args, key)
     if args.y:
@@ -597,7 +597,6 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("lint", help="check a figure for overlaps, clipped text and other layout problems")
     p.add_argument("figure")
     p.set_defaults(func=cmd_lint)
-
     p = sub.add_parser("plot", help="table to chart, with statistics")
     p.add_argument("table", help="CSV, TSV, XLSX, JSON or a .fwchart.json chart project")
     p.add_argument("--save-project", metavar="FILE.fwchart.json", help="also save a portable chart project including the complete imported table")
@@ -611,6 +610,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--x", default=None)
     p.add_argument("--y", action="append", default=None, help="repeat for several columns")
     p.add_argument("--group", default=None)
+    p.add_argument("--facet", dest="facet_col", default=None, help="split into small-multiples panels by this column")
+    p.add_argument("--facet-row", dest="facet_row", default=None, help="split into facet rows by this column")
+    p.add_argument("--facet-wrap", dest="facet_wrap", type=int, default=None, help="panel columns per row (default 3)")
+    p.add_argument("--facet-scales", dest="facet_scales", default=None, choices=("fixed", "free_y", "free"), help="axis scaling across panels")
     p.add_argument("--title", default=None)
     p.add_argument("--xlabel", default=None)
     p.add_argument("--ylabel", default=None)
@@ -662,11 +665,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("extra", nargs="?", default=None)
     p.set_defaults(func=cmd_config)
 
-    p = sub.add_parser("doctor", help="check the installation")
-    p.set_defaults(func=cmd_doctor)
-
-    p = sub.add_parser("mcp", help="run the MCP server (for Claude, Codex and other MCP clients)")
-    p.set_defaults(func=cmd_mcp)
+    sub.add_parser("doctor", help="check the installation").set_defaults(func=cmd_doctor)
+    sub.add_parser("mcp", help="run the MCP server (for Claude, Codex and other MCP clients)").set_defaults(func=cmd_mcp)
     return ap
 
 

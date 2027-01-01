@@ -114,6 +114,8 @@ async def plot_render(request: Request) -> dict:
             "spec": info["spec"],
             "stats": info.get("stats"),
             "fit": info.get("fit"),
+            "fits": info.get("fits"),
+            "facets": info.get("facets"),
             "counts": info.get("counts"),
             "analysis": info.get("analysis"),
             "filter": info.get("filter"),

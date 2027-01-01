@@ -337,7 +337,7 @@ def build_server() -> Any:
             "Turn a CSV, TSV, XLSX or JSON table into a chart with the statistics a paper needs "
             "(error bars, group comparison with significance brackets, regression fit), including Kaplan-Meier "
             "survival curves (log-rank, hazard ratio, risk table), dose-response fits (EC50/IC50) and forest plots. "
-            "Describe the chart in words with 'ask', or give an explicit spec: {'kind', 'x', 'y': [columns], 'group', 'title', 'error', 'stats', 'fit', 'logx', ...}. "
+            "Describe the chart in words with 'ask', or give an explicit spec: {'kind', 'x', 'y': [columns], 'group', 'facet_col', 'facet_row', 'facet_wrap', 'facet_scales', 'title', 'error', 'stats', 'fit', 'logx', ...}. "
             "kind 'survival': x = follow-up time, y = [event column], group = arm; 'event_value' names the value that means the event happened "
             "when the column is not coded 1 = event, 0 = censored; 'at_risk' false leaves out the risk table. "
             "kind 'dose': x = dose as measured, y = [response], 'fit' draws the four-parameter curve and 'logx' false makes the dose axis linear. "
@@ -386,6 +386,10 @@ def build_server() -> Any:
             report["statistics"] = info["stats"]
         if info.get("fit"):
             report["fit"] = info["fit"]
+        if info.get("fits"):
+            report["fits"] = info["fits"]
+        if info.get("facets"):
+            report["facets"] = info["facets"]
         if info.get("analysis"):
             report["analysis"] = info["analysis"]
         png, _i = plot.render_plot(df, use, theme or None, "png", dpi=110)

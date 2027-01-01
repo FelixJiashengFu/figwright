@@ -83,8 +83,13 @@ export const ENGINE_EXACT = {
   'Each filter rule must be a JSON object.': '每条筛选规则都必须是一个 JSON 对象。',
   'A JSON filter must be an object.': 'JSON 筛选条件必须是一个对象。',
   // Native PowerPoint charts (export_pptx.py).
+  'faceted small-multiples charts have no native PowerPoint equivalent: the figure was placed as a 300 dpi picture (use the SVG export for an editable vector)':
+    'PowerPoint 没有对应分面小多图的可编辑图表，已放成 300 dpi 图片；需要可编辑矢量图时请导出 SVG',
+  'the fit line was left out of the native chart (it spans a log axis); add a trendline in PowerPoint or use the picture export':
+    '可编辑图表里没有拟合线（用了对数轴）。可以在 PowerPoint 里加趋势线，或改用图片导出',
   'the fit line was left out of the native chart (it spans several groups or a log axis); add a trendline in PowerPoint or use the picture export':
     '可编辑图表里没有拟合线（它跨了几个分组，或用了对数轴）。可以在 PowerPoint 里加趋势线，或改用图片导出',
+  'No nonempty facet values to plot.': '没有可以分面的非空取值：选中的分面列是空的。',
   'significance brackets are not part of a native chart; they are in the SVG / PNG export and the statistics are in the caption':
     '可编辑图表里没有显著性标记：导出 SVG 或 PNG 时会有，统计结果写在图注里',
   'individual data points are shown in the SVG / PNG export only; the native chart holds the group means':
@@ -241,6 +246,12 @@ export const ENGINE_RULES = [
   [/^Unknown chart kind (.+?)\. Available: (.+)\.$/, (m) => `不认识图表类型「${bare(m[1])}」。可用的有：${list(m[2])}。`],
   [/^Unknown chart format (.+)\.$/, (m) => `图表不能存成「${bare(m[1])}」格式。`],
   [/^Colors must be a list of up to (\d+) #RRGGBB values or nulls\.$/, (m) => `颜色必须是一组 #RRGGBB 色号，最多 ${m[1]} 个。`],
+  [/^Faceting is not supported for (.+) charts; the facet setting was ignored\.$/, (m, say, name) =>
+    `「${name('plotKind', m[1])}」暂不支持分面，已忽略分面设置。`],
+  [/^Faceting supports up to (\d+) panels\. Found (\d+) panels \((\d+) x (\d+)\)\. Use the Filter panel to narrow the facet values first\.$/, (m) =>
+    `分面最多支持 ${m[1]} 个面板，当前共有 ${m[2]} 个面板（${m[3]} × ${m[4]}）。请先在「数据筛选」中缩小范围。`],
+  [/^Faceting supports up to (\d+) panels\. Found (\d+) values in '(.+)'\. Use the Filter panel to narrow the facet values first\.$/, (m) =>
+    `分面最多支持 ${m[1]} 个面板，「${m[3]}」列有 ${m[2]} 个取值。请先在「数据筛选」中缩小范围。`],
   [/^No nonempty (groups|categories|rows|studies) to plot\.$/, (m) => `没有可以画的${({ groups: '分组', categories: '类别', rows: '行', studies: '研究' })[m[1]]}：选中的列是空的。`],
   [/^This chart supports up to (\d+) (groups|categories|rows)\. Found (\d+)\./, (m) =>
     `此图最多支持 ${m[1]} ${UNIT[m[2]]}，当前有 ${m[3]} ${UNIT[m[2]][0]}。请先筛选或汇总数据。`],

@@ -827,7 +827,10 @@ def plot_to_pptx(df, spec: dict, theme: str | None = None, caption: str = "", di
         w, h = int(iw * scale), int(ih * scale)
         slide.shapes.add_picture(io.BytesIO(png), int((prs.slide_width - w) / 2), int((prs.slide_height - h) / 2), Emu(w), Emu(h))
         title = info["spec"]["title"]
-        notes.append(f"a {info['spec']['kind']} chart has no native PowerPoint equivalent: it was placed as a 300 dpi picture (use the SVG export for an editable vector)")
+        if info["spec"].get("facet_col") or info["spec"].get("facet_row"):
+            notes.append("faceted small-multiples charts have no native PowerPoint equivalent: the figure was placed as a 300 dpi picture (use the SVG export for an editable vector)")
+        else:
+            notes.append(f"a {info['spec']['kind']} chart has no native PowerPoint equivalent: it was placed as a 300 dpi picture (use the SVG export for an editable vector)")
     else:
         kind = data["kind"]
         title = data["title"]
@@ -958,14 +961,15 @@ def plot_to_pptx(df, spec: dict, theme: str | None = None, caption: str = "", di
                 if errs and any(e > 0 for e in errs):
                     kept = [e for e, v in zip(errs, row["values"], strict=False) if v is not None] if xy else list(errs)
                     _before_data(ser._element, _err_bars_xml(kept, t["ink"].lstrip("#").upper(), int(Pt(lw or 0.75))))
-                if kind == "scatter" and data.get("fit"):
+                if kind == "scatter" and data.get("fit") and len(row.get("x") or []) >= 2 and len(set(row["x"])) > 1:
+                    trend_color = colors[i % len(colors)] if len(series) > 1 else t["ink"]
                     _before_data(
                         ser._element,
-                        f'<c:trendline {nsdecls("c", "a")}><c:spPr><a:ln w="{int(Pt(lw or 1.25))}"><a:solidFill><a:srgbClr val="{t["ink"].lstrip("#").upper()}"/></a:solidFill>'
+                        f'<c:trendline {nsdecls("c", "a")}><c:spPr><a:ln w="{int(Pt(lw or 1.25))}"><a:solidFill><a:srgbClr val="{trend_color.lstrip("#").upper()[:6]}"/></a:solidFill>'
                         '<a:prstDash val="dash"/></a:ln></c:spPr><c:trendlineType val="linear"/><c:dispRSqr val="0"/><c:dispEq val="0"/></c:trendline>',
                     )
             if kind == "scatter" and sp["fit"] and not data.get("fit"):
-                notes.append("the fit line was left out of the native chart (it spans several groups or a log axis); add a trendline in PowerPoint or use the picture export")
+                notes.append("the fit line was left out of the native chart (it spans a log axis); add a trendline in PowerPoint or use the picture export")
             if data.get("error"):
                 label = {"sd": "SD", "sem": "SEM", "ci95": "95% CI"}[data["error"]]
                 notes.append(f"error bars are native custom error bars holding the {label} values: edit them under Error Bars > Custom if you change the data")
