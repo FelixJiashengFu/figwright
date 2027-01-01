@@ -386,6 +386,8 @@ def build_server() -> Any:
             report["statistics"] = info["stats"]
         if info.get("fit"):
             report["fit"] = info["fit"]
+        if info.get("counts"):
+            report["counts"] = info["counts"]
         if info.get("analysis"):
             report["analysis"] = info["analysis"]
         png, _i = plot.render_plot(df, use, theme or None, "png", dpi=110)
@@ -393,19 +395,46 @@ def build_server() -> Any:
 
     @server.tool(
         title="Describe a table",
-        description="The columns of a table file, their types and a few example values, so a chart can be asked for by column name. For Excel workbooks, returns 'sheets' and accepts an optional 'sheet' name to inspect any worksheet. For a saved .fwchart.json project it also returns the chart's theme and spec.",
+        description="The columns of a table file, their types, range, mean, median, missing counts, and examples. Supports optional 'filters' (same rules as plot_table) and Excel 'sheet' selection. For a saved .fwchart.json project it also returns the chart's theme and spec.",
     )
     @expected
-    def describe_table(table_file: str, sheet: str = "") -> str:
-        from . import plot
+    def describe_table(table_file: str, sheet: str = "", filters: list[dict] | None = None) -> str:
+        from . import plot, plot_export
 
         df, opened = open_table(table_file, sheet)
-        about = {"rows": len(df), "columns": plot.describe(df), "sheets": opened["sheets"]}
+        flt = None
+        if filters:
+            df, flt = plot_export.filter_dataframe(df, filters)
+        about: dict[str, Any] = {"rows": len(df), "columns": plot.describe(df), "sheets": opened["sheets"]}
+        if flt and flt.get("active"):
+            about["filter"] = flt
         if opened["notes"]:
             about["notes"] = opened["notes"]
         if opened["spec"]:
             about["chart"] = {"theme": opened["theme"], "spec": opened["spec"]}
         return json.dumps(about, ensure_ascii=False, indent=1, default=str)
+
+    @server.tool(
+        title="Export table or chart statistics as CSV",
+        description="Export filtered table rows ('csv'), computed chart statistics ('stats_csv'), or significant volcano plot hits ('volcano_hits_csv') to a CSV file using the active filters and chart spec.",
+    )
+    @expected
+    def export_table_data(table_file: str, export_kind: str = "csv", spec: dict | None = None, filters: list[dict] | None = None, name: str = "", sheet: str = "") -> str:
+        from . import plot_export
+
+        df, opened = open_table(table_file, sheet)
+        use = {**opened["spec"], **(spec or {})}
+        if filters:
+            use["filters"] = [*list(use.get("filters") or []), *list(filters)]
+        data, info = plot_export.export_table_data(df, use, export_kind, opened["theme"] or None)
+        suffix = {"csv": "-filtered", "stats_csv": "-stats", "volcano_hits_csv": "-volcano-hits"}.get(export_kind.lower().strip(), "")
+        path = write_output(data, name or f"{Path(table_file).stem}{suffix}", ".csv")
+        report: dict[str, Any] = {"saved": str(path), "bytes": path.stat().st_size, "export_kind": export_kind, "rows": info["rows"], "spec": info["spec"]}
+        if (info.get("filter") or {}).get("active"):
+            report["filter"] = info["filter"]
+        if info.get("counts"):
+            report["counts"] = info["counts"]
+        return json.dumps(report, ensure_ascii=False, indent=1, default=str)
 
     @server.tool(
         title="Trace a picture into vector shapes",

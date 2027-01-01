@@ -16,6 +16,7 @@ const TESTS_ZH = {
 const test = (text) => (getLang() === 'zh' && TESTS_ZH[text]) || text;
 
 const num = (v, digits = 3) => (typeof v === 'number' && Number.isFinite(v) ? String(Number(v.toPrecision(digits))) : '—');
+const intFmt = (v) => (typeof v === 'number' && Number.isFinite(v) ? v.toLocaleString('en-US') : '—');
 const pText = (p) => (typeof p !== 'number' ? 'p —' : p < 0.0001 ? 'p < 0.0001' : `p = ${p.toFixed(p < 0.01 ? 4 : 3)}`);
 
 /** One line that says what was drawn, for a reader who cannot see the chart appear. */
@@ -74,7 +75,74 @@ export function analysisTables(analysis, lang = 'en') {
       ],
     }];
   }
+  if (analysis.kind === 'hist' && analysis.overall) {
+    const o = analysis.overall;
+    const iqrOf = (item) => (typeof item.q75 === 'number' && typeof item.q25 === 'number' ? num(item.q75 - item.q25) : '—');
+    if (analysis.groups?.length) {
+      const allRows = [
+        ...analysis.groups.map((g) => [
+          g.name, intFmt(g.n), `${num(g.mean)} ± ${num(g.sd)}`, `${num(g.median)} (${iqrOf(g)})`, `${num(g.min)} – ${num(g.max)}`,
+        ]),
+        [zh ? '总计' : 'Overall', intFmt(o.n), `${num(o.mean)} ± ${num(o.sd)}`, `${num(o.median)} (${iqrOf(o)})`, `${num(o.min)} – ${num(o.max)}`],
+      ];
+      return [{
+        lines: [zh ? `分箱数：${o.bins}` : `Bins: ${o.bins}`],
+        caption: zh ? '直方图分布摘要' : 'Histogram distribution',
+        head: zh ? ['分组', 'n', '均值 ± 标准差', '中位（IQR）', '范围'] : ['Group', 'n', 'Mean ± SD', 'Median (IQR)', 'Min – Max'],
+        rows: allRows,
+      }];
+    }
+    return [{
+      lines: [],
+      caption: zh ? '直方图分布摘要' : 'Histogram distribution',
+      head: null,
+      rows: [
+        [zh ? '样本量 (n)' : 'n', intFmt(o.n)],
+        [zh ? '分箱数' : 'Bins', intFmt(o.bins)],
+        [zh ? '均值 ± 标准差' : 'Mean ± SD', `${num(o.mean)} ± ${num(o.sd)}`],
+        [zh ? '中位数 (IQR)' : 'Median (IQR)', `${num(o.median)} (${iqrOf(o)})`],
+        [zh ? '最小值 – 最大值' : 'Min – Max', `${num(o.min)} – ${num(o.max)}`],
+      ],
+    }];
+  }
   return [];
+}
+
+/** Volcano hit counts formatted for the Statistics tab. */
+export function volcanoCountsTable(counts, spec = {}, lang = 'en') {
+  if (!counts) return null;
+  const zh = lang === 'zh';
+  const fc = spec?.fc_threshold ?? 1;
+  const pv = spec?.p_threshold ?? 0.05;
+  return {
+    caption: zh ? '火山图计数' : 'Volcano counts',
+    head: zh ? ['类别', '数量'] : ['Category', 'Count'],
+    rows: [
+      { key: 'up', label: zh ? '上调' : 'Up', count: counts.up ?? 0 },
+      { key: 'down', label: zh ? '下调' : 'Down', count: counts.down ?? 0 },
+      { key: 'ns', label: zh ? '不显著' : 'Not significant', count: counts.not_significant ?? 0 },
+    ],
+    threshold: `|log2FC| >= ${fc}, p < ${pv}`,
+  };
+}
+
+/** Approximate row count of the exportable Statistics CSV, or 0 if none exist. */
+export function statsExportCount(out) {
+  if (!out) return 0;
+  let total = 0;
+  if (out.stats) {
+    total += (out.stats.groups?.length || 0) + (out.stats.omnibus ? 1 : 0) + (out.stats.comparisons?.length || 0);
+  }
+  if (out.fit) total += 1;
+  if (out.counts) total += ['up', 'down', 'not_significant'].filter((k) => k in out.counts).length;
+  if (out.analysis) {
+    const a = out.analysis;
+    if (a.kind === 'hist') total += (a.overall ? 1 : 0) + (a.groups?.length || 0);
+    else if (a.kind === 'survival') total += (a.groups?.length || 0) + (a.logrank ? 1 : 0) + (a.hr ? 1 : 0);
+    else if (a.kind === 'dose') total += a.curves?.length || 0;
+    else if (a.kind === 'forest' && a.pooled) total += 1;
+  }
+  return total;
 }
 
 function summary({ lines, caption, head, rows }) {
@@ -102,6 +170,21 @@ export function drawStats(out, tableNotes = []) {
   box.replaceChildren();
   for (const note of sayAll([...tableNotes, ...out.notes])) box.append(el('p', { class: 'note', text: note }));
   for (const part of analysisTables(out.analysis, getLang())) box.append(...summary(part));
+  const volcano = volcanoCountsTable(out.counts, out.spec, getLang());
+  if (volcano) {
+    const table = el('table', { class: 'volcano-counts' }, [
+      el('caption', { text: volcano.caption }),
+      el('thead', {}, [el('tr', {}, [
+        el('th', { scope: 'col', text: volcano.head[0] }),
+        el('th', { scope: 'col', class: 'num', text: volcano.head[1] }),
+      ])]),
+      el('tbody', {}, volcano.rows.map((r) => el('tr', {}, [
+        el('th', { scope: 'row' }, [el('span', { class: `volcano-dot ${r.key}`, 'aria-hidden': 'true' }), r.label]),
+        el('td', { class: 'num', text: intFmt(r.count) }),
+      ]))),
+    ]);
+    box.append(table, el('p', { class: 'volcano-thr', text: volcano.threshold }));
+  }
   const st = out.stats;
   if (!st) {
     if (['bar', 'box', 'violin'].includes(out.spec.kind)) {

@@ -245,6 +245,10 @@ export const ENGINE_RULES = [
   [/^This chart supports up to (\d+) (groups|categories|rows)\. Found (\d+)\./, (m) =>
     `此图最多支持 ${m[1]} ${UNIT[m[2]]}，当前有 ${m[3]} ${UNIT[m[2]][0]}。请先筛选或汇总数据。`],
   [/^Rows left out of the volcano plot: (\d+)\./, (m) => `火山图有 ${m[1]} 行没有画出来：p 值要大于 0 且不超过 1，差异倍数要是有限的数。`],
+  [/^This chart has no computed statistics to export\.$/, () => '这张图没有可导出的统计结果。'],
+  [/^Volcano hit list export is only available for volcano plots\.$/, () => '显著基因列表仅适用于火山图。'],
+  [/^No significant volcano hits match the current thresholds\.$/, () => '当前阈值下没有显著的火山图命中项。'],
+  [/^Unknown tabular export format (.+?)\. Available: (.+)\.$/, (m) => `不支持的表格导出格式「${bare(m[1])}」。可用的有：${list(m[2])}。`],
   [/^The chart could not be drawn \(([\s\S]+)\)\.$/, (m) => `图没有画出来（${m[1]}）。`],
   [/^a (.+) chart has no native PowerPoint equivalent: it was placed as a (\d+) dpi picture/, (m, say, name) =>
     `PowerPoint 没有对应「${name('plotKind', m[1])}」的可编辑图表，已放成 ${m[2]} dpi 图片；需要可编辑矢量图时请导出 SVG`],

@@ -18,7 +18,7 @@ from figwright import mcp_server as M
 
 TOOL_NAMES = {
     "list_capabilities", "generate_figure", "refine_figure", "build_template",
-    "describe_template", "export_figure", "plot_table", "describe_table",
+    "describe_template", "export_figure", "plot_table", "describe_table", "export_table_data",
     "vectorize_image", "enhance_image", "lint_figure",
 }
 
