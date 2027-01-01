@@ -119,8 +119,24 @@ def test_every_scene_renders_identically(js_output):
 
 
 def test_the_browser_module_exports_what_the_editor_imports():
-    """A missing export shows up as a blank canvas, so check the list here."""
-    text = (HERE.parent / "src" / "figwright" / "web" / "scene.js").read_text("utf-8")
-    for name in ("renderSvg", "renderNode", "renderEdge", "sceneBounds", "pointInNode",
-                 "distanceToEdge", "edgeGeometry", "visualBox", "setIcons", "fmt"):
-        assert f"export function {name}" in text, name
+    """A missing export shows up as a blank canvas, so check the live ES module exports."""
+    expected = [
+        "renderSvg", "renderNode", "renderEdge", "sceneBounds", "pointInNode",
+        "distanceToEdge", "edgeGeometry", "visualBox", "setIcons", "fmt",
+    ]
+    scene_path = HERE.parent / "src" / "figwright" / "web" / "scene.js"
+    script = (
+        "import { pathToFileURL } from 'node:url';"
+        "const mod = await import(pathToFileURL(process.argv[1]).href);"
+        "const names = JSON.parse(process.argv[2]);"
+        "const missing = names.filter((n) => typeof mod[n] !== 'function');"
+        "if (missing.length) { console.error('Missing exports:', missing.join(', ')); process.exit(1); }"
+    )
+    proc = subprocess.run(
+        [node, "--input-type=module", "-e", script, str(scene_path), json.dumps(expected)],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert proc.returncode == 0, proc.stderr
