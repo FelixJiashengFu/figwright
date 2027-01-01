@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="/static/workbench.css">
 <link rel="stylesheet" href="/static/inspector.css">
 <link rel="stylesheet" href="/static/illustrations.css">
+<link rel="stylesheet" href="/static/plot-inspect.css">
 <script src="/static/theme-boot.js"></script>
 </head>
 <body data-tab="draw">
@@ -227,7 +228,12 @@
         <button id="plot-styles" class="style-button" type="button" aria-haspopup="dialog"></button>
       </div>
     </div>
-    <div class="canvas-wrap plain"><div id="chart"></div>
+    <div class="canvas-wrap plain" id="chart-stage">
+      <div id="chart-viewport">
+        <div id="chart"></div>
+        <svg id="chart-overlay" aria-hidden="true"></svg>
+      </div>
+      <div id="chart-tooltip" class="chart-tooltip hidden" role="status" aria-live="polite"></div>
       <div class="empty-state glass" id="plot-empty">
         <h2 data-i="plot.empty">从表格生成图表</h2>
         <p data-i="plot.empty.hint">上传 CSV 或 Excel 文件，或直接粘贴数据。</p>
@@ -235,7 +241,40 @@
         <div id="chart-samples" class="chart-samples"></div>
       </div>
     </div>
-    <div class="statusbar dock caption-dock"><span id="plot-caption" class="grow"></span></div>
+    <section id="plot-table-drawer" class="plot-table-drawer glass hidden" data-i-label="plot.drawer" aria-label="数据表抽屉">
+      <div class="drawer-header">
+        <div class="drawer-header-left">
+          <div class="drawer-search-wrap">
+            <svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#search"></use></svg>
+            <input type="search" id="plot-drawer-search" autocomplete="off" spellcheck="false" placeholder="搜索行…">
+          </div>
+          <button type="button" id="plot-drawer-selected" class="drawer-selected-pill hidden"></button>
+        </div>
+        <div class="drawer-header-right">
+          <span id="plot-drawer-range" class="drawer-range"></span>
+          <button type="button" id="plot-drawer-prev" disabled>上一页</button>
+          <button type="button" id="plot-drawer-next" disabled>下一页</button>
+          <button type="button" id="plot-drawer-collapse" class="icon-button ghost" title="收起数据表" aria-label="收起数据表"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#chevron"></use></svg></button>
+        </div>
+      </div>
+      <div id="plot-drawer-table" class="drawer-table-wrap"></div>
+    </section>
+    <div id="plot-statusbar" class="statusbar dock hidden">
+      <span id="plot-caption" class="grow"></span>
+      <div class="plot-status-tools">
+        <button type="button" id="plot-table-toggle" class="table-toggle hidden" aria-controls="plot-table-drawer" aria-expanded="false">
+          <svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#templates"></use></svg>
+          <span class="toggle-text">数据表</span>
+        </button>
+        <div class="status-divider" aria-hidden="true"></div>
+        <div class="zoom-controls">
+          <button type="button" id="plot-zoom-out" class="icon-button" data-i-ctrl="tool.zoomOut" title="缩小" aria-label="缩小"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#zoom-out"></use></svg></button>
+          <span id="plot-zoom-label" class="zoom">100%</span>
+          <button type="button" id="plot-zoom-in" class="icon-button" data-i-ctrl="tool.zoomIn" title="放大" aria-label="放大"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#zoom-in"></use></svg></button>
+          <button type="button" id="plot-zoom-fit" class="icon-button" data-i-ctrl="tool.fit" title="适应窗口" aria-label="适应窗口"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/icons.svg#fit"></use></svg></button>
+        </div>
+      </div>
+    </div>
   </div>
   <aside class="side right glass" data-i-label="aside.plotInspect" aria-label="图表设置与统计">
     <div class="lens panel-tabs" role="tablist" data-i-label="aside.plotInspect" aria-label="图表设置与统计">

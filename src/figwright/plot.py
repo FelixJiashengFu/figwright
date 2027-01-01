@@ -745,7 +745,15 @@ def _line_series(df, spec: dict) -> tuple[bool, list[str], list[dict]]:
             means = means.reindex(order)
             errs = errs.reindex(order, fill_value=0.0)
         xs = means.index.to_numpy(dtype=float) if numeric_x else np.arange(len(order), dtype=float)
-        out.append({"name": name, "x": xs, "mean": means.to_numpy(dtype=float), "err": errs.to_numpy(dtype=float)})
+        counts = values.count()
+        first_rows = sub.groupby(keys, sort=numeric_x).apply(lambda g: g.index[0], include_groups=False)
+        if not numeric_x:
+            counts = counts.reindex(order, fill_value=0)
+            first_rows = first_rows.reindex(order)
+        out.append({
+            "name": name, "y_col": y, "x": xs, "mean": means.to_numpy(dtype=float), "err": errs.to_numpy(dtype=float),
+            "n": counts.to_numpy(dtype=int), "rows": first_rows.tolist(),
+        })
     if not any(np.isfinite(line["mean"]).any() for line in out):
         raise PlotError("No rows have both an X value and a numeric Y value for this line chart.")
     return numeric_x, order, out
@@ -941,10 +949,10 @@ def _brackets(ax, positions: dict[str, float], tops: dict[str, float], compariso
     ax.set_ylim(y0, top)
 
 
-def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
+def _draw(fig, ax, df, spec: dict, theme: str | None, records: dict[str, Any] | None = None) -> dict:
     import numpy as np
 
-    from . import plot_bio
+    from . import plot_bio, plot_hitmap
     t = get_theme(theme)
     ink = t["ink"]
     kind = spec["kind"]
@@ -977,6 +985,10 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
             sub = df if gval is None else df[df[spec["group"]].astype(str) == gval]
             names, values = group_values(sub, x, ycol)
             lookup = dict(zip(names, values, strict=False))
+            idx_lookup = (
+                {str(k): grp.index.tolist() for k, grp in sub[[x, ycol]].dropna().groupby(sub[[x, ycol]].dropna()[x].astype(str), sort=False)}
+                if records is not None else {}
+            )
             needs_label = not single
             for ci, cat in enumerate(cats):
                 v = lookup.get(cat, np.asarray([], dtype=float))
@@ -984,6 +996,8 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
                 color = colors[ci] if single else colors[si]
                 if not v.size:
                     continue
+                cat_rows = idx_lookup.get(cat, [])
+                first_row = plot_hitmap.row_index(cat_rows[0], ci) if cat_rows else None
                 if kind == "bar":
                     mean = float(np.mean(v))
                     err = spread(v, spec["error"])
@@ -995,6 +1009,9 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
                         ax.errorbar(pos, mean, yerr=err, color=ink, capsize=3, linewidth=lw or 1.0, zorder=4)
                         info["error"] = spec["error"]
                     hi = mean + err
+                    if records is not None:
+                        summary = [(ycol, f"{mean:.4g}" + (f" ± {err:.3g}" if err > 0 else "")), ("n", str(int(v.size)))]
+                        records.setdefault("bars", []).append({"x0": pos - width * 0.46, "x1": pos + width * 0.46, "y0": min(0.0, mean), "y1": max(0.0, mean), "category": cat, "series": lab, "color": color, "row": first_row, "summary": summary})
                 elif kind == "box":
                     bp = ax.boxplot([v], positions=[pos], widths=width * 0.8, patch_artist=True, showfliers=False, zorder=2, manage_ticks=False)
                     for patch in bp["boxes"]:
@@ -1005,6 +1022,10 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
                     if needs_label:
                         ax.bar(pos, 0, color=color, alpha=0.55, edgecolor=ink, label=lab)
                     hi = float(np.max(v))
+                    if records is not None:
+                        q1, med, q3 = (float(q) for q in np.percentile(v, [25, 50, 75]))
+                        summary = [("median", f"{med:.4g}"), ("IQR", f"{q1:.4g} – {q3:.4g}"), ("n", str(int(v.size)))]
+                        records.setdefault("bars", []).append({"x0": pos - width * 0.4, "x1": pos + width * 0.4, "y0": float(np.min(v)), "y1": hi, "category": cat, "series": lab, "color": color, "row": first_row, "summary": summary})
                 else:
                     if v.size >= 3 and np.ptp(v) > 0:
                         vp = ax.violinplot([v], positions=[pos], widths=width * 0.9, showextrema=False)
@@ -1014,10 +1035,20 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
                     if needs_label:
                         ax.bar(pos, 0, color=color, alpha=0.5, edgecolor=ink, label=lab)
                     hi = float(np.max(v))
+                    if records is not None:
+                        q1, med, q3 = (float(q) for q in np.percentile(v, [25, 50, 75]))
+                        summary = [("median", f"{med:.4g}"), ("IQR", f"{q1:.4g} – {q3:.4g}"), ("n", str(int(v.size)))]
+                        records.setdefault("bars", []).append({"x0": pos - width * 0.45, "x1": pos + width * 0.45, "y0": float(np.min(v)), "y1": hi, "category": cat, "series": lab, "color": color, "row": first_row, "summary": summary})
                 needs_label = False
                 if spec["points"] and v.size <= 60:
-                    ax.scatter(pos + _jitter(v.size, width * 0.45, ci * 31 + si), v, s=ms**2 if ms else 13, color=ink if kind == "bar" else color, alpha=0.7, edgecolors=ink if kind != "bar" else "none", linewidths=0.4, zorder=5)
+                    jx = pos + _jitter(v.size, width * 0.45, ci * 31 + si)
+                    ax.scatter(jx, v, s=ms**2 if ms else 13, color=ink if kind == "bar" else color, alpha=0.7, edgecolors=ink if kind != "bar" else "none", linewidths=0.4, zorder=5)
                     hi = max(hi, float(np.max(v)))
+                    if records is not None:
+                        pts = records.setdefault("points", [])
+                        for pi, (px, py) in enumerate(zip(jx, v, strict=False)):
+                            r_idx = plot_hitmap.row_index(cat_rows[pi], pi) if pi < len(cat_rows) else pi
+                            pts.append({"x": float(px), "y": float(py), "row": r_idx, "category": cat, "series": lab, "y_col": ycol, "color": color})
                 if single:
                     positions[cat] = pos
                     tops[cat] = hi
@@ -1057,6 +1088,15 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
             if np.any(errs > 0):
                 ax.fill_between(xs, means - errs, means + errs, color=colors[i], alpha=0.18, linewidth=0, zorder=2)
                 info["error"] = spec["error"]
+            if records is not None:
+                pts = records.setdefault("points", [])
+                for j, (xv, yv, ev) in enumerate(zip(xs, means, errs, strict=False)):
+                    if not (math.isfinite(float(xv)) and math.isfinite(float(yv))):
+                        continue
+                    r_raw = ln["rows"][j] if j < len(ln["rows"]) else None
+                    r_idx = None if r_raw is None or (isinstance(r_raw, float) and math.isnan(r_raw)) else plot_hitmap.row_index(r_raw, j)
+                    x_lab = f"{float(xv):g}" if numeric_x else (order[int(xv)] if int(xv) < len(order) else str(xv))
+                    pts.append({"x": float(xv), "y": float(yv), "err": float(ev), "n": int(ln["n"][j]), "row": r_idx, "series": ln["name"], "y_col": ln["y_col"], "x_label": x_lab, "color": colors[i]})
         if not numeric_x:
             ticks = np.linspace(0, len(order) - 1, min(len(order), 16), dtype=int)
             labels = [order[i] for i in ticks]
@@ -1082,6 +1122,11 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
             marker = ("o", "s", "^", "D", "X", "P")[i % 6] if contrast else "o"
             ax.scatter(part[x], part[ycol], s=ms**2 if ms else 26, marker=marker, color=colors[i],
                        alpha=0.8, edgecolors=t["bg"], linewidths=0.5, label=g, zorder=3)
+            if records is not None:
+                pts = records.setdefault("points", [])
+                xs_a, ys_a = part[x].to_numpy(dtype=float), part[ycol].to_numpy(dtype=float)
+                for j, (r_id, xv, yv) in enumerate(zip(part.index, xs_a, ys_a, strict=False)):
+                    pts.append({"x": float(xv), "y": float(yv), "row": plot_hitmap.row_index(r_id, j), "series": g if g is not None else ycol, "color": colors[i]})
         visible = sub[sub[x] > 0] if spec["logx"] else sub
         visible = visible[visible[ycol] > 0] if spec["logy"] else visible
         if spec["fit"] and len(visible) >= 3 and visible[x].nunique() > 1:
@@ -1118,7 +1163,18 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
         edges_all = np.histogram_bin_edges(allv, bins=bins)
         for i, g in enumerate(groups):
             part = sub if g is None else sub[sub[spec["group"]].astype(str) == g]
-            ax.hist(part[x].to_numpy(dtype=float), bins=edges_all, color=colors[i], alpha=0.8 if g is None else 0.55, edgecolor=t["bg"], linewidth=lw or 0.6, label=g, zorder=2)
+            vals = part[x].to_numpy(dtype=float)
+            counts_h, _, _ = ax.hist(vals, bins=edges_all, color=colors[i], alpha=0.8 if g is None else 0.55, edgecolor=t["bg"], linewidth=lw or 0.6, label=g, zorder=2)
+            if records is not None:
+                bins_rec = records.setdefault("bins", [])
+                p_idx = part.index.to_numpy()
+                b_ids = np.clip(np.searchsorted(edges_all, vals, side="right") - 1, 0, len(edges_all) - 2)
+                for bi, cnt in enumerate(counts_h):
+                    if cnt <= 0:
+                        continue
+                    matches = np.nonzero(b_ids == bi)[0]
+                    first_r = plot_hitmap.row_index(p_idx[matches[0]], 0) if matches.size else None
+                    bins_rec.append({"x0": float(edges_all[bi]), "x1": float(edges_all[bi + 1]), "y0": 0.0, "count": int(cnt), "series": g if g is not None else x, "color": colors[i], "row": first_r})
         ax.set_xlabel(xlabel or x)
         chinese = any(re.search("[\u3400-\u9fff]", text) for text in [t for t in (spec["title"], xlabel) if t] or [x])
         ax.set_ylabel(ylabel or ("频数" if chinese else "Count"))
@@ -1130,7 +1186,8 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
         sub = df[ys + ([spec["x"]] if spec["x"] else [])].dropna(subset=ys, how="all")
         if len(sub) > 200:
             raise PlotError(f"This chart supports up to 200 rows. Found {len(sub)}. Filter or aggregate the table first.")
-        mat = sub[ys].to_numpy(dtype=float)
+        raw_mat = sub[ys].to_numpy(dtype=float)
+        mat = raw_mat
         if spec["zscore"]:
             mu = np.nanmean(mat, axis=1, keepdims=True)
             sd = np.nanstd(mat, axis=1, keepdims=True)
@@ -1168,6 +1225,14 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
             cbar.set_label("row z-score", fontsize=fs - 1, color=ink)
         ax.set_xlabel(xlabel)
         ax.set_ylabel(ylabel)
+        if records is not None:
+            records["heatmap"] = {
+                "rows": rows,
+                "row_indices": [plot_hitmap.row_index(r_id, i) for i, r_id in enumerate(sub.index)],
+                "cols": list(ys),
+                "raw": raw_mat.tolist(),
+                "zscore": mat.tolist() if spec["zscore"] else None,
+            }
 
     elif kind == "pie":
         totals = _pie_totals(df, spec)
@@ -1177,6 +1242,16 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
         for label, fill in zip(percentages, colors, strict=False):
             label.set_color(label_color(fill))
         ax.set_aspect("equal")
+        if records is not None:
+            xcol = spec["x"]
+            first_by_cat: dict[str, int] = {}
+            for pos_i, (r_id, val) in enumerate(zip(df.index, df[xcol].astype(str), strict=False)):
+                if val not in first_by_cat:
+                    first_by_cat[val] = plot_hitmap.row_index(r_id, pos_i)
+            records["wedges"] = [
+                {"label": str(cat), "value": float(val), "color": col, "row": first_by_cat.get(str(cat))}
+                for cat, val, col in zip(totals.index, totals.to_numpy(dtype=float), colors, strict=False)
+            ]
 
     elif kind == "volcano":
         x, pcol = spec["x"], spec["y"][0]
@@ -1215,6 +1290,19 @@ def _draw(fig, ax, df, spec: dict, theme: str | None) -> dict:
         ax.set_ylabel(ylabel or f"-log10({pcol})")
         ax.legend(frameon=False, fontsize=small, loc="upper center", ncol=3, bbox_to_anchor=(0.5, 1.12))
         info["counts"] = {"up": int(up.sum()), "down": int(down.sum()), "not_significant": int(ns.sum())}
+        if records is not None:
+            ok_idx = sub.index[ok]
+            lbls = sub[spec["label"]].astype(str).to_numpy()[ok] if spec["label"] else None
+            pts = records.setdefault("points", [])
+            for i in range(len(fc)):
+                st = "up" if up[i] else ("down" if down[i] else "n.s.")
+                col_c = c_up if up[i] else (c_down if down[i] else c_ns)
+                pts.append({
+                    "fc": float(fc[i]), "p": float(p[i]), "logp": float(logp[i]),
+                    "row": plot_hitmap.row_index(ok_idx[i], i),
+                    "label": str(lbls[i]) if lbls is not None else None,
+                    "status": st, "color": col_c,
+                })
     else:
         plot_bio.draw(ax, df, spec, t, series_colors, info)
 
@@ -1254,8 +1342,10 @@ def _log_warning(info: dict, df, columns: list[str], axis: str) -> None:
         )
 
 
-def render_plot(df, spec: dict, theme: str | None = None, fmt: str = "svg", dpi: int = 300) -> tuple[bytes, dict]:
+def render_plot(df, spec: dict, theme: str | None = None, fmt: str = "svg", dpi: int = 300, *, include_hitmap: bool = False) -> tuple[bytes, dict]:
     """Draw the chart. Returns ``(image bytes, info)`` where info carries statistics and notes."""
+    from . import plot_hitmap
+
     unused: list[str] = []
     spec = normalize_spec(spec, df, unused)
     filtered_df, filter_meta = apply_filters(df, spec)
@@ -1277,8 +1367,9 @@ def render_plot(df, spec: dict, theme: str | None = None, fmt: str = "svg", dpi:
         fig = Figure(figsize=(spec["width"], spec["height"]), dpi=100, facecolor=get_theme(theme)["bg"])
         FigureCanvasAgg(fig)
         ax = fig.add_subplot(111)
+        records: dict[str, Any] | None = {} if (include_hitmap and fmt == "svg") else None
         try:
-            info = _draw(fig, ax, filtered_df, spec, theme)
+            info = _draw(fig, ax, filtered_df, spec, theme, records=records)
             if left := table_notes(filtered_df, spec):
                 info.setdefault("notes", []).extend(left)
             fig.tight_layout()
@@ -1287,6 +1378,8 @@ def render_plot(df, spec: dict, theme: str | None = None, fmt: str = "svg", dpi:
             buf = io.BytesIO()
             options: dict = {"metadata": {"Date": None}} if fmt == "svg" else {"pil_kwargs": {"compress_level": 1}} if bitmap else {}
             fig.savefig(buf, format="png" if bitmap else fmt, dpi=dpi if bitmap else 100, facecolor=fig.get_facecolor(), **options)
+            if records is not None:
+                info["hitmap"] = plot_hitmap.build_hitmap(fig, ax, spec, records)
         except PlotError:
             raise
         except Exception as exc:

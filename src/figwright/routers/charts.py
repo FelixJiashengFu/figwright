@@ -32,6 +32,12 @@ def chart_name(spec: dict, source: str, lang: str) -> str:
     return "-".join(part for part in (table[1][:60], _KIND_ZH.get(kind, kind) if lang == "zh" else kind) if part)
 
 
+def _format_cell(v) -> str:
+    if v is None or (isinstance(v, float) and math.isnan(v)):
+        return ""
+    return plot.short_number(v, 6) if isinstance(v, float) else str(v)
+
+
 def table_payload(df, tables, notes: list[str] | None = None, sheets: list[str] | None = None, *, csv_text: str | None = None, source: str = "") -> dict:
     csv_data = plot.table_csv(df) if csv_text is None else csv_text
     df.attrs["source"] = source
@@ -46,12 +52,7 @@ def table_payload(df, tables, notes: list[str] | None = None, sheets: list[str] 
         "preview": {
             "columns": [str(c) for c in preview.columns],
             "rows": [
-                [
-                    ""
-                    if v is None or (isinstance(v, float) and math.isnan(v))
-                    else (plot.short_number(v, 6) if isinstance(v, float) else str(v))
-                    for v in row
-                ]
+                [_format_cell(v) for v in row]
                 for row in preview.itertuples(index=False, name=None)
             ],
         },
@@ -108,7 +109,7 @@ async def plot_render(request: Request) -> dict:
     def work() -> dict:
         df = _table(b, tables)
         spec = b.get("spec") if isinstance(b.get("spec"), dict) else {}
-        svg, info = plot.render_plot(df, spec, theme, "svg")
+        svg, info = plot.render_plot(df, spec, theme, "svg", include_hitmap=True)
         return {
             "svg": svg.decode("utf-8"),
             "spec": info["spec"],
@@ -121,6 +122,78 @@ async def plot_render(request: Request) -> dict:
             "caption": {"zh": plot.caption(info, "zh"), "en": plot.caption(info, "en")},
             "lang": lang,
             "series_styles": info.get("series_styles", []),
+            "hitmap": info.get("hitmap"),
+        }
+
+    return await call(work)
+
+
+@router.post("/api/plot/rows")
+async def plot_rows(request: Request) -> dict:
+    """Paginated, searchable access to all rows of the active table, with jump-to-row by 0-based index."""
+    tables = get_tables(request)
+    b = await _json(request)
+    query = str(b.get("query") or "").strip()
+    raw_size = b.get("page_size", 25)
+    page_size = max(1, min(200, int(raw_size))) if isinstance(raw_size, (int, float)) and not isinstance(raw_size, bool) else 25
+    raw_page = b.get("page", 1)
+    page = max(1, int(raw_page)) if isinstance(raw_page, (int, float)) and not isinstance(raw_page, bool) else 1
+    raw_row = b.get("row")
+    target_row = int(raw_row) if isinstance(raw_row, (int, float)) and not isinstance(raw_row, bool) and int(raw_row) >= 0 else None
+
+    def work() -> dict:
+        import numpy as np
+
+        df = _table(b, tables)
+        total_rows = len(df)
+        cols = [str(c) for c in df.columns]
+        if query:
+            mask = np.zeros(total_rows, dtype=bool)
+            q_lower = query.lower()
+            if q_lower.isdigit():
+                row_num = int(q_lower) - 1
+                if 0 <= row_num < total_rows:
+                    mask[row_num] = True
+            for col in df.columns:
+                mask |= df[col].astype(str).str.contains(q_lower, case=False, regex=False, na=False).to_numpy()
+            matched_idx = np.nonzero(mask)[0]
+        else:
+            matched_idx = np.arange(total_rows, dtype=int)
+
+        matched_rows = len(matched_idx)
+        total_pages = max(1, math.ceil(matched_rows / page_size)) if matched_rows else 1
+        target_found = False
+        chosen_page = page
+        if target_row is not None and matched_rows:
+            if not query:
+                if 0 <= target_row < total_rows:
+                    target_found = True
+                    chosen_page = (target_row // page_size) + 1
+            else:
+                pos = int(np.searchsorted(matched_idx, target_row))
+                if pos < matched_rows and int(matched_idx[pos]) == target_row:
+                    target_found = True
+                    chosen_page = (pos // page_size) + 1
+        chosen_page = max(1, min(total_pages, chosen_page))
+        start = (chosen_page - 1) * page_size
+        end = min(matched_rows, start + page_size)
+        slice_idx = matched_idx[start:end]
+        sub = df.iloc[slice_idx]
+        rows = [
+            {"index": int(orig_i), "values": [_format_cell(v) for v in row_vals]}
+            for orig_i, row_vals in zip(slice_idx, sub.itertuples(index=False, name=None), strict=False)
+        ]
+        return {
+            "columns": cols,
+            "total_rows": total_rows,
+            "matched_rows": matched_rows,
+            "page": chosen_page,
+            "page_size": page_size,
+            "total_pages": total_pages,
+            "start": start,
+            "end": end,
+            "rows": rows,
+            "target_found": target_found,
         }
 
     return await call(work)

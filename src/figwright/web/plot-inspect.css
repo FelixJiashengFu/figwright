@@ -1,0 +1,335 @@
+/* Interactive chart inspection overlay, zoom stage, floating tooltip, and docked table drawer. */
+
+#chart-stage {
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+}
+
+#chart-stage.is-zoomed { cursor: grab; }
+#chart-stage.is-panning { cursor: grabbing; }
+#chart-stage.has-hit:not(.is-panning) { cursor: pointer; }
+
+#chart-viewport {
+  position: relative;
+  display: inline-block;
+  width: min(100%, 900px);
+  max-width: min(100%, 900px);
+  transform-origin: center center;
+  will-change: transform;
+}
+
+#chart-viewport:has(#chart:empty) { display: none; }
+#chart-viewport:has(#chart:not(:empty)) ~ .empty-state { display: none; }
+#chart-viewport #chart:not(:empty) { width: 100%; }
+
+#chart-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+}
+
+#chart-overlay .hit-crosshair {
+  stroke: var(--accent);
+  stroke-width: 1.25;
+  stroke-dasharray: 4 3;
+  opacity: 0.55;
+}
+
+#chart-overlay .hit-ring {
+  fill: color-mix(in srgb, var(--accent) 14%, transparent);
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+#chart-overlay .hit-rect {
+  fill: color-mix(in srgb, var(--accent) 14%, transparent);
+  stroke: var(--accent);
+  stroke-width: 1.6;
+}
+
+#chart-overlay .hit-wedge {
+  fill: color-mix(in srgb, var(--accent) 16%, transparent);
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+/* Floating inspection tooltip card */
+.chart-tooltip {
+  position: absolute;
+  z-index: 9;
+  min-width: 136px;
+  max-width: 260px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  box-shadow: var(--cast);
+  color: var(--ink);
+  font-size: 0.72rem;
+  line-height: 1.4;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-tooltip .tt-head {
+  font-weight: 700;
+  color: var(--ink);
+  margin-bottom: 3px;
+  word-break: break-word;
+}
+
+.chart-tooltip .tt-row {
+  color: var(--ink-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chart-tooltip .tt-v {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.chart-tooltip .tt-pin {
+  margin-top: 5px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+  color: var(--accent);
+  font-size: 0.67rem;
+  font-weight: 600;
+}
+
+/* Charts statusbar: caption + table toggle + zoom controls */
+#plot-statusbar {
+  padding: 4px 8px 4px 14px;
+  gap: 8px;
+}
+
+#plot-statusbar .plot-status-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  margin-left: auto;
+}
+
+#plot-statusbar .status-divider {
+  width: 1px;
+  height: 16px;
+  background: var(--line);
+  flex: none;
+}
+
+.table-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 34%, transparent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.table-toggle:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.table-toggle.on {
+  border-color: var(--accent);
+}
+
+.table-toggle .ui-icon {
+  width: 14px;
+  height: 14px;
+}
+
+/* Docked bottom table drawer inside #tab-plot .stage */
+.plot-table-drawer {
+  position: absolute;
+  z-index: 6;
+  left: calc(var(--fl) + 6px);
+  right: calc(var(--fr) + 6px);
+  bottom: calc(var(--edge) + var(--dock) + 8px);
+  max-height: 210px;
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--panel) 96%, transparent);
+  border: 1px solid var(--line);
+  box-shadow: var(--cast);
+}
+
+#tab-plot .stage.drawer-open #chart-stage {
+  padding-bottom: calc(var(--fb) + 220px);
+}
+
+.drawer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  background: var(--field);
+  border-bottom: 1px solid var(--line);
+  flex: none;
+  flex-wrap: wrap;
+}
+
+.drawer-header-left,
+.drawer-header-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.drawer-search-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.drawer-search-wrap .ui-icon {
+  position: absolute;
+  left: 8px;
+  width: 14px;
+  height: 14px;
+  color: var(--ink-soft);
+  pointer-events: none;
+}
+
+#plot-drawer-search {
+  width: 190px;
+  min-height: 28px;
+  padding: 3px 8px 3px 28px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 0.75rem;
+}
+
+.drawer-selected-pill {
+  padding: 2px 9px;
+  min-height: 24px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 42%, transparent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.drawer-range {
+  color: var(--ink-soft);
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.drawer-header-right button:not(.icon-button) {
+  min-height: 26px;
+  padding: 2px 9px;
+  border-radius: 8px;
+  font-size: 0.72rem;
+}
+
+.drawer-header-right .icon-button {
+  min-height: 26px;
+  width: 26px;
+  padding: 0;
+}
+
+.drawer-table-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+
+.drawer-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.74rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.drawer-table th,
+.drawer-table td {
+  padding: 5px 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.drawer-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--field);
+  color: var(--ink-soft);
+  font-weight: 600;
+  font-size: 0.7rem;
+}
+
+.drawer-table .col-idx {
+  width: 52px;
+  color: var(--ink-soft);
+}
+
+.drawer-table tbody tr {
+  cursor: pointer;
+}
+
+.drawer-table tbody tr:hover {
+  background: var(--hover);
+}
+
+.drawer-table tbody tr.is-selected {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.drawer-table tbody tr.is-selected .col-idx {
+  color: var(--accent);
+}
+
+.drawer-table tbody tr:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.drawer-table .drawer-empty td {
+  text-align: center;
+  color: var(--ink-soft);
+  padding: 14px;
+  cursor: default;
+}
+
+@media (max-width: 980px) {
+  .plot-table-drawer {
+    position: relative;
+    left: auto;
+    right: auto;
+    bottom: auto;
+    margin: 0 10px 8px;
+  }
+  #tab-plot .stage.drawer-open #chart-stage {
+    padding-bottom: 14px;
+  }
+}

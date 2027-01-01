@@ -14,6 +14,9 @@ import { hasOwnFields, kindPatch, ownFields } from './plot-kinds.js';
 import { isIdColumn, kindColumns, startChart, startNote } from './plot-start.js';
 import { chartSummary, drawStats, emptyStats, notesOf } from './plot-stats.js';
 import { publicationControls } from './plot-print.js';
+import { createPlotZoom } from './plot-zoom.js';
+import { createPlotInspector } from './plot-inspect.js';
+import { createPlotTableDrawer } from './plot-table-drawer.js';
 import { reveal } from './panes.js';
 import { getLang, name } from './i18n.js';
 
@@ -21,6 +24,9 @@ const plot = {
   theme: null, dpi: 600, table: null, lastFile: null, sheet: null, template: null,
   spec: {}, start: {}, info: null, shown: null, lastError: null, filtersOpen: false, loadId: 0, renderId: 0,
 };
+let zoomCtl = null;
+let inspector = null;
+let drawer = null;
 
 // Follow the drawing until the user chooses a separate chart style.
 function chartTheme() { return plot.theme || state.editor.scene?.style.theme || state.meta.default_theme; }
@@ -131,6 +137,10 @@ async function loadTable({ file, sheet, text, template, header }) {
     plot.info = null;
     plot.shown = null;
     plot.lastError = null;
+    document.getElementById('plot-statusbar')?.classList.remove('hidden');
+    drawer?.setTable(table);
+    inspector?.setHitmap(null);
+    zoomCtl?.reset();
     showTable();
     drawSpec();
     document.getElementById('chart').replaceChildren();
@@ -308,6 +318,8 @@ export async function render() {
     plot.lastError = null;
     chart.innerHTML = out.svg;
     labelChartSvg(out);
+    zoomCtl?.setEnabled(true);
+    inspector?.setHitmap(out.hitmap || null);
     showCaption(out.caption[getLang()], notesOf(out, plot.table.notes).length);
     drawSpec();
     drawStats(out, plot.table.notes);
@@ -318,6 +330,8 @@ export async function render() {
     const known = plot.lastError?.message === err.message;
     plot.lastError = err;
     plot.shown = null;
+    zoomCtl?.setEnabled(false);
+    inspector?.setHitmap(null);
     showChartError(err);
     showCaption('');
     emptyStats();
@@ -565,6 +579,31 @@ export function setupPlot() {
   const fileInput = document.getElementById('table-file');
   setupChartProject(plot, chartTheme);
   setupCaption();
+  zoomCtl = createPlotZoom({
+    stage: document.getElementById('chart-stage'),
+    viewport: document.getElementById('chart-viewport'),
+    outBtn: document.getElementById('plot-zoom-out'),
+    inBtn: document.getElementById('plot-zoom-in'),
+    fitBtn: document.getElementById('plot-zoom-fit'),
+    label: document.getElementById('plot-zoom-label'),
+    onTransform: () => inspector?.reposition(),
+  });
+  drawer = createPlotTableDrawer({
+    drawer: document.getElementById('plot-table-drawer'),
+    toggleBtn: document.getElementById('plot-table-toggle'),
+    onSelectRow: (rowIndex) => inspector?.highlightRow(rowIndex),
+    onClearSelection: () => inspector?.clearPin(),
+  });
+  inspector = createPlotInspector({
+    stage: document.getElementById('chart-stage'),
+    overlay: document.getElementById('chart-overlay'),
+    tooltip: document.getElementById('chart-tooltip'),
+    zoom: zoomCtl,
+    onPin: (item) => {
+      if (item?.row !== null && item?.row !== undefined) drawer?.jumpToRow(item.row);
+    },
+    onClear: () => drawer?.clearSelection(),
+  });
   emptyStats();
   fileInput.addEventListener('change', (e) => {
     const file = e.target.files[0];
@@ -626,6 +665,8 @@ export function setupPlot() {
     sample.textContent = zh() ? '实测示例' : 'Sample data';
     if (example) sample.title = example.desc[getLang()];
     pasteApply.textContent = zh() ? '加载粘贴的数据' : 'Load pasted data';
+    drawer?.relocalize();
+    inspector?.relocalize();
     drawSpec();
     if (plot.table) showTable();
     // With a choice half made, the last chart is still on screen.
