@@ -13,10 +13,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from figwright import offline, plot
+import figwright
+from figwright import plot
 from test_offline_sentences import draw
 
-NOTES_JS = Path(offline.__file__).parent / "web" / "notes.js"
+NOTES_JS = Path(figwright.__file__).parent / "web" / "notes.js"
 NODE = shutil.which("node")
 
 

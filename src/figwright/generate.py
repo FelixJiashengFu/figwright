@@ -21,12 +21,13 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
-from . import __version__, offline, plot_bio, prompts
+from . import __version__, offline, prompts
 from .builders import BUILDERS
 from .config import load_config
 from .jsonx import JSONExtractError, extract_json
 from .lint import autofix, lint, summarize
 from .ops import apply_ops
+from .plotting import bio as plot_bio
 from .prompts import IMAGE_STYLES, NO_TEXT, image_prompt
 from .providers import Provider, ProviderError, provider_for_role
 from .scene import compact_json, normalize_scene, restore_heavy, strip_heavy

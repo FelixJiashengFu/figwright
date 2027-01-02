@@ -8,7 +8,7 @@ import pandas as pd
 import pytest
 
 from figwright import offline
-from figwright.offline_filters import merge_filters
+from figwright.offline.filters import merge_filters
 from test_offline_sentences import BARS, TABLES, WEIGHT, changes, described, draw, told
 
 ARMS = {"kind": "box", "x": "arm", "y": ["value"]}

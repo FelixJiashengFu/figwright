@@ -26,10 +26,10 @@ from .base import ChatResult, Provider, ProviderError, check_egress_url, data_ur
 MAX_IMAGE_BYTES = 40 * 1024 * 1024
 MAX_IMAGE_REDIRECTS = 5
 _REDIRECT_STATUS = (301, 302, 303, 307, 308)
-_RETRY_STATUS = (408, 409, 425, 429, 500, 502, 503, 504, 520, 522, 524, 529)
+RETRY_STATUS = (408, 409, 425, 429, 500, 502, 503, 504, 520, 522, 524, 529)
 
 
-def _retry_after(headers: httpx.Headers | None) -> float | None:
+def retry_after(headers: httpx.Headers | None) -> float | None:
     """Seconds a provider asked us to wait, from a ``Retry-After`` header.
 
     Only the plain-seconds form is honoured (every provider this client talks
@@ -47,7 +47,7 @@ def _retry_after(headers: httpx.Headers | None) -> float | None:
     return value if value > 0 else None
 
 
-def _error_message(text: str) -> str:
+def error_message(text: str) -> str:
     try:
         data = json.loads(text)
     except ValueError:
@@ -90,7 +90,7 @@ class OpenAICompatProvider(Provider):
 
     # ------------------------------------------------------------------ errors
     def _fail(self, status: int, text: str, headers: httpx.Headers | None = None) -> ProviderError:
-        msg = scrub(_error_message(text), self._key) or f"HTTP {status}"
+        msg = scrub(error_message(text), self._key) or f"HTTP {status}"
         if status == 401:
             return ProviderError("auth", f"The provider rejected the API key ({msg}).", status)
         if status == 403:
@@ -98,10 +98,10 @@ class OpenAICompatProvider(Provider):
         if status == 404:
             return ProviderError("not_found", f"Model or endpoint not found ({msg}). Check the model name and the API address.", status)
         if status == 429:
-            return ProviderError("rate_limit", f"Rate limit or quota reached ({msg}).", status, _retry_after(headers))
+            return ProviderError("rate_limit", f"Rate limit or quota reached ({msg}).", status, retry_after(headers))
         if status in (400, 422):
             return ProviderError("bad_request", f"The provider rejected the request ({msg}).", status)
-        return ProviderError("server", f"The provider had a problem (HTTP {status}: {msg}).", status, _retry_after(headers))
+        return ProviderError("server", f"The provider had a problem (HTTP {status}: {msg}).", status, retry_after(headers))
 
     def _send(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
         """A non-streaming request with retries for transient failures."""
@@ -117,7 +117,7 @@ class OpenAICompatProvider(Provider):
                 if r.status_code < 400:
                     return r
                 last = self._fail(r.status_code, r.text, r.headers)
-                if r.status_code not in _RETRY_STATUS:
+                if r.status_code not in RETRY_STATUS:
                     raise last
             if attempt < self.max_retries:
                 wait = getattr(last, "retry_after", None)
@@ -143,7 +143,7 @@ class OpenAICompatProvider(Provider):
             except ProviderError as exc:
                 if exc.code == "bad_request" and self._adapt(body, str(exc).lower(), notes):
                     continue
-                if (exc.code in ("network", "rate_limit") or (exc.status or 0) in _RETRY_STATUS) and transient < self.max_retries:
+                if (exc.code in ("network", "rate_limit") or (exc.status or 0) in RETRY_STATUS) and transient < self.max_retries:
                     transient += 1
                     wait = getattr(exc, "retry_after", None)
                     time.sleep(min(wait, 30.0) if wait else self.retry_wait * transient)
@@ -208,7 +208,7 @@ class OpenAICompatProvider(Provider):
 
     def _from_json(self, data: dict) -> ChatResult:
         if isinstance(data.get("error"), (dict, str)):
-            raise ProviderError("server", scrub(_error_message(json.dumps(data)), self._key) or "The provider returned an error.")
+            raise ProviderError("server", scrub(error_message(json.dumps(data)), self._key) or "The provider returned an error.")
         choice = (data.get("choices") or [{}])[0]
         text = self._piece((choice.get("message") or {}).get("content"))
         return self._finish(text, choice.get("finish_reason"), data.get("model", ""), data.get("usage") or {})
@@ -231,7 +231,7 @@ class OpenAICompatProvider(Provider):
             if not isinstance(evt, dict):
                 continue
             if evt.get("error"):
-                raise ProviderError("server", scrub(_error_message(json.dumps(evt)), self._key) or "The provider returned an error.")
+                raise ProviderError("server", scrub(error_message(json.dumps(evt)), self._key) or "The provider returned an error.")
             model = evt.get("model") or model
             if isinstance(evt.get("usage"), dict):
                 usage = evt["usage"]
@@ -368,3 +368,12 @@ def _client_stream_cm(client: httpx.Client, url: str):
             yield resp
 
     return _cm()
+
+__all__ = [
+    "MAX_IMAGE_BYTES",
+    "MAX_IMAGE_REDIRECTS",
+    "RETRY_STATUS",
+    "OpenAICompatProvider",
+    "error_message",
+    "retry_after",
+]

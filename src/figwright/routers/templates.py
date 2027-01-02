@@ -13,7 +13,7 @@ from ..builders.prisma import prisma_check, prisma_problems
 from ..examples import TEMPLATE_FORMS
 from ..lint import autofix
 from ..scene import normalize_scene
-from .common import ApiError, _json, _lang, _theme, call
+from .common import ApiError, call, read_json, resolve_lang, resolve_theme
 
 router = APIRouter()
 
@@ -36,7 +36,7 @@ def template_svg(tid: str, theme: str | None, lang: str) -> bytes:
 async def template_preview(tid: str, theme: str = "", lang: str = "zh") -> Response:
     if tid not in _TEMPLATES:
         raise ApiError(404, "bad_template", "Unknown template.")
-    svg = await call(template_svg, tid, _theme(theme), _lang(lang))
+    svg = await call(template_svg, tid, resolve_theme(theme), resolve_lang(lang))
     # The page adds the version to the address, so an update is never hidden by the cache.
     return Response(svg, media_type="image/svg+xml", headers={
         "Content-Security-Policy": "default-src 'none'; img-src data:; style-src 'unsafe-inline'",
@@ -50,7 +50,7 @@ async def api_prisma_check(request: Request) -> dict:
 
     ``checked`` is how many sums were compared; ``problems`` are entries that keep the diagram from being drawn.
     """
-    content = (await _json(request)).get("content")
+    content = (await read_json(request)).get("content")
     if not isinstance(content, dict):
         raise ApiError(400, "bad_content", "The template content must be a JSON object.")
 

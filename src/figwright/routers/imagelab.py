@@ -9,7 +9,7 @@ from typing import Annotated
 from fastapi import APIRouter, File, Form, UploadFile
 
 from .. import generate, raster, vectorize
-from .common import ApiError, _data_url, _theme, _upload, call
+from .common import ApiError, call, data_url, read_upload, resolve_theme
 
 router = APIRouter()
 
@@ -19,7 +19,7 @@ async def image_enhance(
     file: Annotated[UploadFile, File()],
     options: Annotated[str, Form()] = "{}",
 ) -> dict:
-    _name, data = await _upload(file)
+    _name, data = await read_upload(file)
     try:
         opts = json.loads(options)
     except ValueError:
@@ -30,7 +30,7 @@ async def image_enhance(
         preview = out
         if info.get("format") == "tiff":  # browsers cannot show TIFF
             preview = raster.encode(raster.open_image(out), "png")
-        return {"image": _data_url(out), "preview": _data_url(preview) if preview is not out else None, "info": info}
+        return {"image": data_url(out), "preview": data_url(preview) if preview is not out else None, "info": info}
 
     return await call(work)
 
@@ -44,8 +44,8 @@ async def image_vectorize(
     split: Annotated[bool, Form()] = False,
     theme: Annotated[str, Form()] = "",
 ) -> dict:
-    name, data = await _upload(file)
-    th = _theme(theme)
+    name, data = await read_upload(file)
+    th = resolve_theme(theme)
 
     def work() -> dict:
         result = vectorize.vectorize(

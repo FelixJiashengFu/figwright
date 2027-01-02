@@ -11,8 +11,8 @@ import pandas as pd
 import pytest
 
 from figwright import biostats, plot
-from figwright.plot_forest_columns import confidence
-from figwright.plot_forest_sums import is_sum
+from figwright.plotting.forest_columns import confidence
+from figwright.plotting.forest_sums import is_sum
 
 NAMES = ["Smith 2010", "Chen 2012", "Garcia 2013", "Kim 2015", "Novak 2017", "Ali 2019", "Rossi 2021"]
 RATIOS, ERRORS = np.array([0.72, 0.95, 0.81, 0.6, 1.05, 0.88, 0.78]), np.array([0.12, 0.2, 0.15, 0.3, 0.18, 0.1, 0.22])

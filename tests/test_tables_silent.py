@@ -10,8 +10,8 @@ import pytest
 from openpyxl import Workbook
 
 from figwright import plot
-from figwright.plot_bio_columns import read_states
-from figwright.plot_effect_columns import curve_names
+from figwright.plotting.bio_columns import read_states
+from figwright.plotting.effect_columns import curve_names
 
 RNG = np.random.default_rng(7)
 N = 60

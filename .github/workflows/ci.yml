@@ -33,6 +33,9 @@ jobs:
       - name: Check file sizes
         run: python scripts/check_file_sizes.py
 
+      - name: Check import boundaries
+        run: python scripts/check_imports.py
+
   pytest:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30

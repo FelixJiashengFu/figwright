@@ -9,7 +9,8 @@ import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
-from figwright import plot, plot_start, server
+from figwright import plot, server
+from figwright.plotting import start as plot_start
 
 RNG = np.random.default_rng(5)
 N = 60

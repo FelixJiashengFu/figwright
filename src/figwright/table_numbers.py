@@ -11,9 +11,9 @@ from __future__ import annotations
 import re
 from itertools import pairwise
 
-from .plot_bio_columns import says, tag, time_rank, words
-from .plot_effect_columns import _DOSE_WORD, _DOSES, _DRUGS
-from .plot_filters import is_number
+from .plotting.bio_columns import says, tag, time_rank, words
+from .plotting.effect_columns import DOSE_WORD, DOSES, DRUGS
+from .plotting.filters import is_number
 
 _MINUS = "\u2212"  # the minus sign of a word processor or a journal, which is no hyphen
 _DASHES = {"-", "\u2013", "\u2014", _MINUS}
@@ -47,7 +47,7 @@ class Signs:
                 continue
             names, text = _names(found), next(iter(found.values()))
             if reading == "decimal":
-                number = _plain(text, ".", ",")
+                number = plain(text, ".", ",")
                 notes.append(f"the comma in {names} was read as the decimal sign: {text} is {number}; if it separates thousands, take the commas out of the numbers")
             elif reading == "thousands":
                 number = text.replace(",", "")
@@ -78,7 +78,7 @@ def _names(columns: dict) -> str:
     return ", ".join(tag(c) for c in list(columns)[:6]) + (", ..." if len(columns) > 6 else "")
 
 
-def _plain(text: str, thousands: str, decimal: str) -> str:
+def plain(text: str, thousands: str, decimal: str) -> str:
     return text.replace(thousands, "").replace(decimal, ".")
 
 
@@ -172,14 +172,14 @@ def _are_levels(df, c: str, dash) -> bool:
     numbers = df[c].dropna()
     each = numbers.value_counts()
     at = list(df.columns).index(c)
-    named = any(says(names, c) for names in (_DOSES, _DRUGS, _TREATMENTS))
+    named = any(says(names, c) for names in (DOSES, DRUGS, _TREATMENTS))
     measured = max((df[m].nunique() for m in df.columns[at + 1:] if is_number(df[m])), default=0)
     often = [*each, int(dash.sum())]
     if measured > len(often) and 2 * int((each > 1).sum()) > len(each) and (named or (often[-1] > 1 and max(often) <= 2 * min(often))):
         return True
     row = dash[dash | df[c].notna()].tolist()
     course = any(df[o].is_unique and (time_rank(o) is not None or says(_CLOCK, o)) for o in df.columns[:at])  # but '24 h' in every row is no time course
-    if (at and (course or not any(says(names, c) for names in (_DOSE_WORD, _DRUGS, _TREATMENTS)))) or not measured or not (all(row[:often[-1]]) or all(row[-often[-1]:])):
+    if (at and (course or not any(says(names, c) for names in (DOSE_WORD, DRUGS, _TREATMENTS)))) or not measured or not (all(row[:often[-1]]) or all(row[-often[-1]:])):
         return False
     if not any(df.loc[dash, m].notna().any() for m in df.columns[at + 1:] if is_number(df[m])):
         return False  # the untreated group was measured too, and here the SD is missing with the value
@@ -206,7 +206,7 @@ def _is_series(c: str, cut, rest) -> bool:
     levels = sorted(set(decimals))
     factors = [b / a for a, b in pairwise(levels)]
     evenly = len(factors) > 1 and max(factors) < 1.01 * min(factors)  # 600, 75, 9.375, 1.172
-    return bool(in_order or evenly or says(_DOSE_WORD, c) or cut.str.contains(r"\.(?:333|667)$").all())
+    return bool(in_order or evenly or says(DOSE_WORD, c) or cut.str.contains(r"\.(?:333|667)$").all())
 
 
 def _hundreds(cut, rest) -> bool:

@@ -8,8 +8,9 @@ import re
 import pandas as pd
 import pytest
 
-from figwright import offline, plot, plot_start
+from figwright import offline, plot
 from figwright.examples import TEMPLATE_FORMS
+from figwright.plotting import start as plot_start
 from test_biostats import PLACEBO, RYEGRASS, SIX_MP
 
 

@@ -10,8 +10,22 @@ from typing import Annotated
 from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import Response
 
-from .. import chart_project, generate, plot, plot_start
-from .common import ApiError, _data_url, _file, _json, _lang, _table, _table_csv, _theme, _upload, call, get_jobs, get_tables
+from .. import chart_project, generate, plot
+from ..plotting import start as plot_start
+from .common import (
+    ApiError,
+    call,
+    data_url,
+    file_response,
+    get_jobs,
+    get_tables,
+    read_json,
+    read_upload,
+    request_table,
+    request_table_csv,
+    resolve_lang,
+    resolve_theme,
+)
 
 router = APIRouter()
 
@@ -74,7 +88,7 @@ async def plot_table(
     source = ""
     if file is not None and file.filename:
         limit = chart_project.MAX_BYTES if file.filename.lower().endswith(".json") else plot.MAX_BYTES
-        name, data = await _upload(file, limit)
+        name, data = await read_upload(file, limit)
         source = name
     elif text.strip():
         name, data = "pasted.txt", text.encode("utf-8")
@@ -101,12 +115,12 @@ async def plot_table(
 @router.post("/api/plot/render")
 async def plot_render(request: Request) -> dict:
     tables = get_tables(request)
-    b = await _json(request)
-    theme = _theme(b.get("theme"))
-    lang = _lang(b.get("lang"))
+    b = await read_json(request)
+    theme = resolve_theme(b.get("theme"))
+    lang = resolve_lang(b.get("lang"))
 
     def work() -> dict:
-        df = _table(b, tables)
+        df = request_table(b, tables)
         spec = b.get("spec") if isinstance(b.get("spec"), dict) else {}
         svg, info = plot.render_plot(df, spec, theme, "svg")
         return {
@@ -129,10 +143,10 @@ async def plot_render(request: Request) -> dict:
 @router.post("/api/plot/suggest")
 async def plot_suggest(request: Request) -> dict:
     tables = get_tables(request)
-    b = await _json(request)
+    b = await read_json(request)
     prompt = str(b.get("prompt") or "")
     current = b.get("spec") if isinstance(b.get("spec"), dict) and b.get("spec") else None
-    df = await call(_table, b, tables)
+    df = await call(request_table, b, tables)
 
     def work(progress: Callable[[str], None]) -> dict:
         spec, info = generate.suggest_plot(prompt, plot.describe(df, values=True), current, progress=progress)
@@ -144,24 +158,24 @@ async def plot_suggest(request: Request) -> dict:
 @router.post("/api/plot/export")
 async def plot_export(request: Request) -> Response:
     tables = get_tables(request)
-    b = await _json(request)
-    theme = _theme(b.get("theme"))
+    b = await read_json(request)
+    theme = resolve_theme(b.get("theme"))
     fmt = str(b.get("format") or "svg").lower()
-    lang = _lang(b.get("lang"))
+    lang = resolve_lang(b.get("lang"))
 
     def work() -> Response:
         spec = b.get("spec") if isinstance(b.get("spec"), dict) else {}
         if fmt == "project":
-            data = chart_project.dumps(_table_csv(b, tables), b.get("spec", {}), b.get("theme"), b.get("source"))
-            return _file(data, "application/json", chart_name(spec, str(b.get("source") or ""), lang), "fwchart.json")
-        df = _table(b, tables)
+            data = chart_project.dumps(request_table_csv(b, tables), b.get("spec", {}), b.get("theme"), b.get("source"))
+            return file_response(data, "application/json", chart_name(spec, str(b.get("source") or ""), lang), "fwchart.json")
+        df = request_table(b, tables)
         source = str(df.attrs.get("source") or "")
         if fmt == "pptx":
             from ..export_pptx import plot_to_pptx
 
             _svg, info = plot.render_plot(df, spec, theme, "svg")
             data, notes = plot_to_pptx(df, spec, theme, caption=plot.caption(info, lang))
-            return _file(
+            return file_response(
                 data,
                 "application/vnd.openxmlformats-officedocument.presentationml.presentation",
                 chart_name(info["spec"], source, lang),
@@ -179,7 +193,7 @@ async def plot_export(request: Request) -> Response:
             fmt,
             dpi=int(max(72, min(1200, dpi))) if isinstance(dpi, (int, float)) else 300,
         )
-        return _file(data, media, chart_name(info["spec"], source, lang), {"tiff": "tif"}.get(fmt, fmt))
+        return file_response(data, media, chart_name(info["spec"], source, lang), {"tiff": "tif"}.get(fmt, fmt))
 
     return await call(work)
 
@@ -188,15 +202,15 @@ async def plot_export(request: Request) -> Response:
 async def plot_image(request: Request) -> dict:
     """The chart as a picture to drop onto the canvas (for multi-panel figures)."""
     tables = get_tables(request)
-    b = await _json(request)
-    theme = _theme(b.get("theme"))
+    b = await read_json(request)
+    theme = resolve_theme(b.get("theme"))
 
     def work() -> dict:
-        df = _table(b, tables)
+        df = request_table(b, tables)
         spec = b.get("spec") if isinstance(b.get("spec"), dict) else {}
         png, info = plot.render_plot(df, spec, theme, "png", dpi=200)
         return {
-            "image": _data_url(png),
+            "image": data_url(png),
             "width": info["spec"]["width"] * 96,
             "height": info["spec"]["height"] * 96,
             "title": info["spec"]["title"],

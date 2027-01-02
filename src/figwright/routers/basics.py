@@ -11,7 +11,7 @@ from .. import __version__
 from ..config import PRESETS, load_config, patch_config, provider_settings, public_config
 from ..icons import icon_catalog
 from ..providers import make_provider
-from .common import WEB_DIR, ApiError, _json, call, meta_payload
+from .common import WEB_DIR, ApiError, call, meta_payload, read_json
 
 router = APIRouter()
 
@@ -48,13 +48,13 @@ def get_config() -> dict:
 
 @router.put("/api/config")
 async def put_config(request: Request) -> dict:
-    patch = await _json(request)
+    patch = await read_json(request)
     return public_config(await call(patch_config, patch))
 
 
 @router.post("/api/config/models")
 async def config_models(request: Request) -> dict:
-    body = await _json(request)
+    body = await read_json(request)
     pid = str(body.get("provider") or "")
 
     def work() -> dict:
@@ -72,7 +72,7 @@ async def config_models(request: Request) -> dict:
 @router.post("/api/config/test")
 async def config_test(request: Request) -> dict:
     """One tiny request with the chosen model, started only by the user's click."""
-    body = await _json(request)
+    body = await read_json(request)
     pid, model = str(body.get("provider") or ""), str(body.get("model") or "").strip()
 
     def work() -> dict:
