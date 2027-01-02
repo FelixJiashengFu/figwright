@@ -10,7 +10,8 @@ import pandas as pd
 import pytest
 from openpyxl import Workbook
 
-from figwright import plot, plot_start
+from figwright import plot
+from figwright.plotting import start as plot_start
 from test_offline_sentences import draw
 
 RNG = np.random.default_rng(12)

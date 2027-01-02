@@ -259,7 +259,7 @@ def max_json_bytes() -> int:
     return getattr(server_mod, "MAX_JSON", MAX_JSON) if server_mod is not None else MAX_JSON
 
 
-def _host_of(value: str) -> str:
+def host_of(value: str) -> str:
     v = (value or "").strip().lower()
     if v.startswith("["):
         return v[1 : v.find("]")] if "]" in v else v
@@ -272,7 +272,7 @@ def _attachment(name: str, ext: str) -> str:
     return f"attachment; filename=\"{ascii_name}.{ext}\"; filename*=UTF-8''{quote(base)}.{ext}"
 
 
-def _file(
+def file_response(
     data: bytes | str,
     media: str,
     name: str,
@@ -305,7 +305,7 @@ async def call(fn: Callable, *args: Any, **kwargs: Any) -> Any:
         raise ApiError(status, payload["code"], payload["message"]) from exc
 
 
-async def _json(request: Request) -> dict:
+async def read_json(request: Request) -> dict:
     limit = max_json_bytes()
     raw = bytearray()
     async for chunk in request.stream():
@@ -328,7 +328,7 @@ async def _json(request: Request) -> dict:
     return data
 
 
-async def _upload(file: UploadFile | None, limit: int = MAX_UPLOAD) -> tuple[str, bytes]:
+async def read_upload(file: UploadFile | None, limit: int = MAX_UPLOAD) -> tuple[str, bytes]:
     if file is None:
         raise ApiError(400, "no_file", "No file was sent.")
     data = await file.read(limit + 1)
@@ -339,24 +339,24 @@ async def _upload(file: UploadFile | None, limit: int = MAX_UPLOAD) -> tuple[str
     return file.filename or "", data
 
 
-def _scene(body: dict, key: str = "scene") -> dict:
+def parse_scene(body: dict, key: str = "scene") -> dict:
     raw = body.get(key)
     if not isinstance(raw, dict):
         raise ApiError(400, "no_scene", "The request has no figure in it.")
     return normalize_scene(raw)
 
 
-def _theme(value: Any) -> str | None:
+def resolve_theme(value: Any) -> str | None:
     return value if isinstance(value, str) and value in THEMES else None
 
 
-def _lang(value: Any, cfg: dict | None = None) -> str:
+def resolve_lang(value: Any, cfg: dict | None = None) -> str:
     if value in ("zh", "en"):
         return value
     return (cfg or load_config()).get("lang", "zh")
 
 
-def _data_url(data: bytes) -> str:
+def data_url(data: bytes) -> str:
     kind = "png"
     if data[:3] == b"\xff\xd8\xff":
         kind = "jpeg"
@@ -367,7 +367,7 @@ def _data_url(data: bytes) -> str:
     return f"data:image/{kind};base64,{base64.b64encode(data).decode('ascii')}"
 
 
-def _from_data_url(value: Any) -> bytes:
+def from_data_url(value: Any) -> bytes:
     if not isinstance(value, str) or not value.startswith("data:image/") or ";base64," not in value[:64]:
         raise ApiError(400, "bad_image", "Expected an embedded image.")
     try:
@@ -379,7 +379,7 @@ def _from_data_url(value: Any) -> bytes:
     return data
 
 
-def _table(body: dict, tables: TableStore | None = None):
+def request_table(body: dict, tables: TableStore | None = None):
     table_id = body.get("table_id")
     if isinstance(table_id, str) and table_id.strip():
         if tables is None:
@@ -394,7 +394,7 @@ def _table(body: dict, tables: TableStore | None = None):
     return plot.load_table("table.csv", csv.encode("utf-8"))
 
 
-def _table_csv(body: dict, tables: TableStore | None = None):
+def request_table_csv(body: dict, tables: TableStore | None = None):
     table_id = body.get("table_id")
     if isinstance(table_id, str) and table_id.strip():
         if tables is None:
@@ -446,3 +446,29 @@ def meta_payload(cfg: dict) -> dict:
             "proof_themes": variants.MAX_THEMES,
         },
     }
+
+__all__ = [
+    "MAX_JSON",
+    "MAX_UPLOAD",
+    "WEB_DIR",
+    "ApiError",
+    "Jobs",
+    "TableStore",
+    "call",
+    "data_url",
+    "error_payload",
+    "file_response",
+    "from_data_url",
+    "get_jobs",
+    "get_tables",
+    "host_of",
+    "max_json_bytes",
+    "meta_payload",
+    "parse_scene",
+    "read_json",
+    "read_upload",
+    "request_table",
+    "request_table_csv",
+    "resolve_lang",
+    "resolve_theme",
+]

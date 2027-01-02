@@ -13,21 +13,32 @@ from .. import __version__, export_share, generate, raster, render, variants
 from ..lint import autofix, lint
 from ..scene import normalize_scene
 from ..themes import retheme
-from .common import ApiError, _file, _json, _lang, _scene, _table, _theme, _upload, call, get_tables
+from .common import (
+    ApiError,
+    call,
+    file_response,
+    get_tables,
+    parse_scene,
+    read_json,
+    read_upload,
+    request_table,
+    resolve_lang,
+    resolve_theme,
+)
 
 router = APIRouter()
 
 
 @router.post("/api/lint")
 async def api_lint(request: Request) -> dict:
-    scene = _scene(await _json(request))
+    scene = parse_scene(await read_json(request))
     return {"issues": await call(lint, scene)}
 
 
 @router.post("/api/autofix")
 async def api_autofix(request: Request) -> dict:
-    b = await _json(request)
-    scene = _scene(b)
+    b = await read_json(request)
+    scene = parse_scene(b)
 
     def work() -> dict:
         fixed, notes = autofix(scene, snap=b.get("snap") is not False)
@@ -38,43 +49,43 @@ async def api_autofix(request: Request) -> dict:
 
 @router.post("/api/retheme")
 async def api_retheme(request: Request) -> dict:
-    b = await _json(request)
-    theme = _theme(b.get("theme"))
+    b = await read_json(request)
+    theme = resolve_theme(b.get("theme"))
     if not theme:
         raise ApiError(400, "bad_theme", "Unknown theme.")
-    scene = _scene(b)
+    scene = parse_scene(b)
     return {"scene": await call(lambda: normalize_scene(retheme(scene, theme)))}
 
 
 @router.post("/api/styles/proofs")
 async def style_proofs(request: Request) -> Response:
     tables = get_tables(request)
-    b = await _json(request)
+    b = await read_json(request)
 
     def work() -> Response:
         has_table = "table_id" in b or "csv" in b
         has_scene = "scene" in b
         if has_scene and not has_table:
-            data = variants.svg_proofs(b.get("themes"), scene=_scene(b))
+            data = variants.svg_proofs(b.get("themes"), scene=parse_scene(b))
         elif has_table and not has_scene:
             spec = b.get("spec") if isinstance(b.get("spec"), dict) else {}
-            data = variants.svg_proofs(b.get("themes"), table=_table(b, tables), spec=spec)
+            data = variants.svg_proofs(b.get("themes"), table=request_table(b, tables), spec=spec)
         else:
             raise ApiError(400, "bad_input", "Choose one figure or table for the proofs.")
-        return _file(data, "application/zip", "figwright-styles", "zip")
+        return file_response(data, "application/zip", "figwright-styles", "zip")
 
     return await call(work)
 
 
 @router.post("/api/normalize")
 async def api_normalize(request: Request) -> dict:
-    return {"scene": _scene(await _json(request))}
+    return {"scene": parse_scene(await read_json(request))}
 
 
 @router.post("/api/import")
 async def api_import(file: Annotated[UploadFile, File()], theme: Annotated[str, Form()] = "") -> dict:
-    name, data = await _upload(file)
-    th = _theme(theme)
+    name, data = await read_upload(file)
+    th = resolve_theme(theme)
 
     def work() -> dict:
         low = name.lower()
@@ -129,10 +140,10 @@ async def api_import(file: Annotated[UploadFile, File()], theme: Annotated[str, 
 
 @router.post("/api/export")
 async def api_export(request: Request) -> Response:
-    b = await _json(request)
-    scene = _scene(b)
+    b = await read_json(request)
+    scene = parse_scene(b)
     fmt = str(b.get("format") or "svg").lower()
-    lang = _lang(b.get("lang"))
+    lang = resolve_lang(b.get("lang"))
     name = str(b.get("name") or scene.get("title") or "figure")
     include_notes = bool(b.get("include_notes"))
 
@@ -144,14 +155,14 @@ async def api_export(request: Request) -> Response:
 
     def work() -> Response:
         if fmt == "svg":
-            return _file(
+            return file_response(
                 render.render_svg(scene, include_notes=include_notes, embed_scene=b.get("embed") is not False, width_mm=print_width),
                 "image/svg+xml",
                 name,
                 "svg",
             )
         if fmt == "json":
-            return _file(
+            return file_response(
                 json.dumps({"app": "figwright", "version": __version__, "scene": scene}, ensure_ascii=False, indent=1),
                 "application/json",
                 name,
@@ -166,7 +177,7 @@ async def api_export(request: Request) -> Response:
                 disclosure=export_share.disclosure(scene, lang) if b.get("disclosure") is not False else "",
                 width_mm=print_width,
             )
-            return _file(
+            return file_response(
                 data,
                 "application/vnd.openxmlformats-officedocument.presentationml.presentation",
                 name,
@@ -174,7 +185,7 @@ async def api_export(request: Request) -> Response:
                 notes,
             )
         if fmt in ("html", "share"):
-            return _file(
+            return file_response(
                 export_share.share_html(
                     scene,
                     lang,
@@ -186,9 +197,9 @@ async def api_export(request: Request) -> Response:
                 "html",
             )
         if fmt == "record":
-            return _file(export_share.record_html(scene, lang), "text/html; charset=utf-8", f"{name} record", "html")
+            return file_response(export_share.record_html(scene, lang), "text/html; charset=utf-8", f"{name} record", "html")
         if fmt == "record-json":
-            return _file(
+            return file_response(
                 json.dumps(export_share.provenance_report(scene), ensure_ascii=False, indent=2),
                 "application/json",
                 f"{name} record",
@@ -211,7 +222,7 @@ async def api_export(request: Request) -> Response:
                 "webp": "image/webp",
                 "pdf": "application/pdf",
             }[info["format"]]
-            return _file(data, media, name, ext, [info["note"]] if info.get("note") else None, info)
+            return file_response(data, media, name, ext, [info["note"]] if info.get("note") else None, info)
         raise ApiError(400, "bad_format", f"Unknown export format {fmt!r}.")
 
     return await call(work)
@@ -219,7 +230,7 @@ async def api_export(request: Request) -> Response:
 
 @router.post("/api/disclosure")
 async def api_disclosure(request: Request) -> dict:
-    scene = _scene(await _json(request))
+    scene = parse_scene(await read_json(request))
     return {
         "zh": export_share.disclosure(scene, "zh"),
         "en": export_share.disclosure(scene, "en"),

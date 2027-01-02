@@ -6,7 +6,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import Response
 
 from .. import store
-from .common import ApiError, _json, _scene, call
+from .common import ApiError, call, parse_scene, read_json
 
 router = APIRouter()
 
@@ -18,8 +18,8 @@ def projects() -> dict:
 
 @router.post("/api/projects")
 async def project_create(request: Request) -> dict:
-    b = await _json(request)
-    scene = _scene(b)
+    b = await read_json(request)
+    scene = parse_scene(b)
     return await call(store.create_project, b.get("name"), scene)
 
 
@@ -30,8 +30,8 @@ def project_get(pid: str) -> dict:
 
 @router.put("/api/projects/{pid}")
 async def project_put(pid: str, request: Request) -> dict:
-    b = await _json(request)
-    scene = _scene(b) if b.get("scene") is not None else None
+    b = await read_json(request)
+    scene = parse_scene(b) if b.get("scene") is not None else None
     base = b.get("base_rev")
     if base is not None and (type(base) is not int or base < 0):
         raise ApiError(400, "bad_revision", "The base revision must be a non-negative integer.")
@@ -47,7 +47,7 @@ def project_delete(pid: str) -> dict:
 @router.post("/api/projects/{pid}/duplicate")
 async def project_duplicate(pid: str, request: Request) -> dict:
     """Copy a project. The page sends the ``name`` in the language it is showing."""
-    return await call(store.duplicate_project, pid, (await _json(request)).get("name"))
+    return await call(store.duplicate_project, pid, (await read_json(request)).get("name"))
 
 
 @router.get("/api/projects/{pid}/thumb.svg")
@@ -71,7 +71,7 @@ def project_versions(pid: str) -> dict:
 
 @router.post("/api/projects/{pid}/versions")
 async def project_snapshot(pid: str, request: Request) -> dict:
-    b = await _json(request)
+    b = await read_json(request)
     return {"versions": await call(store.snapshot_project, pid, str(b.get("label") or ""))}
 
 

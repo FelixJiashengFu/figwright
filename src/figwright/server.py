@@ -38,8 +38,8 @@ from .routers.common import (
     ApiError,
     Jobs,
     TableStore,
-    _host_of,
     error_payload,
+    host_of,
     meta_payload,
 )
 from .sources import SourceError
@@ -108,7 +108,7 @@ def create_app(token: str | None = None, allow_remote: bool = False) -> FastAPI:
 
     @app.middleware("http")
     async def guard(request: Request, call_next):
-        host = _host_of(request.headers.get("host", ""))
+        host = host_of(request.headers.get("host", ""))
         if not allow_remote and host not in LOCAL_HOSTS:
             return _deny(403, "bad_host", "Figwright only answers on this computer (localhost). Start it with --allow-remote to use it from other devices.")
         path = request.url.path

@@ -22,7 +22,7 @@ _QUOTED = re.compile(r'(?<![^\t,;\r\n])"(?:[^"]|"")*(?:"|\Z)')
 _DATE = re.compile(r"\d{2,4}[-/.年]\d{1,2}([-/.月]\d{1,2}日?)?(\s+[\d:]+)?")
 
 
-def _filled(value: Any) -> bool:
+def filled(value: Any) -> bool:
     return value is not None and str(value).strip().lower() not in _MISSING
 
 
@@ -31,7 +31,7 @@ def _written(value: Any) -> bool:
     return value is not None and bool(str(value).strip())
 
 
-def _is_data(value: Any) -> bool:
+def is_data(value: Any) -> bool:
     """A number or a date: something a header cell is not."""
     if isinstance(value, (int, float, dt.date, dt.time)):
         return True
@@ -53,7 +53,7 @@ def _is_missing(value: Any) -> bool:
 
 def _heads_numbers(row: list, below: list) -> bool:
     """Whether a row with 'Null' (a genotype) or 'NA' (noradrenaline) in it is a header: another of its names stands above a number."""
-    return any(_written(name) and not _is_missing(name) and _written(v) and _is_data(v) for name, v in zip(row, below, strict=False))
+    return any(_written(name) and not _is_missing(name) and _written(v) and is_data(v) for name, v in zip(row, below, strict=False))
 
 
 def find_header(rows: list[list]) -> int:
@@ -68,11 +68,11 @@ def find_header(rows: list[list]) -> int:
     # The first row that fills the width has to be names, with numbers or dates below it.
     at = next(i for i, row in enumerate(cells) if 5 * len(row) >= 4 * width)
     names = [str(v).strip() for v in cells[at]]
-    if any(_is_data(v) for v in cells[at]) or len(set(names)) < len(names):
+    if any(is_data(v) for v in cells[at]) or len(set(names)) < len(names):
         return first
     if any(_is_missing(v) for v in cells[at]) and not any(_heads_numbers(rows[at], row) for row in rows[at + 1:at + 4]):
         return first
-    return at if any(_is_data(v) for row in cells[at + 1:] for v in row) else first
+    return at if any(is_data(v) for row in cells[at + 1:] for v in row) else first
 
 
 def first_lines(text: str) -> list[str]:
@@ -140,8 +140,8 @@ def footnotes(df) -> int:
         return 0
     count = 0
     for row in reversed(df.iloc[-LOOK:].to_numpy(dtype=object).tolist()):
-        cells = [v for v in row if _filled(v)]
-        if len(cells) != 1 or _is_data(cells[0]):
+        cells = [v for v in row if filled(v)]
+        if len(cells) != 1 or is_data(cells[0]):
             break
         count += 1
     return count if count < len(df) else 0
@@ -156,3 +156,15 @@ def left_out(rows: list[list], at: int, dropped: int) -> list[str]:
     if dropped:
         notes.append(f"{dropped} row(s) of footnotes at the end of the table were left out")
     return notes
+
+__all__ = [
+    "LOOK",
+    "cut_at_spaces",
+    "filled",
+    "find_header",
+    "first_lines",
+    "is_data",
+    "left_out",
+    "separator",
+    "text_rows",
+]

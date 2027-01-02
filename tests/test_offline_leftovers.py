@@ -17,10 +17,12 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from figwright import generate, offline, offline_notes, plot
+import figwright
+from figwright import generate, offline, plot
+from figwright.offline import notes as offline_notes
 from figwright.providers.mock import MockProvider
 
-NOTES_JS = Path(offline.__file__).parent / "web" / "notes.js"
+NOTES_JS = Path(figwright.__file__).parent / "web" / "notes.js"
 NODE = shutil.which("node")
 UNUSED = "offline demo: these words were not used: "
 

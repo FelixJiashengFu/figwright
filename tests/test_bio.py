@@ -13,10 +13,11 @@ import pandas as pd
 import pytest
 from scipy import stats
 
-from figwright import biostats, offline, plot, plot_bio
-from figwright.plot_effect_columns import curve_names
-from figwright.plot_forest import ratio_ticks
-from figwright.plot_forest_columns import is_ratio
+from figwright import biostats, offline, plot
+from figwright.plotting import bio as plot_bio
+from figwright.plotting.effect_columns import curve_names
+from figwright.plotting.forest import ratio_ticks
+from figwright.plotting.forest_columns import is_ratio
 from test_plot_bio import dose_table, forest_table, survival_table, texts
 
 SINGLE = {"width": 85 / 25.4, "height": 64 / 25.4, "font_size": 8, "line_width": 1.2, "marker_size": 3}

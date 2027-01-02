@@ -10,7 +10,7 @@ from typing import Any
 import httpx
 
 from .base import ChatResult, Provider, ProviderError, check_egress_url, scrub, sniff_image_type
-from .openai_compat import _RETRY_STATUS, _error_message, _retry_after
+from .openai_compat import RETRY_STATUS, error_message, retry_after
 
 _BLOCKED = ("SAFETY", "RECITATION", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "IMAGE_SAFETY")
 _MODEL_NAME = re.compile(r"^[A-Za-z0-9._-]+$")
@@ -40,16 +40,16 @@ class GeminiProvider(Provider):
         self._client.close()
 
     def _fail(self, status: int, text: str, headers: httpx.Headers | None = None) -> ProviderError:
-        msg = scrub(_error_message(text), self._key) or f"HTTP {status}"
+        msg = scrub(error_message(text), self._key) or f"HTTP {status}"
         if status in (401, 403):
             return ProviderError("auth", f"Google rejected the API key or its permissions ({msg}).", status)
         if status == 404:
             return ProviderError("not_found", f"Model not found ({msg}). Check the model name in Settings.", status)
         if status == 429:
-            return ProviderError("rate_limit", f"Rate limit or quota reached ({msg}).", status, _retry_after(headers))
+            return ProviderError("rate_limit", f"Rate limit or quota reached ({msg}).", status, retry_after(headers))
         if status == 400:
             return ProviderError("bad_request", f"Google rejected the request ({msg}).", status)
-        return ProviderError("server", f"Google had a problem (HTTP {status}: {msg}).", status, _retry_after(headers))
+        return ProviderError("server", f"Google had a problem (HTTP {status}: {msg}).", status, retry_after(headers))
 
     def _send(self, method: str, path: str, body: dict | None = None) -> dict:
         last: ProviderError | None = None
@@ -67,7 +67,7 @@ class GeminiProvider(Provider):
                     except ValueError as exc:
                         raise ProviderError("server", "Google sent a reply that is not valid JSON.") from exc
                 last = self._fail(r.status_code, r.text, r.headers)
-                if r.status_code not in _RETRY_STATUS:
+                if r.status_code not in RETRY_STATUS:
                     raise last
             if attempt < self.max_retries:
                 wait = getattr(last, "retry_after", None)

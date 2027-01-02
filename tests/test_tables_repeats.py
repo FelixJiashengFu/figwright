@@ -6,8 +6,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from figwright import plot, plot_start
-from figwright.plot_repeats import named_repeat, numbers_repeats
+from figwright import plot
+from figwright.plotting import start as plot_start
+from figwright.plotting.repeats import named_repeat, numbers_repeats
 
 RNG = np.random.default_rng(11)
 LEVELS = np.array([0.01, 0.03, 0.1, 0.3, 1.0, 3.0, 10.0, 30.0])
